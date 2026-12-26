@@ -109,7 +109,7 @@ public sealed partial class Panel
         Say("Graphics Card", F(H(s.GpuTemp)), s.GpuTemp == null ? "" : Degrees.Unit, Logic.HeatWord(Lately(x => x.GpuTemp), Logic.GpuWarm, Logic.GpuHot));
         Say("Game", F(s.Fps), s.Fps == null ? "" : "FPS", Logic.FpsWord(s.Fps, s.FpsLow));
         Say("Memory", F(s.RamUsed / s.RamTotal * 100), "% Full", Logic.RamWord(s.RamUsed / s.RamTotal));
-        Say("Internet", F(s.Ping), s.Ping == null ? "" : "ms", s.PingOn ? Logic.PingWord(s.Ping, s.Loss) : ("Not Measured", Level.Good));
+        Say("Internet", F(s.Ping), s.Ping == null ? "" : "ms", s.PingOn ? Logic.PingWord(s.Ping, s.NetHealth?.Word ?? "") : ("Not Measured", Level.Good));
         var (name, use) = _plainTiles["Busiest App"]; name.FontSize = 20; name.Margin = new Thickness(0, 5, 0, 5); name.Set(s.App ?? "–"); use.Text = s.App == null ? "" : $"{s.AppCpu:0}% of the Processor"; use.Foreground = Dim;
     }
 

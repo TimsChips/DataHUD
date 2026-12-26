@@ -54,7 +54,7 @@ public static class Tcp
 /// That list has no servers of games that use UDP, as most shooters do. Unless their log names it, there is no game ping.
 public sealed class GameServer
 {
-    public string Name { get; private set; } = ""; public double? Ping { get; private set; }
+    public string Name { get; private set; } = ""; public double? Ping { get; private set; } readonly PingHealth _health = new(); public NetHealth? Health => _at == null ? null : _health.Now();
     /// Whether the game is still running.
     public bool Open => _ids.Length > 0;
     IPAddress? _at, _silent; int _missed; uint[] _ids = Array.Empty<uint>(); string _game = ""; long _asked; readonly GameLog _log = new(); Task<string>? _name;
@@ -87,9 +87,9 @@ public sealed class GameServer
         if ((_log.Server is { } said && !said.Equals(_silent) ? said : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); return; }
         if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
         Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
-        if (send(to.ToString()) is { } ms) { Ping = ms; _missed = 0; }
+        var got = send(to.ToString()); _health.Add(got); if (got is { } ms) { Ping = ms; _missed = 0; }
         else if (++_missed >= 5) { _silent = to; Forget(); } // many servers never answer; try another, or go back to the internet ping
     }
 
-    void Forget() { _at = null; _name = null; Name = ""; Ping = null; _missed = 0; }
+    void Forget() { _at = null; _name = null; Name = ""; Ping = null; _missed = 0; _health.Clear(); }
 }

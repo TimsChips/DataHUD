@@ -19,7 +19,7 @@ public record Sample
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
     public bool Played; // that program is surely a game, and not just something that draws frames
-    public NetStats? Net;
+    public NetStats? Net; public NetHealth? NetHealth, GameHealth, RouterHealth; // the last minute
     public bool PingOn;
     public bool HwinfoOk;
     public double[]? Cores; // load of each CPU thread
@@ -105,13 +105,37 @@ public static class Logic
         string n = sensor[(a + 1)..b]; return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
     }
 
-    /// The ping on the strip. In a game it is the game's own, or it isn't there at all: the internet ping is lower than what the game shows, and people took it for a wrong number.
-    public static (bool Show, double? Ms, string Tip) StripPing(Sample s)
+    /// The ping on the strip. In a game, a number is only ever the game's own. When its server can't be found, the strip says how the internet is doing in a word:
+    /// a number there was lower than the one in the game, and people took it for a wrong ping. While pings get lost or jump, the label says so. The label never starts with that word: "36 DROPS" reads like 36 of them.
+    public static (string Value, string Label, string Tip, bool Bad) StripPing(Sample s)
     {
-        string net = s.Ping is { } p ? $"{p:0} ms" : "no answer", near = s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}";
-        if (s.GamePing is { } g) return (s.PingOn, g, $"Ping to your game: {g:0} ms\n{(s.Server == "" ? $"Measured by {s.ServerOf} itself." : $"To the server {s.ServerOf} is connected to, {s.Server}.")}\n\nInternet ping: {net}");
-        return (s.PingOn && !(s.Played && s.ServerOf != ""), s.Ping, $"Internet ping: {net}\nTo 1.1.1.1, {near}.\n\nIn a game, this shows the ping to the game's own server. If the game hides its server, the ping leaves the taskbar until you close the game.");
+        var h = s.NetHealth ?? new(s.Ping is { } q ? q < 90 ? "Stable" : "Slow" : "", 0, 0, 0, s.Ping); double? ms = s.Ping ?? (h.Word == "Down" ? null : h.Last);
+        string net = $"Internet ping: {(ms is { } p ? $"{p:0} ms" : "no answer")}, to {(s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}")}";
+        string where = !h.Bad ? "" : s.RouterHealth is not { Word: not "" } r ? "" : r.Bad ? "\nYour router has trouble too, so look at your Wi-Fi or cable first." : "\nYour router answers fine, so it's probably your internet provider.";
+        string more = h.Bad ? "\n\n" + Trouble(h) + where : "";
+        // Both pings come first, each with its full name: the strip has room for one, and the two are easily mixed up.
+        if (s.GamePing is { } g)
+        {
+            bool bad = s.GameHealth?.Bad == true;
+            string why = !bad ? more : "\n\n" + Trouble(s.GameHealth!) + (h.Bad ? "\nYour internet has trouble too." + where : "\nYour internet is steady, so it's probably the game's server or the route to it.");
+            return ($"{g:0}", bad ? Notice(s.GameHealth!) : "PING", $"Game ping: {g:0} ms, {(s.Server == "" ? $"measured by {s.ServerOf} itself" : $"to the server {s.ServerOf} is on")}\n{net}{why}{(s.Server == "" ? "" : $"\n\nServer: {s.Server}")}", bad);
+        }
+        if (!s.Played || s.ServerOf == "") return h.Word == "Down" ? ("DOWN", "INTERNET", $"Game ping: no game open\n{net}{more}", true)
+            : (ms is { } i ? $"{i:0}" : "–", h.Bad ? Notice(h) : "PING", $"Game ping: no game open\n{net}{more}\n\nThe number is your internet ping. In a game it becomes the game's ping.\nIf a game's ping can't be read, as in Valorant and many other shooters, it shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.", h.Bad);
+        return (h.Word == "" ? "–" : h.Word.ToUpperInvariant(), "INTERNET", $"Game ping: unknown, {s.ServerOf} doesn't say which server it uses\n{net}{more}\n\nThis game's ping can't be read, as in Valorant and many other shooters. So this shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.\nFor the game's ping, look in the game itself.{(h.Word == "Stable" ? "\nIf the game lags while this says STABLE, your internet probably isn't the reason." : "")}", h.Bad);
     }
+    static string Notice(NetHealth h) => h.Word == "Spikes" ? "PING SPIKES" : "PING LOSS";
+    static string Trouble(NetHealth h) => h.Word == "Down" ? "Nothing answered in the last few seconds." : h.Word == "Drops" ? $"{h.Lost} of the last {h.Of} pings got lost. Games can freeze or jump when that happens." : $"{h.Spikes} of the last {h.Of} pings took much longer than usual. Games can stutter when that happens.";
+
+    /// Keeps the games in the order they were used, latest first. The ping belongs to the first one that is open.
+    /// Clicking into a game puts it first. One that is only seen, full screen on another monitor or drawing frames, goes last, so it can't take over.
+    public static void LastUsed(List<string> games, string front, params string[] seen)
+    {
+        if (front != "") { games.Remove(front); games.Insert(0, front); }
+        foreach (var g in seen) if (g != "" && !games.Contains(g)) games.Add(g);
+        while (games.Count > 4) games.RemoveAt(4);
+    }
+
     /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.
     public static bool? Chosen(bool? now, bool old) => now ?? (old ? true : null);
 
@@ -162,7 +186,7 @@ public static class Logic
     public static bool StaysOver(bool? chosen, int monitors, bool game, bool hidden) => !hidden && (chosen ?? (monitors == 1 && game));
     /// Whether a drag has ended without the strip hearing of it. A game can take the mouse and keep the release to itself, and the strip would wait for it forever.
     public static bool DragOver(long quietMs, bool held) => !held && quietMs > 1000;
-    public static (string, Level) PingWord(double? ms, double? lost) => ms == null ? ("No Answer", Level.High) : lost >= 3 ? ("Dropping Out", Level.High) : ms < 40 ? ("Fast", Level.Good) : ms < 90 ? ("Fine", Level.Good) : ("Slow", Level.Warn);
+    public static (string, Level) PingWord(double? ms, string health) => health == "Down" || ms == null && health == "" ? ("No Answer", Level.High) : health == "Drops" ? ("Dropping Out", Level.High) : health == "Spikes" ? ("Jumping Around", Level.Warn) : ms == null ? ("Fine", Level.Good) : ms < 40 ? ("Fast", Level.Good) : ms < 90 ? ("Fine", Level.Good) : ("Slow", Level.Warn);
 
     /// A chart scale with round numbers that fits lo to hi closely. It never covers less than `least`, so a small wobble can't look like a big jump.
     public static (double Min, double Max) Fit(double lo, double hi, int lines, double least, bool zero = false)

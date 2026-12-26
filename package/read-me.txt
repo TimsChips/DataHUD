@@ -92,11 +92,14 @@ Using It
   Stop Saving This Game in the same menu leaves out just the game you are playing.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
+- Want DataHUD on the taskbar like other apps? Right-click the strip and turn on Show App on Taskbar under Settings.
+  Its button opens and closes the panel.
 - Hover over anything in the panel for an explanation.
 - In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite and Old
   School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
-  such as Valorant and Marvel Rivals, hide their server. The strip then shows no ping, because it would be the wrong
-  one; use the ping the game itself shows. Point at the number to see which server it is.
+  such as Valorant and Marvel Rivals, hide their server. The strip then says INTERNET and how that is doing: STABLE,
+  SLOW, SPIKES, DROPS or DOWN. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings
+  get lost or jump around. Point at it to see both pings and where the trouble probably starts.
 - Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click
   a process to open its folder, or to search for its name on Google in your browser.

@@ -204,7 +204,7 @@ public sealed class Strip : Window
                 if (own != "" && hex != "#1C1C1C") continue;
                 var c = (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex); var s = new Strip(IntPtr.Zero, false) { Wanted = false };
                 s._light = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255 > 0.50; s.TextColor = own;
-                s.Update(new Sample { CpuTemp = level == Level.Hot ? 95 : 62, CpuLoad = 41, GpuTemp = 55, GpuLoad = 87, Fps = 144, RamUsed = 23, RamTotal = 32, Ping = 7, GamePing = level == Level.Hot ? null : 38, Server = "game.example.com", ServerOf = "Sample Game", Played = true, PingOn = true, HwinfoOk = true }, new Verdict(level, "", "") { Heat = heat }, new List<Raw>());
+                s.Update(new Sample { CpuTemp = level == Level.Hot ? 95 : 62, CpuLoad = 41, GpuTemp = 55, GpuLoad = 87, Fps = 144, RamUsed = 23, RamTotal = 32, Ping = 7, GamePing = level == Level.Hot ? null : 38, Server = "game.example.com", ServerOf = "Sample Game", Played = true, PingOn = true, HwinfoOk = true, GameHealth = bars.ToList().IndexOf(hex) % 2 == 1 ? new("Drops", 3, 0, 30, 38) : bars.ToList().IndexOf(hex) == 2 ? new("Spikes", 0, 4, 30, 38) : null, NetHealth = bars.ToList().IndexOf(hex) == 1 ? new("Spikes", 0, 4, 30, 7) : bars.ToList().IndexOf(hex) == 2 ? new("Down", 3, 0, 30, 7) : null }, new Verdict(level, "", "") { Heat = heat }, new List<Raw>());
                 for (int i = 0; i < 40; i++) s.Paint();
                 foreach (var g in s._glow.GradientStops) { var at = (Color)g.GetAnimationBaseValue(GradientStop.ColorProperty); g.BeginAnimation(GradientStop.ColorProperty, null); g.Color = s.GlowColor(heat, Fade[s._glow.GradientStops.IndexOf(g)]); }
                 s.SetHidden(hidden); s.Content = null;
@@ -321,7 +321,7 @@ public sealed class Strip : Window
         _level = v.Level; _target = v.Heat; Paint(); Rest(v.Heat > 0);
         void Q(string id, double? x, string unit) => P(_items[id].value, x, unit);
         Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
-        Q("FPS", s.Fps, ""); Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (show, ms, tip) = Logic.StripPing(s); Q("PING", ms, ""); if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
+        Q("FPS", s.Fps, ""); Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ping, word, tip, bad) = Logic.StripPing(s); _items["PING"].value.Set(ping, "", bad && _colors ? (Light ? Theme.OnLight : Theme.OnDark)[Level.Warn] : null); if (_items["PING"].label.Text != word) { _items["PING"].label.Text = word; _items["PING"].box.Width = word.Length > 9 ? 68 : word.Length > 6 ? 56 : Pitch; } if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
         Q("LOW", s.FpsLow, ""); Q("VRAM", s.VramUsed / s.VramTotal * 100, "%"); Q("DRIVE", s.Drives.Count > 0 ? s.Drives.Values.Max() : null, "°"); Q("DOWN", s.NetDown, "");
         if (_added.Count > 0)
         {
@@ -333,7 +333,7 @@ public sealed class Strip : Window
                 _items[id].value.Set(n, u);
             }
         }
-        _items["PING"].box.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _items["PING"].box.Visibility = s.PingOn ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Place()

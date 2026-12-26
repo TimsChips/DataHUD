@@ -23,6 +23,7 @@ public sealed class Settings
     public Dictionary<string, Logic.Levels>? HeatLevels { get; set; } // null leaves them all automatic
     public Layout? Layout { get; set; } // null is the standard layout
     public string? StripText { get; set; } // null follows the taskbar
+    public bool TaskbarApp { get; set; } // a taskbar button like other apps have
     public string? Position { get; set; } // of the numbers; null is by the clock
     public string? Theme { get; set; } // null is the first one
     public string? View { get; set; } // how much the panel shows; null is Look
@@ -68,6 +69,7 @@ public static class Program
     static readonly Since Fresh = new();
     static readonly string DataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD");
     static SessionLog _log = null!;
+    static readonly List<string> _games = new(); // drew frames while in use or full screen, latest first
     static string _lastApp = ""; static readonly HashSet<string> _played = new(StringComparer.OrdinalIgnoreCase);
     static bool _shotMode;
     static Settings _set = null!;
@@ -291,12 +293,13 @@ public static class Program
         string front = FrontApp(); if (_log.Current is { } now) _played.Add(now.App);
         // The same signs that start saving a game. A full-screen game also counts while someone types in Discord on another monitor.
         string filling = s.Fps > 0 ? AppOf(Strip.Filling()) : "", drawn = s.Drawing ?? "";
-        if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if ((drawn == "" || drawn == front) && (s.GpuLoad >= 30 || Strip.GameInFront())) _played.Add(front); } // only something drawing frames can be a game
-        if (SessionLog.IsGame(filling)) { _lastApp = filling; _played.Add(filling); }
+        if (SessionLog.IsGame(filling)) { _played.Add(filling); if (_lastApp == "") _lastApp = filling; }
+        if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if (front == drawn || Strip.GameInFront() || _log.Past.Any(p => p.App == front)) _played.Add(front); } // only something drawing frames can be a game
+        Logic.LastUsed(_games, s.Fps > 0 && SessionLog.IsGame(front) ? front : "", SessionLog.IsGame(filling) ? filling : "", SessionLog.IsGame(drawn) ? drawn : "");
         s.Played = _played.Contains(s.ServerOf);
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) p.Update(s, v, History, raw);
-        _net.Game = s.Drawing is { } d && SessionLog.IsGame(d) ? d : _lastApp;
+        _net.Games = _games.Where((g, i) => i == 0 || _played.Contains(g)).ToArray();
         bool game = Strip.GameInFront(); _panel.Scene.Paused = game && !_shotMode;
         if (!_shotMode) _log.Add(s, v, front, DateTime.Now, apps, game);
         _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
@@ -394,6 +397,22 @@ public static class Program
         _panel.Customize(false); _panel.Hide(); _hiddenAt = DateTime.Now;
     }
 
+    static System.Windows.Window? _button;
+    /// An empty window that is always minimized, so Windows shows a taskbar button for it. Clicking the button opens or closes the panel; closing it there closes DataHUD, as with any app.
+    static void AppButton(System.Windows.Application app, bool on)
+    {
+        if (!on) { var old = _button; _button = null; old?.Close(); return; }
+        if (_button != null) return;
+        var w = _button = new System.Windows.Window { Title = "DataHUD", Width = 1, Height = 1, WindowStyle = WindowStyle.None, ShowActivated = false, ShowInTaskbar = true, WindowState = WindowState.Minimized };
+        HwndSource.FromHwnd(new WindowInteropHelper(w).EnsureHandle()).AddHook((IntPtr h, int msg, IntPtr wide, IntPtr l, ref bool handled) =>
+        {
+            if (msg == 0x112 && ((long)wide & 0xFFF0) is 0xF120 or 0xF030) { handled = true; app.Dispatcher.BeginInvoke(() => Toggle(true)); } // restore or maximize: it stays minimized
+            return IntPtr.Zero;
+        });
+        w.Closing += (_, _) => { if (_button == w) { _button = null; app.Dispatcher.BeginInvoke(() => Leave(app)); } };
+        w.Show();
+    }
+
     static void BuildTray(System.Windows.Application app)
     {
         _tray = new Forms.NotifyIcon { Text = "DataHUD", ContextMenuStrip = new DarkMenu() };
@@ -451,11 +470,13 @@ public static class Program
         sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
         sub.Add(start);
+        sub.Add(Option("Show App on Taskbar", _set.TaskbarApp, x => { _set.TaskbarApp = x; AppButton(app, x); }, "Gives DataHUD a button on the taskbar, like other apps have. Click it to open or close the panel."));
+        if (!_shotMode) AppButton(app, _set.TaskbarApp);
         sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
         Line();
         sub.Add(Option("Overheating Alert", _set.HeatAlert, x => _set.HeatAlert = x, "A Windows notification when something stays too hot."));
         sub.Add(Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."));
-        sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nSome games hide their server. Then there is no ping on the taskbar, because it would be the wrong one."));
+        sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nIf a game's ping can't be read, as in Valorant and many other shooters, it shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.\nWhile pings get lost or jump around, it says PING LOSS or PING SPIKES."));
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();
         items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));

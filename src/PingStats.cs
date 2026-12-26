@@ -32,3 +32,26 @@ public sealed class PingStats
 
     public void Clear() { _recent.Clear(); _sum = 0; _low = _high = null; _sent = _lost = _row = _drops = 0; }
 }
+
+/// How one connection did in the last minute. Word is Stable, Slow, Spikes, Drops or Down, or empty while nothing has answered yet: some networks block pings.
+public record NetHealth(string Word, int Lost, int Spikes, int Of, double? Last)
+{
+    public bool Bad => Word is "Spikes" or "Drops" or "Down";
+}
+
+public sealed class PingHealth
+{
+    readonly List<double?> _minute = new(); double? _last; // 30 pings, one every two seconds
+
+    public void Add(double? ms) { _minute.Add(ms); if (_minute.Count > 30) _minute.RemoveAt(0); _last = ms ?? _last; }
+    public void Clear() { _minute.Clear(); _last = null; }
+
+    /// One lost or late ping is normal and says nothing; two lost or three late ones in a minute can be felt.
+    public NetHealth Now()
+    {
+        var ok = _minute.Where(x => x != null).Select(x => x!.Value).OrderBy(x => x).ToList(); int lost = _minute.Count - ok.Count;
+        double usual = ok.Count > 0 ? ok[ok.Count / 2] : 0; int late = ok.Count(x => x > usual + Math.Max(30, usual / 2));
+        string word = _last == null ? "" : _minute.Count >= 3 && _minute.TakeLast(3).All(x => x == null) ? "Down" : lost >= 2 ? "Drops" : late >= 3 ? "Spikes" : usual >= 90 ? "Slow" : "Stable";
+        return new(word, lost, late, _minute.Count, _last);
+    }
+}

@@ -158,10 +158,10 @@ public sealed class AppMonitor
 public sealed class NetMonitor
 {
     const string Server = "1.1.1.1"; // Cloudflare
-    readonly PingStats _stats = new();
+    readonly PingStats _stats = new(); readonly PingHealth _net = new(), _home = new(); NetHealth? _gameHealth;
     readonly object _lock = new();
-    double? _ping, _router, _gamePing; string _server = "", _serverOf = ""; readonly GameServer _find = new(); readonly PingPlace _place = new();
-    public volatile string Game = ""; // the program last seen drawing a game
+    double? _ping, _router, _gamePing; string _server = "", _serverOf = ""; readonly Dictionary<string, GameServer> _finds = new(StringComparer.OrdinalIgnoreCase); readonly PingPlace _place = new();
+    public volatile string[] Games = Array.Empty<string>(); // the games used lately, latest first
     public volatile bool Enabled;
 
     public NetMonitor(bool enabled)
@@ -178,11 +178,13 @@ public sealed class NetMonitor
                 try
                 {
                     _place.Look(); double? ping = Send(Server), router = Gateway() is { } g ? Send(g) : null;
-                    string game = Game; _find.Look(game, Send);
-                    lock (_lock) { _stats.Add(ping); _ping = ping; _router = router; _gamePing = _find.Ping; _server = _find.Name; _serverOf = _find.Open ? game : ""; }
+                    var games = Games; foreach (var gone in _finds.Keys.Except(games, StringComparer.OrdinalIgnoreCase).ToList()) _finds.Remove(gone);
+                    foreach (var one in games) { if (!_finds.TryGetValue(one, out var f)) _finds[one] = f = new(); f.Look(one, Send); }
+                    int at = Array.FindIndex(games, x => _finds[x].Open); var now = at < 0 ? null : _finds[games[at]];
+                    lock (_lock) { _stats.Add(ping); _net.Add(ping); _home.Add(router); _gameHealth = now?.Health; _ping = ping; _router = router; _gamePing = now?.Ping; _server = now?.Name ?? ""; _serverOf = at < 0 ? "" : games[at]; }
                 }
                 catch (Exception) { } // skip one, such as while an adapter is being unplugged
-            else lock (_lock) { _stats.Clear(); _ping = _router = _gamePing = null; _server = _serverOf = ""; }
+            else lock (_lock) { _stats.Clear(); _net.Clear(); _home.Clear(); _gameHealth = null; _ping = _router = _gamePing = null; _server = _serverOf = ""; }
             Thread.Sleep(2000);
         }
     }
@@ -199,6 +201,6 @@ public sealed class NetMonitor
 
     public void Fill(Sample s)
     {
-        lock (_lock) { s.Ping = _ping; s.GamePing = _gamePing; s.Server = _gamePing == null ? "" : _server; s.ServerOf = _serverOf; s.PingCity = _place.City; s.Router = _router; s.PingOn = Enabled; s.Net = Enabled ? _stats.Now() : null; s.Loss = s.Net?.LossPercent; }
+        lock (_lock) { s.Ping = _ping; s.GamePing = _gamePing; s.Server = _gamePing == null ? "" : _server; s.ServerOf = _serverOf; s.PingCity = _place.City; s.Router = _router; s.PingOn = Enabled; s.Net = Enabled ? _stats.Now() : null; s.Loss = s.Net?.LossPercent; if (Enabled) { s.NetHealth = _net.Now(); s.RouterHealth = _home.Now(); s.GameHealth = _gameHealth; } }
     }
 }
