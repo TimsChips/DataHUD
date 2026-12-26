@@ -48,7 +48,7 @@ System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show
 
 - **Heat** shows how close each part is to too hot. You can change the levels. Choose °C or °F here, on All Data or on Device, and every temperature in DataHUD changes at once.
 - **Graphs** puts every chart on one screen.
-- **Sessions** lists the FPS and temperatures of your last games, so you can compare one with the next. It saves only numbers, on your PC: no video or screenshots. To save nothing, turn off **Save Game History** under Settings in the right-click menu.
+- **Sessions** lists the FPS and temperatures of every saved game, so you can compare one with the next. It saves only numbers, on your PC: no video or screenshots. To save nothing, turn off **Save Game History** under Settings in the right-click menu.
 
 ![The Device and All Data tabs](docs/images/details.png)
 
@@ -116,7 +116,7 @@ DataHUD doesn't touch your games: it doesn't read their memory, add anything to 
 
 ## Build It
 
-You need the .NET 9 SDK.
+You need the .NET 10 SDK.
 
 ```powershell
 tools\build.ps1

@@ -74,10 +74,11 @@ public sealed partial class Panel
     {
         if (_card != null) EditCard(null);
         if (v == View.Inspect && Showing != v) { _lookTab = Tab; _deepTab = DeepFrom[Tab]; if (_deepTab != DeepAll) Tab = _lookTab; } else if (Showing == View.Inspect && v != Showing) Tab = _lookTab;
-        Showing = v; CameFrom(-1); MoveAll(v == View.Inspect); Wake(); Width = Wide * _zoom; LightViews(v);
+        Showing = v; CameFrom(-1); MoveAll(v == View.Inspect); Wake(); LightViews(v);
         ShowSection();
         foreach (var f in Flows) f.Editing = f.Editing; // shows and hides the cards
-        ShowPages(); Hint(); Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
+        ShowPages(); Hint(); Width = Wide * _zoom; // the window lays itself out at once when its width changes, so the right pages have to be in it by then
+        Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
     }
 
     // ---- glance ----

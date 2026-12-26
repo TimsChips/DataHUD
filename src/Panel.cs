@@ -211,10 +211,10 @@ public sealed partial class Panel : Window
         Content = frame; frame.Background = Back; frame.BorderBrush = Line; frame.BorderThickness = new Thickness(1); frame.CornerRadius = new CornerRadius(10); frame.Child = inside;
         inside.Children.Insert(0, Scene); inside.Children.Insert(1, new StackPanel { Margin = new Thickness(16, 15, 16, 4), Children = { head, _detail, _placing, BuildHelp(), BuildUpdates(), bar, _deepBar, BuildGlance(), BuildEditor(), _deepBody, new Grid { Children = { _body, BuildBack() } }, BuildCardEditor(), BuildViews() } });
         BuildOverview(Page(0)); BuildGaming(Page(1)); BuildHeat(Page(2)); BuildApps(Page(3)); BuildGraphs(Page(6));
-        _pages[4] = _sessions; _body.Children.Add(_sessions);
+        _pages[4] = _sessionsView = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _sessions, Focusable = false }; _body.Children.Add(_sessionsView);
         _pages[5] = All; _body.Children.Add(All); var fresh = BuildFresh(); fresh.Margin = default; fresh.VerticalAlignment = VerticalAlignment.Stretch; All.Side = fresh;
         _deviceView = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _device, Focusable = false };
-        if (All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) is Style bars) _deviceView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bars;
+        if (All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) is Style bars) _deviceView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = _sessionsView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bars;
         _pages[7] = _deviceView; _body.Children.Add(_deviceView);
         foreach (int i in CardTabs) _standard[i] = _flows[i].Pieces.Select(p => p.Id).ToList();
         BuildInspect(); _procList.Dress(All.Resources); foreach (var (_, l) in _lists) l.Dress(All.Resources); Select(0);
@@ -400,7 +400,7 @@ public sealed partial class Panel : Window
             else if (a[0] == "autolevels") AutoLevels(); else if (a[0] == "unit") Degrees.Pick(a[1] == "F");
             else if (a[0] == "jump") Jump(a[1]);
             else if (a[0] == "raw") Raws(a[1]);
-            else if (a[0] == "ask") _askReset?.Invoke(); else if (a[0] == "yes") _yesReset?.Invoke();
+            else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "ask") _askReset?.Invoke(); else if (a[0] == "yes") _yesReset?.Invoke();
             else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
             else if (a[0] == "goback") GoBack();
             else if (a[0] == "bubble") All.Press(a[1]);
@@ -708,7 +708,10 @@ public sealed partial class Panel : Window
     // ---- sessions ----
 
     readonly StackPanel _sessions = new();
-    string? _sessionsShown;
+    ScrollViewer _sessionsView = null!;
+    string? _sessionsShown, _playingShown;
+    Border? _playing; // the game being played, the only one that changes
+    const int SessionStep = 20; int _sessionsMost = SessionStep; // more are added when the list is scrolled to its end
     Action? _askReset, _yesReset; // developer check
 
     const string HistoryOff = "New games are not saved. To change that, right-click the taskbar numbers and turn on Save Game History under Settings.";
@@ -716,6 +719,7 @@ public sealed partial class Panel : Window
 
     public void ShowSessions(SessionLog log)
     {
+        if (_sessionsView.Tag == null) { _sessionsView.Tag = log; _sessionsView.ScrollChanged += (_, e) => { if (e.VerticalChange > 0) MoreSessions(log); }; }
         StackPanel Box()
         {
             var p = new StackPanel();
@@ -725,9 +729,12 @@ public sealed partial class Panel : Window
         var all = log.Past.AsEnumerable().Reverse().ToList();
         if (log.Current != null && log.Keep) all.Insert(0, log.Current);
         // Rebuilding closes an open tooltip, so only do it when something shown has changed.
-        string now = $"{Degrees.Unit}|{log.Keep}|{log.Current != null}|{all.Count}|" + string.Join("|", all.Take(4).Select(s => $"{s.Start:s} {(s.End - s.Start).TotalMinutes:0} {s.AvgFps:0} {s.WorstLow:0} {s.MaxCpu:0} {s.MaxGpu:0} {s.MainLimit} {s.Background} {s.Events.Count}"));
+        static string Say(Session s) => $"{s.Start:s} {(s.End - s.Start).TotalMinutes:0} {s.AvgFps:0} {s.UsualLow:0} {s.WorstLow:0} {s.MaxCpu:0} {s.MaxGpu:0} {s.MainLimit} {s.Background} {s.Events.Count}";
+        bool playing = log.Current != null && log.Keep; string game = playing ? Say(all[0]) : "";
+        string now = $"{Degrees.Unit}|{log.Keep}|{playing}|{all.Count}|{_sessionsMost}|{(all.Count > 0 ? all[playing ? Math.Min(1, all.Count - 1) : 0].Start : default):s}";
+        if (now == _sessionsShown && playing && game != _playingShown && _playing is { } old && _sessions.Children.IndexOf(old) is >= 0 and var at) { _sessions.Children.RemoveAt(at); _sessions.Children.Insert(at, _playing = Game(all[0], true)); _playingShown = game; return; }
         if (now == _sessionsShown) return;
-        _sessionsShown = now; _sessions.Children.Clear();
+        _sessionsShown = now; _playingShown = game; _playing = null; _sessions.Children.Clear();
         if (all.Count == 0)
         {
             var p = Box();
@@ -749,28 +756,37 @@ public sealed partial class Panel : Window
             _sessions.Children.Add(new DockPanel { Margin = new Thickness(4, 0, 0, 8), Children = { right, words } });
             _askReset = () => Ask(true); _yesReset = () => yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
-        for (int i = 0; i < Math.Min(all.Count, 4); i++)
+        for (int i = 0; i < Math.Min(all.Count, _sessionsMost); i++) { var one = Game(all[i], i == 0); if (i == 0 && playing) _playing = one; _sessions.Children.Add(one); }
+        _sessions.Children.Add(log.Keep ? OnlyNumbers() : T(HistoryOff, 12, Dim));
+
+        Border Game(Session s, bool newest)
         {
-            var s = all[i]; var p = Box();
-            p.Children.Add(Cols(new[] { 0.0, 180 }, T(s.App, 15, Text, true), H(s == log.Current ? "Playing Now" : $"{s.Start:MMM d, h:mm tt}")));
+            var p = new StackPanel();
+            p.Children.Add(Cols(new[] { 0.0, 180 }, T(s.App, 15, Text, true), H(s == log.Current ? "Playing Now" : s.Start.Year == DateTime.Now.Year ? $"{s.Start:MMM d, h:mm tt}" : $"{s.Start:MMM d yyyy, h:mm tt}")));
             var g = new UniformGridPanel(5) { Margin = new Thickness(0, 4, 0, 0) };
             void Cell(string label, double? v, string unit)
             {
                 var n = new Num(16) { TextAlignment = TextAlignment.Left }; var (num, u) = v is { } x ? Degrees.Write(x, "0", unit) : ("–", ""); n.Set(num, u);
                 var words = T(label, 11, Dim); var tile = new StackPanel { Children = { words, n } };
-                Hover.Add(tile, words, Tips.For("Sessions", label)); g.Children.Add(tile);
+                Hover.Add(tile, words, Tips.For("Sessions", label) + (label == "Slowest 1%" && s.WorstLow is { } worst ? $"\nWorst moment: {worst:0} FPS." : "")); g.Children.Add(tile);
             }
-            Cell("Length", Math.Max(1, (s.End - s.Start).TotalMinutes), "min"); Cell("Average", s.AvgFps > 0 ? s.AvgFps : null, "FPS"); Cell("Slowest 1%", s.WorstLow, "FPS"); Cell("Hottest CPU", s.MaxCpu, "°C"); Cell("Hottest GPU", s.MaxGpu, "°C");
+            bool old = s.UsualLow == null && s.WorstLow != null;
+            Cell("Length", Math.Max(1, (s.End - s.Start).TotalMinutes), "min"); Cell("Average", s.AvgFps > 0 ? s.AvgFps : null, "FPS"); Cell(old ? "Worst Moment" : "Slowest 1%", old ? s.WorstLow : s.UsualLow, "FPS"); Cell("Hottest CPU", s.MaxCpu, "°C"); Cell("Hottest GPU", s.MaxGpu, "°C");
             p.Children.Add(g);
             var note = T($"Mostly: {(s.MainLimit == "No bottleneck" ? "Running Smoothly" : Logic.Tidy(s.MainLimit))}" + (s.Background != null ? $". Busiest in Background: {s.Background}" : ""), 12, Dim); note.Margin = new Thickness(0, 6, 0, 0);
             p.Children.Add(note);
-            if (i > 0) continue; // events for the newest only
-            foreach (var e in s.Events.TakeLast(5)) p.Children.Add(T(Degrees.Words(Logic.Tidy(e)), 12, Colors[Level.Warn]));
-            if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));
-            else if (s.Events.Count > 5) p.Children.Add(T($"{s.Events.Count - 5} earlier events are in the game history file.", 11, Dim));
+            if (newest) // events for the newest only
+            {
+                foreach (var e in s.Events.TakeLast(5)) p.Children.Add(T(Degrees.Words(Logic.Tidy(e)), 12, Colors[Level.Warn]));
+                if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));
+                else if (s.Events.Count > 5) p.Children.Add(T($"{s.Events.Count - 5} earlier events are in the game history file.", 11, Dim));
+            }
+            return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p };
         }
-        _sessions.Children.Add(log.Keep ? OnlyNumbers() : T(HistoryOff, 12, Dim));
     }
+
+    /// Adds older games once the end of the list comes into view.
+    void MoreSessions(SessionLog log) { if (_sessionsView.VerticalOffset > 0 && _sessionsView.VerticalOffset >= _sessionsView.ScrollableHeight - 200 && log.Past.Count + 1 > _sessionsMost) { _sessionsMost += SessionStep; ShowSessions(log); } }
 
     /// Raised when the readings start fresh, so the history and ping stats are cleared too.
     public event Action? ReadingsReset;

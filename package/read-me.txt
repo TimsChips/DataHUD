@@ -85,7 +85,7 @@ Using It
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
 - DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
   itself only when you choose Update, and opens the download page for HWiNFO64. Right-click the strip to check yourself, or to turn off Check for Updates at Start.
-- The Sessions tab shows the FPS and temperatures of your last games. It saves only numbers, on this PC: no video,
+- The Sessions tab shows the FPS and temperatures of your saved games. It saves only numbers, on this PC: no video,
   sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
   Stop Saving This Game in the same menu leaves out just the game you are playing.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,

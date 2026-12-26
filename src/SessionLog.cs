@@ -12,7 +12,8 @@ public sealed class Session
     public DateTime Start { get; set; }
     public DateTime End { get; set; }
     public double AvgFps { get; set; }
-    public double? WorstLow { get; set; }
+    public double? WorstLow { get; set; } // the single worst second
+    public double? UsualLow { get; set; } // the middle of all seconds; missing in games saved before 1.0.3
     public double? MaxCpu { get; set; }
     public double? MaxGpu { get; set; }
     public string MainLimit { get; set; } = "";
@@ -37,6 +38,8 @@ public sealed class SessionLog
     int _warm, _drop, _fpsCount;
     string _candidate = "";
     double _fpsSum;
+    readonly SortedDictionary<int, int> _lows = new(); // how many seconds each slowest-1% FPS was seen
+    int _lowCount;
     DateTime _lastHot, _lastDrop;
 
     public List<Session> Past { get; } = new();
@@ -96,7 +99,7 @@ public sealed class SessionLog
     {
         Finish(); Skipped = "";
         Current = new Session { App = app, Start = now, End = now };
-        _limits.Clear(); _others.Clear(); _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
+        _limits.Clear(); _others.Clear(); _lows.Clear(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
     }
 
     void Record(Sample s, Verdict v, DateTime now)
@@ -123,7 +126,10 @@ public sealed class SessionLog
             }
         }
         _fpsSum += fps; _fpsCount++; c.AvgFps = _fpsSum / _fpsCount;
-        if (s.FpsLow is { } low) c.WorstLow = Math.Min(c.WorstLow ?? low, low);
+        if (s.FpsLow is not { } low || !double.IsFinite(low)) return;
+        c.WorstLow = Math.Min(c.WorstLow ?? low, low);
+        int near = (int)Math.Round(Math.Clamp(low, 0, 5000)); _lows[near] = _lows.GetValueOrDefault(near) + 1; _lowCount++;
+        int half = (_lowCount + 1) / 2; foreach (var (value, seconds) in _lows) if ((half -= seconds) <= 0) { c.UsualLow = value; break; }
     }
 
     /// Deletes every saved session, by way of the Recycle Bin. A game being played right now carries on.

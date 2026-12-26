@@ -24,6 +24,9 @@ Run(125,"chrome",144,5,60); C("ends after 2 min away",log.Current==null&&log.Pas
 log.Begin("short",t); Run(20,"short",60,5,60); log.Finish(); C("under a minute is dropped",log.Past.Count==1);
 log.Begin("RuneLite",t); Run(300,"RuneLite",50,5,72); log.Finish(); C("manual recording",log.Past.Count==2);
 var re=new SessionLog(args[0]); C("reload from disk",re.Past.Count==2&&re.Past[0].Events.Count==3&&Math.Abs(re.Past[0].AvgFps-119)<2);
+C("a dip barely moves the slowest 1%",re.Past[0].UsualLow is 84 or 83&&re.Past[0].WorstLow==28);
+log.Begin("lows",t); for(int i=0;i<50;i++){t=t.AddSeconds(1);log.Add(N() with{Fps=100,FpsLow=i<24?5:i<49?70:80},Logic.Judge(new[]{N()}),"lows",t);} C("slowest 1% is the middle second",log.Current!.UsualLow==70&&log.Current.WorstLow==5);
+log.Begin("lows",t); log.Add(N() with{Fps=100,FpsLow=double.NaN},Logic.Judge(new[]{N()}),"lows",t); C("a reading that is no number is skipped, and each game starts fresh",log.Current!.UsualLow==null&&log.Current.WorstLow==null);
 // leave the eventful one newest so the screenshot shows its details
 var lines=System.IO.File.ReadAllLines(args[0]+"/sessions.jsonl");Array.Reverse(lines);System.IO.File.WriteAllLines(args[0]+"/sessions.jsonl",lines);
 T("Unstable Connection",_=>N() with{Loss=5});

@@ -15,7 +15,7 @@ namespace DataHUD;
 /// So a still picture of the old view stays in front until the new one is ready behind it, and then melts away.
 public sealed partial class Panel
 {
-    const int Melt = 130;
+    const int Melt = 60;
     Window? _still; readonly System.Windows.Controls.Image _photo = new() { Stretch = Stretch.Fill };
     bool _switching; View? _nextView;
     public Action<string>? Film; // developer check: told where everything is while the views change

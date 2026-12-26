@@ -138,7 +138,8 @@ public static class Tips
         // sessions
         ["Sessions/Length"] = "Time from the first to the last reading of this session.",
         ["Sessions/Average"] = "Average FPS over the whole session.",
-        ["Sessions/Slowest 1%"] = "The lowest your slowest-1% FPS got. Loading screens can drag this down.",
+        ["Sessions/Slowest 1%"] = "FPS during the slowest 1% of frames, as it was for most of the game. A loading screen hardly changes it. If it's far below the average, you felt stutter.",
+        ["Sessions/Worst Moment"] = "The lowest your slowest-1% FPS got, even for a second. Loading screens can drag this down. Games saved by DataHUD 1.0.2 and older only have this number.",
         ["Sessions/Hottest CPU"] = "Highest CPU temperature while you played.",
         ["Sessions/Hottest GPU"] = "Highest GPU temperature while you played.",
     };
