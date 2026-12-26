@@ -13,10 +13,22 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
 4. Choose Yes when Windows asks for permission: once to install HWiNFO64 and once to set it up.
 
+### Windows Will Probably Warn You Once
+
+When you open DataHUD Setup, a blue box may say **Windows protected your PC**. That is expected. Windows shows it for apps it doesn't know yet. DataHUD is made by one person, isn't signed, and few people have downloaded it. The box doesn't mean Windows found a virus.
+
+If you downloaded it from this page and want to go on, choose **More info**, then **Run anyway**:
+
+![Drawing of the Windows warning in two steps: choose More info, then Run anyway](docs/images/warning.png)
+
+*This is a drawing. Yours may look a little different.* You should see it only when you first install; updates come through DataHUD itself.
+
+**If your antivirus says it found a threat,** that is something else. Leave it blocked, don't turn your antivirus off, and tell the person who sent you DataHUD.
+
+### Good to Know
+
 - **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
-- **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
-- **If your antivirus blocks DataHUD,** leave it blocked and don't turn your antivirus off. Tell the person who sent you DataHUD.
 - **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
 - **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
 - **Needs** 64-bit Windows 10 or 11. It has been used on Windows 11 with an AMD processor and an NVIDIA card. Other hardware has only been simulated.
