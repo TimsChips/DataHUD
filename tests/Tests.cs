@@ -100,7 +100,7 @@ C("automatic levels",Logic.LevelsFor("CPU")==new Logic.Levels(80,92)&&Logic.Leve
 Logic.Own=new(){["CPU"]=new(60,70),["Drives"]=new(40,50),["GPU"]=new(90,80)};
 T("CPU is Overheating",_=>N(ct:72)); T("CPU is Running Hot",_=>N(ct:66)); T("CPU is Running Warm",_=>N(ct:61)); T("Drive D: is Running Hot",_=>{var s=N(ct:40);s.Drives["D:"]=52;return s;});
 C("own level wording",Logic.Judge(new[]{N(ct:72)}).Detail.Contains("you set")); C("nonsense level ignored",Logic.LevelsFor("GPU")==Logic.Automatic("GPU")); Logic.Own=new();
-var cd=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-clear-test"); System.IO.Directory.CreateDirectory(cd); System.IO.File.WriteAllText(System.IO.Path.Combine(cd,"sessions.jsonl"),"{\"App\":\"a\"}\n{\"App\":\"b\"}\n");
+var cd=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-"+Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(cd); System.IO.File.WriteAllText(System.IO.Path.Combine(cd,"sessions.jsonl"),"{\"App\":\"a\"}\n{\"App\":\"b\"}\n");
 var cl=new SessionLog(cd); int had=cl.Past.Count; cl.Begin("Game",DateTime.Now); bool okc=cl.Clear(false); C("cleared sessions",had==2&&okc&&cl.Past.Count==0&&cl.Current!=null&&new SessionLog(cd).Past.Count==0&&cl.Clear(false)); System.IO.Directory.Delete(cd,true);
 Sample Off(bool ok){var s=N();s.CpuTemp=null;s.HwinfoOk=ok;return s;}
 C("missing readings",Logic.Judge(Enumerable.Range(0,5).Select(_=>Off(false)).ToList()).Title=="Some Readings are Missing"); C("short gap is ignored",Logic.Judge(new[]{Off(true),Off(false),Off(false),Off(false),Off(false)}).Level==Level.Good);

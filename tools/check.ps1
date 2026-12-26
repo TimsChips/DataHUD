@@ -1,0 +1,7 @@
+# Runs every check and ends with an error if one fails. Usage: tools\check.ps1
+$ErrorActionPreference = 'Stop'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('datahud-checks-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $work | Out-Null
+try { $out = @(dotnet run --project "$PSScriptRoot\..\tests" -- $work); $code = $LASTEXITCODE } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+$bad = @($out | Where-Object { $_ -clike 'FAIL *' }); $good = @($out | Where-Object { $_ -like 'ok *' }).Count
+if ($code -ne 0 -or $bad -or $out[-1] -ne 'failures 0') { $out | Select-Object -Last 15; $bad; Write-Host "$good passed, $($bad.Count) failed, exit code $code"; exit 1 }
+"$good checks passed"
