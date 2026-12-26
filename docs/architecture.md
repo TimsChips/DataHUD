@@ -64,5 +64,5 @@ The fingerprint comes from GitHub too, so it doesn't protect against someone tak
 - Intel processors and AMD cards were simulated, not tried on a real PC.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.
-- The game server is found only for games that use TCP or name the server in their log. Windows doesn't keep the address for UDP, which most shooters use.
+- The game server is found only for games that use TCP or name the server in their log. Windows doesn't keep the address for UDP, which most shooters use. For those DataHUD shows no game ping, because the connections it can see lead to login, lobby or chat servers.
 - The free HWiNFO64 stops sharing readings after 12 hours, until it is restarted.

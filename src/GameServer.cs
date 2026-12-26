@@ -32,6 +32,20 @@ public static class Tcp
         return all;
     }
 
+    /// Whether one of these programs has a UDP socket open to the network. Windows doesn't say which server it talks to.
+    public static bool Udp(ICollection<uint> owners)
+    {
+        foreach (var (family, size, len, owner) in new[] { (2, 12, 4, 8), (23, 28, 16, 24) })
+        {
+            int room = 0; GetExtendedUdpTable(null, ref room, false, family, 1, 0); if (room == 0) continue;
+            room += 4096; var b = new byte[room]; if (GetExtendedUdpTable(b, ref room, false, family, 1, 0) != 0) continue;
+            for (int i = 0, at = 4; i < BitConverter.ToInt32(b, 0) && at + size <= b.Length; i++, at += size)
+                if (owners.Contains(BitConverter.ToUInt32(b, at + owner)) && !IPAddress.IsLoopback(new IPAddress(b.AsSpan(at, len)))) return true;
+        }
+        return false;
+    }
+
+    [DllImport("iphlpapi.dll")] static extern int GetExtendedUdpTable(byte[]? table, ref int size, bool order, int family, int cls, int zero);
     [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr table, ref int size, bool order, int family, int cls, int zero);
     [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(byte[] table, ref int size, bool order, int family, int cls, int zero);
 }
@@ -55,6 +69,11 @@ public sealed class GameServer
         return now != null && some.Contains(now) ? now : some.FirstOrDefault();
     }
 
+    /// Whether the connections Windows lists can include the game's own server. A game that uses UDP plays over that,
+    /// so what is listed is its login, lobby or chat, often far away. Unreal games always use UDP. RuneLite was checked against the ping it shows.
+    public static bool Listed(string game, bool udp) => game.Equals("RuneLite", StringComparison.OrdinalIgnoreCase)
+        || !udp && !System.Text.RegularExpressions.Regex.IsMatch(game, "-(Win64|WinGDK)-Shipping$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     public void Look(string game, Func<string, double?> send)
     {
         if (game == "") { Forget(); _log.Forget(); _game = ""; _ids = Array.Empty<uint>(); return; }
@@ -65,7 +84,7 @@ public sealed class GameServer
         }
         if (_ids.Length == 0) { Forget(); _log.Forget(); return; }
         _log.Look(game); if (_log.Ping is { } own) { Forget(); Ping = own; return; } // no name: the game measured it
-        if ((_log.Server is { } said && !said.Equals(_silent) ? said : Pick(Tcp.Read(), _ids, _at, _silent)) is not { } to) { Forget(); return; }
+        if ((_log.Server is { } said && !said.Equals(_silent) ? said : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); return; }
         if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
         Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
         if (send(to.ToString()) is { } ms) { Ping = ms; _missed = 0; }

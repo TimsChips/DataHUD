@@ -34,11 +34,26 @@ public sealed class Strips
     public Spot Spot { set { _spot = value; _wantGaps = value is { OnBar: true, X: 0 }; foreach (var s in _all) s.Spot = value; if (_wantGaps) _edgeTimer.Change(0, -1); } }
     /// The strip on this taskbar's monitor, or the main one, in screen pixels. Null while it is hidden or in its usual spot by the clock.
     public System.Drawing.Rectangle? Where(IntPtr bar) => _spot == Spot.Clock ? null : (_all.FirstOrDefault(s => s.Bar == bar) ?? _all.FirstOrDefault())?.Pixels;
-    public bool Every { set { _every = value; Sync(); } }
+    ICollection<string> _off = Array.Empty<string>();
+    /// Every monitor except these, or only the main one.
+    public void On(bool every, ICollection<string>? off) { _every = every; _off = off ?? Array.Empty<string>(); Sync(); }
 
-    public Strips(bool wanted, bool? overGames, bool every)
+    /// The monitors that have a taskbar, main one first: a name that stays the same after a restart, and the monitor.
+    public static List<(string Id, System.Windows.Forms.Screen Screen)> Monitors() =>
+        new[] { FindWindow("Shell_TrayWnd", null) }.Concat(Others()).Where(b => b != IntPtr.Zero).Select(b => (Id(b), System.Windows.Forms.Screen.FromHandle(b))).ToList();
+
+    static string Id(IntPtr bar)
     {
-        _wanted = wanted; _overGames = overGames; _every = every;
+        string name = System.Windows.Forms.Screen.FromHandle(bar).DeviceName; var d = new Display { Size = Marshal.SizeOf<Display>() };
+        return EnumDisplayDevices(name, 0, ref d, 1) && d.Id != "" ? d.Id : name;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Display { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id, Key; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, uint n, ref Display d, uint flags);
+
+    public Strips(bool wanted, bool? overGames, bool every, ICollection<string>? off)
+    {
+        _wanted = wanted; _overGames = overGames; _every = every; _off = off ?? Array.Empty<string>();
         Sync();
         new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sync(), Dispatcher.CurrentDispatcher).Start();
         _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); if (_wantGaps) foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
@@ -50,6 +65,7 @@ public sealed class Strips
         var main = FindWindow("Shell_TrayWnd", null);
         if (main != IntPtr.Zero) bars.Add(main);
         if (_every) bars.AddRange(Others());
+        if (_every && _off.Count > 0 && bars.Count > 0) { var ids = bars.Select(Id).ToList(); var on = Logic.ShowOn(ids, true, _off); bars = bars.Where((_, i) => on.Contains(ids[i])).ToList(); }
         foreach (var gone in _all.Where(s => !bars.Contains(s.Bar)).ToList()) { _all.Remove(gone); gone.Close(); }
         foreach (var b in bars.Where(b => _all.All(s => s.Bar != b)))
         {

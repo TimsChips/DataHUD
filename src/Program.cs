@@ -17,7 +17,8 @@ public sealed class Settings
     public bool StripOverGames { get; set; } // from older versions, where off was the standard
     public bool? OverGames { get; set; } // null shows the numbers over games on a PC with one monitor
     [System.Text.Json.Serialization.JsonIgnore] public bool? Over => Logic.Chosen(OverGames, StripOverGames);
-    public bool EveryMonitor { get; set; } = true;
+    public bool EveryMonitor { get; set; } = true; // false is only the main one
+    public List<string>? OffMonitors { get; set; } // these don't show the numbers; null is none
     public bool StripColors { get; set; } = true;
     public Dictionary<string, Logic.Levels>? HeatLevels { get; set; } // null leaves them all automatic
     public Layout? Layout { get; set; } // null is the standard layout
@@ -138,7 +139,7 @@ public static class Program
         _log = new SessionLog(folder) { Keep = _set.GameHistory };
         if (shot == null)
         {
-            _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor) { Colors = _set.StripColors };
+            _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors };
             _strip.Clicked += s => Toggle(normal && !Strip.GameInFront(), s.Bar); // never pull focus out of a full-screen game; test copies never take it
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
         }
@@ -436,7 +437,7 @@ public static class Program
         var show = Option("Show on Taskbar", _set.Strip, x => { _set.Strip = x; if (_strip != null) _strip.Wanted = x; }); sub.Add(show);
         var hide = new Forms.ToolStripMenuItem("Blur Numbers") { ToolTipText = "Hides them until you point at them, like the small arrow beside them does." }; hide.Click += (_, _) => { _strip?.Toggle(); hide.Checked = _set.Blur; }; sub.Add(hide);
         menu.Opening += (_, _) => { show.Text = Spot.Read(_set.Position).OnBar ? "Show on Taskbar" : "Show on Screen"; hide.Checked = _set.Blur; };
-        sub.Add(Option("Show on Every Monitor", _set.EveryMonitor, x => { _set.EveryMonitor = x; if (_strip != null) _strip.Every = x; }));
+        var where = DarkMenu.Sub("Show on Monitors", "", true); FillMonitors(where); sub.Add(where); menu.Opening += (_, _) => FillMonitors(where);
         sub.Add(Option("Show Warning Colors", _set.StripColors, x => { _set.StripColors = x; if (_strip != null) _strip.Colors = x; }));
         var over = new Forms.ToolStripMenuItem("Show over Full-Screen Games") { ToolTipText = "Until you choose, this is on for a PC with one monitor.\nA few games cover the numbers anyway. Borderless or windowed full screen in the game's settings helps." };
         over.Click += (_, _) => { _set.OverGames = over.Checked = !over.Checked; _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };
@@ -454,6 +455,30 @@ public static class Program
         items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));
         items.Add(DarkMenu.Item("Exit", "\uE7E8", () => Leave(app)));
         Panel.MenuAsked += p => p.Hold(menu);
+    }
+
+    /// Lists the monitors that have a taskbar, with a tick for those that show the numbers.
+    static void FillMonitors(Forms.ToolStripMenuItem to)
+    {
+        var d = to.DropDownItems; while (d.Count > 0) { var old = d[0]; d.RemoveAt(0); old.Dispose(); }
+        var all = Strips.Monitors(); var ids = all.Select(m => m.Id).ToList(); var ticks = new List<Action>();
+        List<string> On() => Logic.ShowOn(ids, _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>());
+        Forms.ToolStripMenuItem Pick(string text, string tip, Func<bool> on, Action set)
+        {
+            var m = new Forms.ToolStripMenuItem(text) { Checked = on(), ToolTipText = tip }; ticks.Add(() => m.Checked = on());
+            m.Click += (_, _) => { set(); _set.Save(); _strip?.On(_set.EveryMonitor, _set.OffMonitors); foreach (var t in ticks) t(); }; return m;
+        }
+        d.Add(Pick("Every Monitor", "Also the ones you connect later.", () => _set.EveryMonitor && _set.OffMonitors is not { Count: > 0 }, () => { _set.EveryMonitor = true; _set.OffMonitors = null; }));
+        d.Add(Pick("Main Monitor Only", "The one Windows calls your main display.", () => !_set.EveryMonitor, () => { _set.EveryMonitor = false; _set.OffMonitors = null; }));
+        if (all.Count < 2) return;
+        d.Add(new Forms.ToolStripSeparator());
+        foreach (var (id, screen) in all.OrderBy(m => m.Screen.Bounds.X))
+            d.Add(Pick($"Monitor {new string(screen.DeviceName.Where(char.IsDigit).ToArray())}, {screen.Bounds.Width} × {screen.Bounds.Height}{(screen.Primary ? " (Main)" : "")}", "One monitor always shows them. To hide them everywhere, turn off Show on Taskbar.", () => On().Contains(id), () =>
+            {
+                var on = On(); if (on.Contains(id)) { if (on.Count == 1) return; on.Remove(id); } else on.Add(id);
+                var off = (_set.OffMonitors ?? new()).Where(m => !ids.Contains(m)).Concat(ids.Where(m => !on.Contains(m))).ToList(); // one that isn't connected now keeps its choice
+                _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null;
+            }));
     }
 
     /// The Windows menu lists every window, open or waiting for a game, with its choices.

@@ -53,6 +53,7 @@ Using It
 - With several monitors, the strip shows on every one that has a taskbar. It hides only where a game is
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
+  To choose which monitors show the numbers, right-click them and choose Taskbar Numbers, then Show on Monitors.
 - Drag the numbers to move them: along the taskbar, or anywhere on the screen.
   By the Clock puts them back. The pencil has the same spots under Taskbar.
 - Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Numbers and Settings.
@@ -92,7 +93,7 @@ Using It
 - Hover over anything in the panel for an explanation.
 - G-PING on the strip is the ping to your game's own server, when DataHUD can find it, for example in Rocket League,
   Fortnite and Old School RuneScape. PING is the trip to 1.1.1.1, a server near you, which is lower than the ping a
-  game shows. Many shooters, such as Valorant, hide their server. The strip then says NET PING, and the ping the
+  game shows. Many shooters, such as Valorant and Marvel Rivals, hide their server. The strip then says NET PING, and the ping the
   game itself shows is the one to trust. Point at the number to see which server it is.
 - Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click

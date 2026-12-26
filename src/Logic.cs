@@ -115,6 +115,14 @@ public static class Logic
     /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.
     public static bool? Chosen(bool? now, bool old) => now ?? (old ? true : null);
 
+    /// The monitors that show the numbers, out of the connected ones, main one first. When every connected one is turned off,
+    /// for example after unplugging the others, the main one shows them, so they never just vanish.
+    public static List<string> ShowOn(IReadOnlyList<string> all, bool every, ICollection<string> off)
+    {
+        var on = every ? all.Where(m => !off.Contains(m)).ToList() : new List<string>();
+        return on.Count > 0 ? on : all.Take(1).ToList();
+    }
+
     /// Whether the numbers stay while something full screen covers the taskbar. The user's own choice counts first.
     /// Without one they stay over games when there is no second monitor to see them on. Hidden numbers never show there.
     public static bool StaysOver(bool? chosen, int monitors, bool game, bool hidden) => !hidden && (chosen ?? (monitors == 1 && game));

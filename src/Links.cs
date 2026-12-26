@@ -80,6 +80,11 @@ public sealed partial class Panel
         say.Add($"right-click opened the menu: {_menu?.Visible}, panel held open: {MenuOpen}");
         var set = In(_menu!.Items, "Settings"); set.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var hot = In(set.DropDownItems, "Overheating"); bool was = hot.Checked; Click(hot);
         say.Add($"option changed: {hot.Checked != was}, menu still open: {set.DropDown.Visible && _menu.Visible}"); Click(hot); say.Add($"changed back: {hot.Checked == was}");
+        var nums = In(_menu.Items, "Taskbar Numbers"); nums.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var where = In(nums.DropDownItems, "Show on Monitors"); where.ShowDropDown(); System.Windows.Forms.Application.DoEvents();
+        string Ticks() => string.Join(" | ", where.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Select(i => (i.Checked ? "[x] " : "[ ] ") + i.Text)) + $"; strips {Application.Current.Windows.OfType<Strip>().Count()}";
+        using (var b = new System.Drawing.Bitmap(where.DropDown.Width, where.DropDown.Height)) { where.DropDown.DrawToBitmap(b, new(0, 0, b.Width, b.Height)); b.Save(file + ".png"); }
+        say.Add("monitors: " + Ticks()); foreach (var i in where.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Skip(2).ToList()) { Click(i); say.Add($"clicked {i.Text}: {Ticks()}, menu still open: {where.DropDown.Visible}"); }
+        foreach (string t in new[] { "Main Monitor", "Every Monitor" }) { Click(In(where.DropDownItems, t)); say.Add($"clicked {t}: {Ticks()}"); } nums.HideDropDown();
         var win = In(_menu.Items, "Windows"); win.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var add = In(win.DropDownItems, "New Window for Games"); add.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); int n = Every.Count(p => p.Own && p.IsVisible);
         Click(In(add.DropDownItems, "Heat")); var w = Every.Last(p => p.Own && p.IsVisible); say.Add($"window from the menu: {Every.Count(p => p.Own && p.IsVisible) - n}, {w.Title}, for games {w.InGames}, menu closed: {!_menu.Visible}");
         w._when.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); System.Windows.Forms.Application.DoEvents(); Click(_menu.Items[0]); say.Add($"changed in its header: for games {w.InGames}, {w._when.Content}");

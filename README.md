@@ -66,7 +66,7 @@ On Overview, **Apps Using It** opens the Apps tab, where Network Use lists what 
 
 ## Game Ping
 
-PING is the trip to 1.1.1.1, a server near you. G-PING is the trip to the server you are playing on. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant, hide theirs. The strip then says NET PING: that is your internet, so trust the ping the game itself shows. Point at the number to see which server it is.
+PING is the trip to 1.1.1.1, a server near you. G-PING is the trip to the server you are playing on. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says NET PING: that is your internet, so trust the ping the game itself shows. Point at the number to see which server it is.
 
 ## Windows of Their Own
 
@@ -100,7 +100,7 @@ Click the pencil to change three things:
 
 - **Cards:** move, hide or change them, and add any sensor.
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
-- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen.
+- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Show on Monitors** in the right-click menu picks the ones that show them.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)
 
