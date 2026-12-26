@@ -15,6 +15,10 @@ Install
 Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
 If you trust the person who sent it, choose More info, then Run anyway.
 
+If your antivirus blocks DataHUD, leave it blocked and don't turn your antivirus off. Tell the person who sent you DataHUD.
+
+HWiNFO64 may warn about an "EC sensor" on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
+
 DataHUD updates itself after that: it tells you in the panel when there is a new version, and you choose Update.
 Your settings and game history stay.
 The newest version is always at https://github.com/TimsChips/DataHUD/releases

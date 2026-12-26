@@ -16,6 +16,8 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 - **What it installs:** only DataHUD. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup takes you to its download page. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
+- **If your antivirus blocks DataHUD,** leave it blocked and don't turn your antivirus off. Tell the person who sent you DataHUD.
+- **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
 - **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
 - **Needs** 64-bit Windows 10 or 11. It has been used on Windows 11 with an AMD processor and an NVIDIA card. Other hardware has only been simulated.
 
