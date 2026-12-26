@@ -1,0 +1,125 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DataHUD;
+
+/// Finds, downloads and installs a newer DataHUD from its GitHub releases. Only ever installs after a click.
+public static class SelfUpdate
+{
+    const string Repo = "TimsChips/DataHUD", Asset = "DataHUD-Setup.zip", Program = "DataHUD Setup.exe";
+    public const string Page = "https://github.com/" + Repo + "/releases/latest";
+    /// The project's number on GitHub. Unlike the owner's name it never changes, and nobody else can take it.
+    static string _feed = "https://api.github.com/repositories/1512116384/releases/latest", _from = "";
+    static string[] _test = Array.Empty<string>(); static bool _local;
+    static string Temp => Path.Combine(Path.GetTempPath(), "DataHUD Update");
+    public static string Note = "";
+
+    public sealed record Release(string Version, string Url, long Size, string Sha256);
+    public static string Mine { get; } = typeof(SelfUpdate).Assembly.GetName().Version!.ToString(3);
+
+    /// Null when GitHub can't be reached or its answer makes no sense.
+    public static async Task<Release?> Check()
+    {
+        try
+        {
+            string json;
+            if (_local) json = File.ReadAllText(_feed);
+            else { using var web = Web(); web.Timeout = TimeSpan.FromSeconds(20); json = await web.GetStringAsync(_feed); }
+            return Read(json, _from);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// The answer already comes from this project's number, so any owner name is fine, but only on GitHub and only a DataHUD release.
+    static bool Ours(string url, string from) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-Setup\.zip\z");
+
+    /// Only accepts a file from this project's own releases, with a fingerprint to check it against.
+    public static Release? Read(string json, string from)
+    {
+        using var d = JsonDocument.Parse(json); var r = d.RootElement;
+        string S(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        string version = S(r, "tag_name").TrimStart('v'); if (!System.Version.TryParse(version, out _) || !r.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+        foreach (var a in assets.EnumerateArray())
+            if (S(a, "name") == Asset && S(a, "browser_download_url") is var url && Ours(url, from) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
+                return new(version, url, a.TryGetProperty("size", out var n) && n.TryGetInt64(out long size) ? size : 0, sha[7..]);
+        return null;
+    }
+
+    static HttpClient Web() { var w = new HttpClient(); w.DefaultRequestHeaders.UserAgent.ParseAdd("DataHUD/" + Mine); return w; }
+
+    /// Downloads and checks the new version and starts it. It closes this copy itself. Returns what went wrong, or null.
+    public static async Task<string?> Get(Release r, IProgress<double> progress)
+    {
+        string folder = Path.Combine(Temp, Guid.NewGuid().ToString("N")), zip = Path.Combine(folder, Asset), exe = Path.Combine(folder, Program);
+        try
+        {
+            Directory.CreateDirectory(folder);
+            using (var to = File.Create(zip))
+            {
+                if (_local) { using var f = File.OpenRead(r.Url); await f.CopyToAsync(to); }
+                else
+                {
+                    using var web = Web(); web.Timeout = Timeout.InfiniteTimeSpan;
+                    using var answer = await web.GetAsync(r.Url, HttpCompletionOption.ResponseHeadersRead); answer.EnsureSuccessStatusCode();
+                    using var body = await answer.Content.ReadAsStreamAsync(); var b = new byte[1 << 17]; long done = 0; int shown = -1;
+                    while (true)
+                    {
+                        using var stuck = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                        int n = await body.ReadAsync(b, stuck.Token); if (n == 0) break;
+                        await to.WriteAsync(b.AsMemory(0, n)); done += n;
+                        if (r.Size > 0 && (int)(done * 100 / r.Size) is var now && now != shown && now < 100) progress.Report((shown = now) / 100.0);
+                    }
+                }
+            }
+            string sha; using (var f = File.OpenRead(zip)) sha = Convert.ToHexString(await SHA256.HashDataAsync(f));
+            if (!sha.Equals(r.Sha256, StringComparison.OrdinalIgnoreCase)) { Tidy(); return "The download arrived damaged."; }
+            using (var z = ZipFile.OpenRead(zip))
+            {
+                if (z.Entries.FirstOrDefault(e => e.Name == Program) is not { } found) { Tidy(); return "The download has no installer in it."; }
+                await Task.Run(() => found.ExtractToFile(exe));
+            }
+            progress.Report(1);
+            var go = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
+            foreach (var a in new[] { "--apply", Mine }.Concat(_test)) go.ArgumentList.Add(a);
+            using var p = Process.Start(go);
+            if (p == null) return "The new version couldn't be started.";
+            await p.WaitForExitAsync(); // normally this copy is closed long before that
+            return "The new version couldn't be installed.";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { Tidy(); return "Check your internet connection and try again."; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception) { Tidy(); return e is IOException ? "There may not be enough room on your drive." : "Windows wouldn't let the new version start."; }
+    }
+
+    /// Runs in the new version: takes the old one's place, then opens it. If that fails, the old one opens again.
+    public static void Apply(string old, string? root, string? key, string? data)
+    {
+        var it = new Installer(root, key); string said = old;
+        try { it.Install(); } catch (Exception) { said = "failed"; }
+        if (!File.Exists(it.Exe)) return;
+        var go = new ProcessStartInfo(it.Exe) { UseShellExecute = false, WorkingDirectory = it.Folder }; go.ArgumentList.Add("--updated"); go.ArgumentList.Add(said);
+        if (root != null && data != null) { go.ArgumentList.Add("--data"); go.ArgumentList.Add(data); }
+        Process.Start(go)?.Dispose();
+    }
+
+    /// Deletes the downloads. The installer may still be closing, so it tries for a little while.
+    public static void Tidy() => Task.Run(() =>
+    {
+        for (int i = 0; i < 10 && Directory.Exists(Temp); i++) try { Directory.Delete(Temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(1000); }
+    });
+
+    /// Developer check: installs into a test folder, and takes updates from a file on this PC unless the feed is "github".
+    public static void Test(string feed, string? root, string? key, string data)
+    {
+        if (feed != "github") { _local = true; _feed = feed; _from = Path.GetDirectoryName(feed)!; }
+        Note = Path.Combine(data, "update.txt");
+        _test = new[] { "--test-root", root ?? throw new ArgumentException("--test-root"), "--test-key", key ?? throw new ArgumentException("--test-key"), "--data", data };
+    }
+}

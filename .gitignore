@@ -1,0 +1,19 @@
+# Built files
+bin/
+obj/
+dist/
+# Your own readings, settings and tests stay off GitHub
+settings.json
+sessions.jsonl
+*Errors.txt
+private/
+*.log
+# Working notes stay on this PC
+CLAUDE.md
+.claude/
+docs/decisions.md
+docs/log.md
+# An extracted download
+DataHUD Setup/
+DataHUD Setup.zip
+DataHUD-Setup.zip

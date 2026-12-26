@@ -1,0 +1,821 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Brush = System.Windows.Media.Brush;
+using Button = System.Windows.Controls.Button;
+using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+using FontFamily = System.Windows.Media.FontFamily;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Orientation = System.Windows.Controls.Orientation;
+
+namespace DataHUD;
+
+public sealed partial class Panel : Window
+{
+    public static readonly Brush Text = Theme.Text, Dim = Theme.Dim, Line = Theme.Line, Track = Theme.Track, Back = Theme.Back, CardBack = Theme.Card, Raised = Theme.Raised;
+    static readonly Brush CpuC = Theme.Cpu, GpuC = Theme.Gpu, RamC = Theme.Ram;
+    public static readonly Dictionary<Level, Brush> Colors = Theme.Status;
+
+    const double W = 480, Inner = W - 34, CardInner = Inner - 28;
+    internal static readonly string[] TabNames = { "Overview", "Gaming", "Heat", "Apps", "Sessions", "All Data", "Graphs", "Device" };
+    internal static readonly int[] TabOrder = { 0, 1, 2, 6, 3, 4, 5, 7 };
+    static readonly double[] TabRoom = { 67, 59, 42, 44, 63, 59, 57, 55 }; // by the width of each name
+    static readonly int[] CardTabs = { 0, 1, 2, 6, 3 }; // the tabs made of cards
+
+    // ---- building blocks ----
+
+    readonly List<Stat> _stats = new();
+
+    /// Adds a card and returns its content. "right" is a small note or legend in the title row.
+    StackPanel Card(CardFlow parent, string title, Brush? key = null, UIElement? right = null, bool half = false)
+    {
+        var body = new StackPanel();
+        var card = new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Child = body };
+        {
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 7), LastChildFill = false };
+            if (key != null) head.Children.Add(Swatch(key));
+            head.Children.Add(T(title, 13, Text, true));
+            if (parent == _flows[0] && Details.ContainsKey(title)) right = Leads(card, head, title, right);
+            if (right != null) { DockPanel.SetDock(right, Dock.Right); head.Children.Add(right); }
+            body.Children.Add(head);
+        }
+        parent.Add(title, half, card, right);
+        _tipCards.Add((title, body)); _cardIds[body] = TabNames[Array.IndexOf(_flows, parent)] + "/" + title;
+        return body;
+    }
+
+    internal static TextBlock T(string s, double size, Brush c, bool bold = false, TextAlignment a = TextAlignment.Left) => new()
+    { Text = s, FontSize = size, Foreground = c, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextAlignment = a, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    static Border Swatch(Brush c) => new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(3), Background = c, Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+
+    static StackPanel Legend(params (Brush c, string t)[] items)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (c, t) in items) { var s = Swatch(c); s.Margin = new Thickness(12, 1, 5, 0); p.Children.Add(s); p.Children.Add(T(t, 11, Dim)); }
+        return p;
+    }
+
+    static Num N(double size, Brush? c = null, bool bold = true) => new(size, c, bold);
+    Stat S(double size, string fmt, string unit, string prefix = "")
+    {
+        var s = new Stat(size, fmt, unit, prefix); _stats.Add(s); return s;
+    }
+
+    /// Lays cells out in columns; 0 means "take the rest".
+    static Grid Cols(double[] widths, params UIElement[] cells)
+    {
+        var g = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+        for (int i = 0; i < widths.Length; i++)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = widths[i] == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(widths[i]) });
+            Grid.SetColumn(cells[i], i); g.Children.Add(cells[i]);
+        }
+        return g;
+    }
+    static TextBlock H(string s) => T(s, 11, Dim, false, TextAlignment.Right);
+
+    /// Label above a big value, with its peak underneath.
+    Stat Tile(Points g, string label, string fmt, string unit, bool peak = true, double size = 22, string? id = null)
+    {
+        var s = S(size, fmt, unit, "Peak ");
+        s.Now.TextAlignment = s.Top.TextAlignment = TextAlignment.Left; s.Top.FontSize = 11;
+        var p = new StackPanel { Children = { T(label, 11.5, Dim), s.Now } };
+        if (peak) p.Children.Add(s.Top);
+        g.Add(id ?? label, Kind.Tile, p); return s;
+    }
+    Num NumTile(Points g, string label, string? id = null)
+    {
+        var n = N(16); n.TextAlignment = TextAlignment.Left;
+        g.Add(id ?? label, Kind.Tile, new StackPanel { Children = { T(label, 11.5, Dim), n } });
+        return n;
+    }
+    static void Put(Num n, double? v, string unit, string fmt = "0", Brush? c = null) => n.Set(v?.ToString(fmt) ?? "–", v == null ? "" : unit, c);
+    sealed class UniformGridPanel : System.Windows.Controls.Primitives.UniformGrid { public UniformGridPanel(int n) { Columns = n; Rows = 1; } }
+
+    // ---- header and tabs ----
+
+    readonly Ellipse _dot = new() { Width = 12, Height = 12, Margin = new Thickness(3, 2, 11, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _title = T("Starting Up", 17, Text, true), _detail = T("Collecting the first readings.", 12.5, Dim);
+    readonly Button[] _tabs = new Button[8];
+    readonly CardFlow[] _flows = new CardFlow[8];
+    readonly UIElement[] _pages = new UIElement[8];
+    readonly Pages _body = new();
+
+    /// Holds the tabs on top of each other. All Data and Device scroll, so they take the height of the tallest other tab instead of asking for their own.
+    sealed class Pages : Grid
+    {
+        protected override System.Windows.Size MeasureOverride(System.Windows.Size room)
+        {
+            double w = 0, h = 0;
+            foreach (UIElement e in Children) if (e is not (AllData or ScrollViewer or IScrolls)) { e.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); w = Math.Max(w, e.DesiredSize.Width); h = Math.Max(h, e.DesiredSize.Height); }
+            h = Math.Max(h, Children.OfType<AllData>().Where(e => e.Visibility != Visibility.Collapsed).Select(e => e.MinHeight + e.Margin.Bottom).DefaultIfEmpty(0).Max());
+            foreach (var e in Children.OfType<FrameworkElement>().Where(e => e is AllData or ScrollViewer or IScrolls))
+            {
+                e.Measure(new System.Windows.Size(room.Width, h)); w = Math.Max(w, e.DesiredSize.Width);
+            }
+            foreach (var e in Children.OfType<DockPanel>().Where(e => e is not IScrolls && e.Visibility == Visibility.Visible)) e.Measure(new System.Windows.Size(room.Width, h)); // its list takes the room that is left
+            return new System.Windows.Size(w, h);
+        }
+        protected override System.Windows.Size ArrangeOverride(System.Windows.Size size)
+        {
+            foreach (UIElement e in Children) e.Arrange(new Rect(size));
+            return size;
+        }
+    }
+    public int Tab { get; private set; }
+    public readonly AllData All = new();
+
+    public static ControlTemplate Pill()
+    {
+        var b = new FrameworkElementFactory(typeof(Border));
+        b.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        b.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
+        b.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        var c = new FrameworkElementFactory(typeof(ContentPresenter));
+        c.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center); c.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        b.AppendChild(c);
+        var t = new ControlTemplate(typeof(Button)) { VisualTree = b };
+        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(ForegroundProperty, new DynamicResourceExtension("Text"))); // by name: a setter would freeze the brush itself
+        t.Triggers.Add(hover);
+        return t;
+    }
+
+    IEnumerable<CardFlow> Flows => CardTabs.Select(i => _flows[i]);
+
+    CardFlow Page(int i)
+    {
+        var f = _flows[i] = new CardFlow(); var p = new StackPanel { Children = { f } };
+        _pages[i] = p; _body.Children.Add(p); f.Changed += Save; string tab = TabNames[i] + "/";
+        f.CanEdit = t => _points.ContainsKey(tab + t); f.IsChanged = t => _points.TryGetValue(tab + t, out var e) && !e.Edit.Empty;
+        f.Edit = t => EditCard(tab + t); f.Reset = t => { if (_undoCard == tab + t) UndoCard(); else ResetCard(tab + t); }; f.CanUndo = t => _undoCard == tab + t; return f;
+    }
+
+    public void Select(int n)
+    {
+        if (Picking) Pick(false);
+        if (_card != null) EditCard(null);
+        if (_section != Section.Cards) ChooseSection(Section.Cards);
+        All.Leave();
+        CameFrom(-1);
+        Tab = n; ShowPages(); if (n == 7) Dispatcher.BeginInvoke(ShowDevice); Redraw();
+        LightTabs();
+        ShowLevels();
+        Hint(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
+    }
+    public event Action? TabChosen;
+
+    void LightTabs()
+    {
+        ShowDeepPages();
+        for (int i = 0; i < 8; i++)
+        {
+            bool on = i == Tab && Showing != View.Inspect && _section == Section.Cards;
+            _tabs[i].Foreground = on ? Text : Dim; _tabs[i].Background = on ? Raised : System.Windows.Media.Brushes.Transparent;
+        }
+    }
+
+    public readonly Scene Scene = new();
+
+    public Panel(bool own = false)
+    {
+        Own = own; Every.Add(this);
+        Theme.Changed += Scene.Refresh;
+        Title = "DataHUD"; Width = W; SizeToContent = SizeToContent.Height;
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true;
+        Background = System.Windows.Media.Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular); // digits keep their width
+
+        var head = new DockPanel();
+        DockPanel.SetDock(_customize, Dock.Right); head.Children.Add(_customize); var inside = new Grid(); var frame = new Border(); BuildOwn(head, frame, inside); _customize.Click += (_, _) => Customize(!Customizing);
+        DockPanel.SetDock(_reset, Dock.Right); head.Children.Add(_reset); IsVisibleChanged += (_, _) => { if (!IsVisible && !Customizing) { _offerUndo = false; Hint(); } if (!IsVisible) CameFrom(-1); else { Redraw(); if (Showing == View.Inspect) AskWindows(); } Wake(); };
+        head.Children.Add(_dot); DockPanel.SetDock(_title, Dock.Left); head.Children.Add(_title);
+        _title.TextWrapping = _detail.TextWrapping = TextWrapping.NoWrap; _detail.TextTrimming = TextTrimming.CharacterEllipsis; _detail.Margin = new Thickness(_dot.Margin.Left + _dot.Width + _dot.Margin.Right, 1, 0, 0); // its own line, under the title
+
+        var bar = _tabBar = new Grid { Margin = new Thickness(0, 13, 0, 10) };
+        foreach (int i in TabOrder) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TabRoom[i], GridUnitType.Star) });
+        for (int i = 0; i < 8; i++)
+        {
+            int n = i;
+            var t = _tabs[i] = new Button { Content = TabNames[i], FontSize = 12.5, Padding = new Thickness(2, 6, 2, 7), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
+            t.Click += (_, _) => Select(n);
+            Grid.SetColumn(t, Array.IndexOf(TabOrder, i)); bar.Children.Add(t);
+        }
+        Content = frame; frame.Background = Back; frame.BorderBrush = Line; frame.BorderThickness = new Thickness(1); frame.CornerRadius = new CornerRadius(10); frame.Child = inside;
+        inside.Children.Insert(0, Scene); inside.Children.Insert(1, new StackPanel { Margin = new Thickness(16, 15, 16, 4), Children = { head, _detail, _placing, BuildHelp(), BuildUpdates(), bar, _deepBar, BuildGlance(), BuildEditor(), _deepBody, new Grid { Children = { _body, BuildBack() } }, BuildCardEditor(), BuildViews() } });
+        BuildOverview(Page(0)); BuildGaming(Page(1)); BuildHeat(Page(2)); BuildApps(Page(3)); BuildGraphs(Page(6));
+        _pages[4] = _sessions; _body.Children.Add(_sessions);
+        _pages[5] = All; _body.Children.Add(All); var fresh = BuildFresh(); fresh.Margin = default; fresh.VerticalAlignment = VerticalAlignment.Stretch; All.Side = fresh;
+        _deviceView = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _device, Focusable = false };
+        if (All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) is Style bars) _deviceView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bars;
+        _pages[7] = _deviceView; _body.Children.Add(_deviceView);
+        foreach (int i in CardTabs) _standard[i] = _flows[i].Pieces.Select(p => p.Id).ToList();
+        BuildInspect(); _procList.Dress(All.Resources); foreach (var (_, l) in _lists) l.Dress(All.Resources); Select(0);
+        foreach (var (title, body) in _tipCards) AddTips(title, body);
+        TellTraces(); SetView(View.Look);
+    }
+
+    readonly List<(string title, StackPanel body)> _tipCards = new();
+    readonly List<string> _tipped = new(), _plain = new();
+
+    /// Gives every known label a tooltip. The whole row or tile reacts, not just the words.
+    void AddTips(string card, DependencyObject at, DependencyObject? root = null)
+    {
+        foreach (var c in LogicalTreeHelper.GetChildren(at).OfType<DependencyObject>().ToList())
+        {
+            if (c is not TextBlock t || c is Num) { AddTips(card, c, root ?? at); continue; }
+            if (t.Text == "") continue;
+            if (Tips.For(card, t.Text) is not { } tip) { _plain.Add($"{card}/{t.Text}"); continue; }
+            
+            bool header = t.TextAlignment == TextAlignment.Right || t.Parent is DockPanel; // column titles and card titles stand alone
+            bool tile = t.Parent is StackPanel { Orientation: Orientation.Vertical } && at != root && root != null; // not a legend, not the card itself
+            FrameworkElement zone = !header && (tile || t.Parent is Grid) ? (FrameworkElement)t.Parent : t;
+            _tipped.Add($"{(zone == t ? "word" : zone is Grid ? "row " : "tile")} {card}/{t.Text}: {tip}");
+            Hover.Add(zone, t, tip, card + "/" + t.Text);
+        }
+    }
+
+    /// Developer check: lists which labels have tooltips.
+    public void DumpTips(string file) => System.IO.File.WriteAllText(file, "WITH\n" + string.Join("\n", _tipped) + "\nWITHOUT\n" + string.Join("\n", _plain));
+
+    // ---- customizing ----
+
+    readonly Button _customize = new() { Content = "\uE70F", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(8, -4, -4, -4), Template = Pill(), ToolTip = "Customize: change the cards, the taskbar numbers and the heat levels.", Cursor = System.Windows.Input.Cursors.Hand };
+    readonly ChipFlow _chips = new();
+    readonly TextBlock _hint = T("", 12, Dim);
+    readonly Button _reset = new() { FontSize = 12, Padding = new Thickness(11, 4, 11, 5), Margin = new Thickness(10, -3, 0, -3), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Puts the cards, taskbar numbers and heat levels back to how they came. Your theme, readings and game history stay.", Background = Raised, Foreground = Text, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
+    StackPanel _editor = null!;
+    Picker _picker = null!; // for the taskbar numbers; it takes the place of the page while open
+    Button _open = null!;
+    NameRows _names = null!;
+    Border _stripBox = null!;
+    readonly List<string>[] _standard = new List<string>[8];
+    Layout _layout = new();
+    Layout? _undo; // what a reset threw away, until something else is changed
+
+    public bool Customizing { get; private set; }
+    /// Raised with the new layout, or null when it is the standard one.
+    public event Action<Layout?>? LayoutChanged;
+
+    StackPanel BuildEditor()
+    {
+        foreach (var (id, name, _) in Layout.StripItems) _chips.Add(id, name);
+        _chips.Editing = true; _chips.Changed += () => { FillNames(); Save(); }; All.Changed += Save;
+        _open = Picker.Opener("+ Add to Taskbar", () => Pick(!Picking)); _open.Margin = new Thickness(0, 4, 0, 8);
+        _picker = new Picker(All, 400, i => _chips.Pieces.Any(p => p.Id == AllData.IdOf(All.Raw[i])), ToggleStrip) { Visibility = Visibility.Collapsed };
+        All.Reshaped += () => { if (Customizing) FillChips(true); };
+        var done = new Button { Content = "Done", FontSize = 12, Padding = new Thickness(14, 5, 14, 6), Background = Theme.Button, Foreground = Text, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
+        done.Click += (_, _) => Customize(false);
+        _reset.Click += (_, _) => ResetAll();
+        _hint.Margin = new Thickness(2, 8, 0, 0);
+        var top = new StackPanel { Children = { new Grid { Children = { BuildSections(), done } }, new Grid { Children = { _hint, BuildFresh() } } } }; done.HorizontalAlignment = HorizontalAlignment.Right;
+        _names = new NameRows("Names on the Taskbar", "What shows under each number you added, up to 6 characters.", 6, 74, Save);
+        _stripBox = EditBox(T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildInk());
+        _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildOpacity());
+        var bar = new Border { BorderBrush = Theme.Button, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 9, 9, 9), Margin = new Thickness(0, 0, 0, 8), Child = top };
+        return _editor = new StackPanel { Visibility = Visibility.Collapsed, Children = { bar, _themeBox, _stripBox, BuildLevels() } };
+    }
+
+    bool Picking => _picker.Visibility == Visibility.Visible;
+    void Pick(bool on)
+    {
+        _picker.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Picker.Show(_open, on); Hint();
+    }
+
+    /// Adds a reading to the taskbar strip, or takes it off again.
+    void ToggleStrip(int i)
+    {
+        string id = AllData.IdOf(All.Raw[i]);
+        if (_chips.Pieces.FirstOrDefault(p => p.Id == id) is { } mine) { _chips.Remove(mine); return; }
+        _chips.Add(id, All.NameOf(id), true); FillNames(); Save();
+        _names.Boxes[id].Focus(); _names.Boxes[id].SelectAll(); // ready to type over the suggested name
+    }
+
+    /// Makes the labels match the layout's added readings.
+    void FillChips(bool rename = false)
+    {
+        foreach (var p in _chips.Pieces.Where(p => p.Extra && (rename || _layout.StripAdded.All(a => a.Id != p.Id))).ToList()) _chips.Take(p);
+        foreach (var a in _layout.StripAdded) if (_chips.Pieces.All(p => p.Id != a.Id)) _chips.Add(a.Id, All.NameOf(a.Id), true);
+        _chips.Apply(_layout.Sort("Strip", _layout.StripIds()), id => _layout.IsOn("Strip/" + id));
+        FillNames();
+    }
+
+    void FillNames() => _names.Fill(_chips.Pieces.Where(p => p.Extra).Select(p => (p.Id, All.NameOf(p.Id), _layout.StripAdded.FirstOrDefault(a => a.Id == p.Id)?.Name ?? Layout.ShortName(p.Id.Split('|', 3)[1]))).ToList());
+
+    public void Customize(bool on)
+    {
+        if (on == Customizing) return;
+        CameFrom(-1); _section = Section.Cards; _editor.MinHeight = 0;
+        Customizing = on; if (on) FillChips(true); else Pick(false);
+        if (on && Tab is 4 or 7) Select(0); // sessions have nothing to arrange
+        _editor.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) EditCard(null);
+        _customize.Foreground = on ? Text : Dim; _customize.Background = on ? Raised : System.Windows.Media.Brushes.Transparent;
+        foreach (var f in Flows) f.Editing = on;
+        ShowPages(); ShowSection();
+        All.Customize(on);
+        Hint();
+    }
+
+    void Hint()
+    {
+        _hint.Text = Picking ? "Pick a reading, then type a short name." : _section == Section.Theme ? "Click a theme to use it." : _section == Section.Taskbar ? "Changes show on your taskbar right away." : Showing == View.Glance || Showing == View.Inspect && Shown != 5 ? "Cards can be arranged in Look." : _card != null ? "Changes save as you make them." : Tab is 4 or 7 ? "This tab can't be rearranged." : Tab == 5 ? "Click to show or hide, drag to move." : "Drag to move, Edit to change a card.";
+        ShowLevels();
+        // While customizing the button is always there; otherwise only when there is something to put back.
+        bool undo = CanUndoAll && (Customizing || _offerUndo);
+        _reset.Content = undo ? "Undo Reset" : "Reset Layout"; _reset.IsEnabled = undo || CanReset; _reset.Opacity = _reset.IsEnabled ? 1 : 0.4;
+        _reset.Visibility = Customizing || _reset.IsEnabled && !Own ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// Shows a saved layout; null is the standard one.
+    public void Arrange(Layout? saved)
+    {
+        _layout = saved ?? new Layout();
+        foreach (int i in CardTabs) { string tab = TabNames[i]; _flows[i].Apply(_layout.Sort(tab, _standard[i]), id => _layout.IsOn(tab + "/" + id)); }
+        FillChips(); _picker.Mark();
+        foreach (var p in _points.Values) ApplyCard(p, _layout.CardEdits.GetValueOrDefault(p.Id));
+        FillPoints(); foreach (var f in Flows) f.Redraw();
+        All.Arrange(_layout);
+        Hint();
+    }
+
+    void Save()
+    {
+        var l = new Layout { Off = new() };
+        void Take(string group, Flow f, IEnumerable<string> standard)
+        {
+            var now = f.Pieces.Select(p => p.Id).ToList();
+            if (!now.SequenceEqual(standard)) l.Order[group] = now;
+            foreach (var p in f.Pieces) if (!p.On) l.Off.Add(group + "/" + p.Id);
+        }
+        foreach (int i in CardTabs) Take(TabNames[i], _flows[i], _standard[i]);
+        l.StripAdded = _chips.Pieces.Where(p => p.Extra).Select(p => new Layout.StripReading(p.Id, _names.Boxes[p.Id].Text.Trim())).ToList();
+        Take("Strip", _chips, l.StripIds());
+        All.Take(l);
+        l.CardEdits = _points.Values.Where(p => !p.Edit.Empty).ToDictionary(p => p.Id, p => p.Edit);
+        bool card = _undoCard != null; _layout = l; _undo = null; _undoCard = null; if (card) foreach (var f in Flows) f.Redraw(); Hint(); _picker.Mark(); if (Tab == 5) All.Arrange(l); LayoutChanged?.Invoke(l.IsStandard ? null : l);
+    }
+
+    public bool CanReset => !_layout.IsStandard || Logic.Own.Count > 0 || TextColor != "";
+    bool CanUndoAll => _undo != null && _undoCard == null;
+    bool _offerUndo; // until the panel closes
+    Dictionary<string, Logic.Levels> _undoLevels = new();
+    string _undoInk = "";
+
+    /// Puts the cards, taskbar numbers and heat levels back to how they came. Pressing it again brings the user's own back.
+    public void ResetAll()
+    {
+        bool undo = CanUndoAll; if (!undo && !CanReset) return;
+        Layout? back = undo ? _undo : null; var levels = undo ? _undoLevels : new();
+        (_undo, _undoLevels) = undo ? (null, new()) : (_layout, Logic.Own); _undoCard = null; _offerUndo = !undo;
+        if (back is { IsStandard: true }) back = null;
+        string ink = undo ? _undoInk : ""; _undoInk = undo ? "" : TextColor; SetInk(ink);
+        Logic.Own = levels; FillLevels(); LevelsChanged?.Invoke();
+        Arrange(back); LayoutChanged?.Invoke(back);
+    }
+
+    /// Developer check: runs steps such as "edit;drag Network 0 -700;flip Game;reset" through the same code as the mouse.
+    public void Script(string steps)
+    {
+        foreach (var step in steps.Split(';'))
+        {
+            var a = step.Split(' '); UpdateLayout();
+            Flow f = a[0].EndsWith("pt") ? _pointChips : a[0].EndsWith("chip") ? _chips : a[0].EndsWith("top") ? All.Tops : a[0].EndsWith("sec") ? All.Sections : _flows[Tab] ?? _flows[3];
+            Piece Find() => f.Pieces.First(p => p.Id.StartsWith(a[1].Replace('_', ' ')));
+            if (a[0] == "tab") Select(int.Parse(a[1])); else if (a[0] == "deep") SelectDeep(int.Parse(a[1])); else if (a[0] == "sort") _procList.Press(a[1]); else if (a[0] == "sortin") _lists.First(l => l.tab == _deepTab).list.Press(a[1].Replace('_', ' ')); else if (a[0] == "edit") Customize(true); else if (a[0] == "done") Customize(false); else if (a[0] == "reset") ResetAll(); else if (a[0] == "fresh") ResetReadings();
+            else if (a[0] == "pop") PopOut?.Invoke(this, a.Length > 1); else if (a[0] == "own") InOwn(a); else if (a[0] == "menus") TryMenus(a[1]); else if (a[0] == "edges") TryEdges(a[1]); else if (a[0] == "game") OwnWindows.Pretend = (a[1] == "none" ? null : a[1], a[2]); else if (a[0] == "portraits") { UpdateLayout(); Portraits(a[1]); } else if (a[0] == "later") { string rest = string.Join(';', steps.Split(';').SkipWhile(x => x != step).Skip(1)); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(double.Parse(a[1])) }; t.Tick += (_, _) => { t.Stop(); Script(rest); }; t.Start(); return; }
+            else if (a[0] == "undocard") UndoCard();
+            else if (a[0] == "card") EditCard(TabNames[Tab] + "/" + a[1].Replace('_', ' ')); else if (a[0] == "back") EditCard(null);
+            else if (a[0] == "resetcard") ResetCard(TabNames[Tab] + "/" + a[1].Replace('_', ' '));
+            else if (a[0] == "put") { OpenCardPicker(true); UpdateLayout(); _cardPicker.Press(a[1].Replace('_', ' '), a[2].Replace('_', ' ')); }
+            else if (a[0] == "level") { _levelScript = true; var (w, h) = _levels[a[1].Replace('_', ' ')]; w.Text = a[2]; h.Text = a[3]; _levelScript = false; }
+            else if (a[0] == "autolevels") AutoLevels(); else if (a[0] == "unit") Degrees.Pick(a[1] == "F");
+            else if (a[0] == "jump") Jump(a[1]);
+            else if (a[0] == "raw") Raws(a[1]);
+            else if (a[0] == "ask") _askReset?.Invoke(); else if (a[0] == "yes") _yesReset?.Invoke();
+            else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
+            else if (a[0] == "goback") GoBack();
+            else if (a[0] == "bubble") All.Press(a[1]);
+            else if (a[0] == "newstats") ShowStats(new(a[1], "", 0, ""));
+            else if (a[0] == "updated") SayUpdated("1.0.0");
+            else if (a[0] == "reopened") SayReopened(Environment.ProcessPath!);
+            else if (a[0] == "realcheck") _ = CheckUpdates(true, null);
+            else if (a[0] == "update") _ = CheckUpdates(a[1] != "quiet", a.Length > 4 ? a[4] : null, null, new(a[2] == "none" ? null : a[2], a[3] == "none" ? null : a[3]));
+            else if (a[0] == "theme") Theme.Use(a[1]); else if (a[0] == "view") SetView(Enum.Parse<View>(a[1])); else if (a[0] == "morph") ChooseView(Enum.Parse<View>(a[1])); else if (a[0] == "film") { System.IO.File.WriteAllText(a[1], ""); Film = l => System.IO.File.AppendAllText(a[1], l + "\n"); } else if (a[0] == "tour") { var to = a[1]; Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Normal, () => Tour(to)); } else if (a[0] == "point") { _lanes.Point(int.Parse(a[1])); _coreMap.Point(int.Parse(a[1])); } else if (a[0] == "reach") ChooseReach(int.Parse(a[1]));
+            else if (a[0] == "spot") { SetSpot(Spot.Read(string.Join(' ', a.Skip(1)))); SpotChosen?.Invoke(Now); }
+            else if (a[0] == "opacity") Solid = int.Parse(a[1]);
+            else if (a[0] == "ink") PickInk(a[1] == "auto" ? "" : a[1]);
+            else if (a[0] == "section") ChooseSection(Enum.Parse<Section>(a[1]));
+            else if (a[0] == "strip") { ChooseSection(Section.Taskbar); Pick(true); UpdateLayout(); _picker.Press(a[1].Replace('_', ' '), a[2].Replace('_', ' ')); }
+            else if (a[0] == "name") { var rows = _card != null ? _cardNames : _names; rows.Scripted = true; rows.Boxes.First(n => n.Key.Contains(a[1].Replace('_', ' '))).Value.Text = a[2].Replace('_', ' '); rows.Scripted = false; }
+            else if (a[0] == "pick") All.Pick(true); else if (a[0] == "press") All.Press(a[1].Replace('_', ' '), a[2].Replace('_', ' '));
+            else if (a[0].StartsWith("flip")) f.Flip(Find());
+            else if (a[0].StartsWith("drag"))
+            {
+                var p = Find(); double x = double.Parse(a[2]), y = double.Parse(a[3]); f.Grab(p, new System.Windows.Point());
+                for (int i = 1; i <= 20; i++) { f.Drag(new System.Windows.Point(x * i / 20, y * i / 20)); UpdateLayout(); }
+                f.LetGo();
+            }
+        }
+    }
+
+    // ---- overview ----
+
+    Stat _fps = null!, _low = null!, _ms = null!, _ct = null!, _cl = null!, _cm = null!, _cc = null!, _cp = null!, _gt = null!, _gl = null!, _gh = null!, _gc = null!, _gp = null!, _dA = null!, _dR = null!, _dT = null!;
+    Num _oP = null!, _oLow = null!, _oAvg = null!, _oHigh = null!, _nD = null!, _nU = null!, _oLost = null!, _oDrops = null!;
+    Num _ram = null!, _vram = null!;
+    readonly Meter _ramBar = new(), _vramBar = new();
+    Chart _temps = null!;
+
+    void BuildOverview(CardFlow page)
+    {
+        var g = Edits(Card(page, "Game"), Look.Tiles, 3, 22);
+        _fps = Tile(g, "Frame Rate", "0", "FPS"); _low = Tile(g, "Slowest 1%", "0", "FPS", false); _ms = Tile(g, "Time per Frame", "0.0", "ms", false);
+
+        Stat[] Part(string name, Brush color, params (string label, string fmt, string unit)[] rows)
+        {
+            var c = Edits(Card(page, name, color, null, true), Look.Part, heads: Cols(new[] { 0.0, 72, 64 }, new TextBlock(), H("Now"), H("Peak")));
+            var temp = S(30, "0", "°C", "Peak "); temp.Now.TextAlignment = TextAlignment.Left;
+            c.Add("Temperature", Kind.Block, Cols(new[] { 0.0, 76 }, temp.Now, temp.Top)); temp.Top.VerticalAlignment = VerticalAlignment.Bottom; temp.Top.Margin = new Thickness(0, 0, 0, 7);
+            return new[] { temp }.Concat(rows.Select(r =>
+            {
+                var s = S(14, r.fmt, r.unit); c.Add(r.label, Kind.Row, Cols(new[] { 0.0, 72, 64 }, T(r.label, 12.5, Dim), s.Now, s.Top)); return s;
+            })).ToArray();
+        }
+        var a = Part("CPU", CpuC, ("Load", "0", "%"), ("Top Core", "0", "%"), ("Speed", "0.00", "GHz"), ("Power", "0", "W")); (_ct, _cl, _cm, _cc, _cp) = (a[0], a[1], a[2], a[3], a[4]);
+        a = Part("GPU", GpuC, ("Load", "0", "%"), ("Hot Spot", "0", "°C"), ("Speed", "0.00", "GHz"), ("Power", "0", "W")); (_gt, _gl, _gh, _gc, _gp) = (a[0], a[1], a[2], a[3], a[4]);
+
+        _temps = new Chart(CardInner, 112, "°C", 4, (GpuC, x => x.GpuTemp), (CpuC, x => x.CpuTemp)) { Calm = true };
+        Edits(Card(page, "Temperature", null, Legend((CpuC, "CPU"), (GpuC, "GPU"))), Look.Tiles).Add("Chart", Kind.Block, _temps);
+
+        var m = Edits(Card(page, "Memory", half: true), Look.Plain);
+        _ram = N(14); _vram = N(14);
+        foreach (var (t, n, b) in new[] { ("RAM", _ram, _ramBar), ("Video Memory", _vram, _vramBar) })
+        {
+            b.Margin = new Thickness(0, 1, 0, 6); m.Add(t, Kind.Row, new StackPanel { Children = { Cols(new[] { 0.0, 100 }, T(t, 12.5, Dim), n), b } });
+        }
+        var d = Edits(Card(page, "Drives", half: true), Look.Plain);
+        _dA = S(14, "0", "%"); _dR = S(14, "0", "MB/s"); _dT = S(14, "0", "°C");
+        foreach (var (t, s) in new[] { ("Activity", _dA), ("Read and Write", _dR), ("Hottest Drive", _dT) }) d.Add(t, Kind.Row, Cols(new[] { 0.0, 90 }, T(t, 12.5, Dim), s.Now));
+
+        g = Edits(Card(page, "Network"), Look.Tiles);
+        _oP = NumTile(g, "Internet Ping", "Ping"); _oLow = NumTile(g, "Lowest"); _oAvg = NumTile(g, "Average"); _oHigh = NumTile(g, "Highest");
+        _nD = NumTile(g, "Download"); _nU = NumTile(g, "Upload"); _oLost = NumTile(g, "Lost Pings"); _oDrops = NumTile(g, "Dropouts");
+    }
+
+    // ---- gaming ----
+
+    Stat _gF = null!, _gL1 = null!, _gL01 = null!, _gMs = null!, _bC = null!, _bG = null!, _bS = null!, _nP = null!, _nL = null!, _nR = null!, _nJ = null!;
+    readonly TextBlock _explain = T("", 12.5, Dim);
+    Chart _frames = null!, _pings = null!;
+
+    void BuildGaming(CardFlow page)
+    {
+        var g = Edits(Card(page, "Frame Rate"), Look.Tiles, 4, 22);
+        _gF = Tile(g, "Average", "0", "FPS"); _gL1 = Tile(g, "Slowest 1%", "0", "FPS", false); _gL01 = Tile(g, "Slowest 0.1%", "0", "FPS", false); _gMs = Tile(g, "Time per Frame", "0.0", "ms", false);
+
+        _frames = new Chart(CardInner, 100, " ms", 3, (CpuC, x => x.FrameMsHigh), (GpuC, x => x.FrameMs));
+        g = Edits(Card(page, "Frame Time", null, Legend((GpuC, "Average"), (CpuC, "Slowest 1%"))), Look.Tiles);
+        g.Add("Chart", Kind.Block, _frames);
+        g.Add("Explanation", Kind.Block, new TextBlock { Text = "Lower and flatter means smoother gameplay. Spikes are stutter.", FontSize = 11.5, Foreground = Dim, Margin = new Thickness(0, 5, 0, 0) });
+
+        g = Edits(Card(page, "CPU vs GPU"), Look.Tiles, 3, 22);
+        _bC = Tile(g, "CPU Time", "0.0", "ms", false); _bG = Tile(g, "GPU Time", "0.0", "ms", false); _bS = Tile(g, "GPU Busy", "0", "%", false);
+        _explain.Margin = new Thickness(0, 6, 0, 0); g.Add("Explanation", Kind.Block, _explain);
+
+        g = Edits(Card(page, "Internet Connection"), Look.Tiles, 4, 22);
+        _nP = Tile(g, "Internet Ping", "0", "ms", false, id: "Ping"); _nJ = Tile(g, "Jitter", "0.0", "ms", false); _nL = Tile(g, "Lost, Last 5 Min", "0.0", "%", false); _nR = Tile(g, "Router Ping", "0", "ms", false);
+        _pings = new Chart(CardInner, 72, " ms", 3, (GpuC, x => x.Ping)); _pings.Margin = new Thickness(0, 2, 0, 0);
+        var pt = T("Ping over Time", 11.5, Dim); pt.Margin = new Thickness(0, 8, 0, 0);
+        g.Add("Chart", Kind.Block, new StackPanel { Children = { pt, _pings } });
+    }
+
+    // ---- heat ----
+
+    sealed class Part { public required Stat Stat; public string? Name; public Meter? Bar; public Spark? Spark; public Num? Limit; public required Func<Sample, double?> Get; public Func<Sample, double?>? Max; public double Warm = 1e9, Hot = 1e9; }
+    readonly List<Part> _parts = new();
+    Points _tempCard = null!;
+    readonly HashSet<string> _seen = new();
+    static readonly double[] HeatCols = { 104, 0, 72, 64, 64 };
+    const double Mark = 0.85, SparkW = CardInner - 104 - 72 - 64 - 64 - 14;
+
+    void BuildHeat(CardFlow page)
+    {
+        var body = Card(page, "Temperatures", null, Legend((Colors[Level.Good], "Fine"), (Colors[Level.Warn], "Warm"), (Colors[Level.High], "Hot"), (Colors[Level.Hot], "Too Hot")));
+        _tempCard = Edits(body, Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), H("Too Hot")));
+        Temp("CPU", x => x.CpuTemp); Temp("GPU", x => x.GpuTemp);
+        Temp("GPU Hot Spot", x => x.GpuHotSpot); Temp("Video Memory", x => x.GpuMemTemp);
+        Temp("RAM", x => x.RamTemp); Temp("Motherboard", x => x.BoardTemp);
+
+        var note = Caption("The line on each bar is where DataHUD calls it too hot.");
+        note.Margin = new Thickness(0); note.VerticalAlignment = VerticalAlignment.Center;
+        var unit = new DegreePick(); DockPanel.SetDock(unit, Dock.Right); body.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { unit, note } });
+
+        var c = Edits(Card(page, "Fans", null, Spanned(T("", 11, Dim))), Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), new TextBlock()));
+        foreach (var (n, get, max) in new (string, Func<Sample, double?>, double)[] { ("CPU Fan", x => x.CpuFan, 2500), ("Case Fan", x => x.CaseFan, 2500), ("GPU Fan", x => x.GpuFan, 3500) })
+        {
+            var line = new Spark(GpuC) { Width = SparkW, HorizontalAlignment = HorizontalAlignment.Left };
+            var p = new Part { Stat = S(14, "0", "RPM"), Spark = line, Get = get, Hot = max };
+            _parts.Add(p);
+            c.Add(n, Kind.Row, Cols(HeatCols, T(n, 13, Text), line, p.Stat.Now, p.Stat.Top, new TextBlock()));
+        }
+
+        c = Edits(Card(page, "Power", null, T("Share of Power Limit", 11, Dim)), Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), H("Limit")));
+        foreach (var (n, get, max, col) in new (string, Func<Sample, double?>, Func<Sample, double?>, Brush)[] { ("CPU", x => x.CpuPower, x => x.CpuPowerLimit, CpuC), ("GPU", x => x.GpuPower, x => x.GpuPowerLimit, GpuC) })
+        {
+            var p = new Part { Stat = S(14, "0", "W"), Bar = new Meter(8) { Margin = new Thickness(0, 0, 14, 0), Tag = col }, Limit = N(12, Dim, false), Get = get, Max = max };
+            _parts.Add(p);
+            c.Add(n, Kind.Row, Cols(HeatCols, T(n, 13, Text), p.Bar, p.Stat.Now, p.Stat.Top, p.Limit));
+        }
+    }
+
+    void Temp(string name, Func<Sample, double?> get)
+    {
+        var (warm, hot) = Logic.LevelsFor(name);
+        var p = new Part { Stat = S(15, "0", "°C"), Bar = new Meter(8, Mark) { Margin = new Thickness(0, 0, 14, 0) }, Limit = N(12, Dim, false), Get = get, Warm = warm, Hot = hot, Name = name };
+        p.Limit.Set($"{Degrees.Show(hot):0}", Degrees.Unit);
+        _parts.Add(p);
+        var words = T(name, 13, Text);
+        var row = Cols(HeatCols, words, p.Bar, p.Stat.Now, p.Stat.Top, p.Limit);
+        if (name == "CPU") _cpuRow = row;
+        Hover.Add(row, words, Tips.For("Temperatures", name)); // drives are added later, after the others got theirs
+        _tempCard.Add(name, Kind.Row, row); if (_card == _tempCard) FillPoints();
+    }
+
+    static Brush Heat(double? t, double warm, double hot) => Logic.HeatLevel(t, warm, hot) is var l && l == Level.Good ? Text : Colors[l];
+
+    void UpdateHeat(Sample s, IReadOnlyList<Sample> h)
+    {
+        foreach (var d in s.Drives.Keys)
+            if (_seen.Add(d)) { AddDriveGraph(d); Temp("Drive " + d, x => x.Drives.TryGetValue(d, out var t) ? t : null); }
+        foreach (var p in _parts)
+        {
+            var v = p.Get(s);
+            if (p.Spark != null) { p.Stat.Set(v); p.Spark.Set(h.Select(p.Get).ToList(), "RPM"); }
+            else if (p.Max != null)
+            {
+                var max = p.Max(s); p.Stat.Set(v); p.Limit!.Set(max?.ToString("0") ?? "–", max == null ? "" : "W");
+                p.Bar!.Set(v / max, (Brush)p.Bar.Tag);
+            }
+            else
+            {
+                p.Stat.Set(v, Heat(v, p.Warm, p.Hot));
+                // Every bar is scaled so that "hot" lands on the same mark.
+                p.Bar!.Set((v - 20) / (p.Hot - 20) * Mark, Colors[Logic.HeatLevel(v, p.Warm, p.Hot)]);
+            }
+        }
+    }
+
+    // ---- apps ----
+
+    sealed class AppRow
+    {
+        public readonly System.Windows.Controls.Image Icon = new() { Width = 20, Height = 20 };
+        public readonly TextBlock Letter = T("", 11, Text, true, TextAlignment.Center), Name = T("", 13, Text);
+        public readonly Meter Bar = new();
+        public required Num Value;
+        public required Grid Root;
+    }
+    AppRow[] _byCpu = null!, _byRam = null!, _byGpu = null!;
+    Num _sumCpu = null!, _sumRam = null!, _sumGpu = null!;
+
+    void BuildApps(CardFlow page)
+    {
+        (_byCpu, _sumCpu) = AppList(page, "CPU", CpuC); (_byRam, _sumRam) = AppList(page, "RAM", RamC); (_byGpu, _sumGpu) = AppList(page, "GPU", GpuC);
+        BuildTraffic(page);
+        ((StackPanel)_pages[3]).Children.Add(Caption("Bars compare the apps within each list. ×3 means the app has three processes running."));
+    }
+
+    readonly List<(AppRow row, Num up)> _byNet = new(); readonly TextBlock _netNote = T("", 11, Dim);
+    void BuildTraffic(CardFlow page)
+    {
+        var c = Card(page, "Network Use", GameC, _netNote); var cols = new[] { 30.0, 170, 0, 72, 72 };
+        c.Children.Add(Cols(cols, new TextBlock(), new TextBlock(), new TextBlock(), H("Download"), H("Upload")));
+        for (int i = 0; i < 5; i++)
+        {
+            Num v = N(14), up = N(14); var r = new AppRow { Value = v, Root = null! };
+            r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.Margin = new Thickness(0, 0, 10, 0); r.Bar.Margin = new Thickness(0, 0, 4, 0);
+            var icon = new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Children = { new Border { Background = Raised, CornerRadius = new CornerRadius(4), Child = r.Letter }, r.Icon } };
+            r.Root = Cols(cols, icon, r.Name, r.Bar, v, up); c.Children.Add(r.Root); _byNet.Add((r, up));
+        }
+    }
+    void ShowTraffic()
+    {
+        var all = Traffic.Last?.Where(a => Math.Max(a.Down, a.Up) >= 0.05).ToList();
+        _netNote.Text = Traffic.Refused ? "Windows Isn't Sharing This" : all == null ? "Asking Windows…" : all.Count == 0 ? "Quiet for 5 Minutes" : "Last 5 Minutes";
+        for (int i = 0; i < _byNet.Count; i++)
+        {
+            var (r, up) = _byNet[i]; r.Root.Visibility = all != null && i < all.Count ? Visibility.Visible : Visibility.Hidden; if (all == null || i >= all.Count) continue;
+            var a = all[i]; r.Name.Text = a.Label; r.Name.ToolTip = $"In the last hour: {Traffic.Size(a.HourDown)} down, {Traffic.Size(a.HourUp)} up"; r.Icon.Source = a.Icon; r.Letter.Text = a.Icon == null ? a.Label[..1].ToUpperInvariant() : ""; ((UIElement)r.Letter.Parent).Visibility = a.Icon == null ? Visibility.Visible : Visibility.Hidden;
+            r.Bar.Set((a.Down + a.Up) / Math.Max(all[0].Down + all[0].Up, 1), GameC); foreach (var (n, mb) in new[] { (r.Value, a.Down), (up, a.Up) }) { var t = Traffic.Size(mb).Split('\u2009'); n.Set(t[0], t.Length > 1 ? t[1] : ""); }
+        }
+    }
+
+    static TextBlock Caption(string s) { var t = T(s, 11.5, Dim); t.Margin = new Thickness(4, 0, 4, 8); return t; }
+
+    (AppRow[], Num) AppList(CardFlow page, string title, Brush color)
+    {
+        var total = new Num(13);
+        var c = Card(page, title, color, total);
+        var rows = new AppRow[5];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var v = N(14);
+            var r = rows[i] = new AppRow { Value = v, Root = null! };
+            r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.Margin = new Thickness(0, 0, 10, 0);
+            r.Bar.Margin = new Thickness(0, 0, 4, 0); r.Bar.Tag = color;
+            var icon = new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Children = { new Border { Background = Raised, CornerRadius = new CornerRadius(4), Child = r.Letter }, r.Icon } };
+            r.Root = Cols(new[] { 30.0, 170, 0, 72 }, icon, r.Name, r.Bar, v);
+            c.Children.Add(r.Root);
+        }
+        return (rows, total);
+    }
+
+    public void ShowApps(IReadOnlyList<AppUse> apps, Sample s)
+    {
+        void Fill(AppRow[] rows, Func<AppUse, double> by, double max, string fmt, string unit)
+        {
+            var top = apps.Where(a => by(a) >= 0.05).OrderByDescending(by).Take(rows.Length).ToList();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var r = rows[i];
+                r.Root.Visibility = i < top.Count ? Visibility.Visible : Visibility.Hidden;
+                if (i >= top.Count) continue;
+                var a = top[i];
+                r.Name.Text = a.Label + (a.Count > 1 ? $"  ×{a.Count}" : ""); r.Name.ToolTip = $"{a.Name}.exe, {a.Count} running";
+                r.Icon.Source = a.Icon; r.Letter.Text = a.Icon == null ? a.Label[..1].ToUpperInvariant() : "";
+                ((UIElement)r.Letter.Parent).Visibility = a.Icon == null ? Visibility.Visible : Visibility.Hidden;
+                r.Bar.Set(by(a) / Math.Max(by(top[0]), max), (Brush)r.Bar.Tag); r.Value.Set(by(a).ToString(fmt), unit);
+            }
+        }
+        Fill(_byCpu, a => a.Cpu, 5, "0.0", "%"); Fill(_byRam, a => a.Ram, 1, "0.0", "GB"); Fill(_byGpu, a => a.Gpu, 5, "0.0", "%");
+        Traffic.Keep(); ShowTraffic();
+        _sumCpu.Set(Math.Min(100, apps.Sum(a => a.Cpu)).ToString("0"), "% in Use"); _sumRam.Set(s.RamUsed?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB in Use"); _sumGpu.Set(s.GpuLoad?.ToString("0") ?? "–", "% in Use");
+    }
+
+    // ---- updates ----
+
+    IReadOnlyList<Sample> _all = Array.Empty<Sample>();
+    void DrawCharts(IReadOnlyList<Sample> h)
+    {
+        if (!IsVisible || h.Count == 0) return; // drawing is only worth it while someone can see it
+        if (Shown == 0) _temps.Fit(h, 30, false);
+        if (Shown != 1) return;
+        double top = h.Max(x => Math.Max(x.FrameMs ?? 0, x.FrameMsHigh ?? 0));
+        _frames.Update(h, 0, Math.Clamp(Math.Ceiling(top / 10) * 10, 10, 100)); _pings.Fit(h, 10, true);
+    }
+
+    public void Update(Sample s, Verdict v, IReadOnlyList<Sample> history, IReadOnlyList<Raw> raw, bool again = false)
+    {
+        _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
+        if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
+        _dot.Fill = Colors[v.Level]; _title.Text = v.Title;
+        _detail.Text = v.Detail; // always there, so the panel keeps its height
+        if (!again) CheckHelp(s);
+
+        _fps.Set(s.Fps); _low.Set(s.FpsLow); _ms.Set(s.FrameMs);
+        _ct.Set(s.CpuTemp, Heat(s.CpuTemp, Logic.CpuWarm, Logic.CpuHot)); _cl.Set(s.CpuLoad); _cm.Set(s.CpuCoreMax); _cc.Set(s.CpuClock); _cp.Set(s.CpuPower);
+        _gt.Set(s.GpuTemp, Heat(s.GpuTemp, Logic.GpuWarm, Logic.GpuHot)); _gl.Set(s.GpuLoad); _gh.Set(s.GpuHotSpot); _gc.Set(s.GpuClock); _gp.Set(s.GpuPower);
+        DrawCharts(history);
+        _ram.Set(s.RamUsed?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB"); _ramBar.Set(s.RamUsed / s.RamTotal, s.RamUsed / s.RamTotal > 0.92 ? Colors[Level.Warn] : RamC);
+        _vram.Set(s.VramUsed?.ToString("0.0") ?? "–", $"of {s.VramTotal:0} GB"); _vramBar.Set(s.VramUsed / s.VramTotal, s.VramUsed / s.VramTotal > 0.95 ? Colors[Level.Warn] : GpuC);
+        _dA.Set(s.DiskActive); _dR.Set(s.DiskRate); _dT.Set(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Heat(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Logic.DriveWarm, Logic.DriveHot));
+        Put(_nD, s.NetDown, "Mbps", "0.0"); Put(_nU, s.NetUp, "Mbps", "0.0");
+        Put(_oP, s.Ping, "ms"); Put(_oLow, s.Net?.Low, "ms"); Put(_oAvg, s.Net?.Average, "ms"); Put(_oHigh, s.Net?.High, "ms");
+        Put(_oLost, s.Net?.Lost, $"of {s.Net?.Sent}"); Put(_oDrops, s.Net?.Dropouts, "", "0", s.Net?.Dropouts > 0 ? Colors[Level.Warn] : null);
+
+        _gF.Set(s.Fps); _gL1.Set(s.FpsLow); _gL01.Set(s.FpsLow01); _gMs.Set(s.FrameMs);
+        var share = s.GpuBusy / s.FrameMs * 100;
+        if (share > 100) share = 100;
+        _bC.Set(s.CpuBusy); _bG.Set(s.GpuBusy); _bS.Set(share);
+        _explain.Text = share == null ? "Waiting for frame data from HWiNFO."
+            : share >= 90 ? "The GPU is setting your FPS. Lower graphics settings to go faster."
+            : share < 60 && s.GpuLoad >= 90 ? "The GPU is busy, but mostly with another app. Apps shows which one."
+            : "The GPU has time to spare. Your FPS is set by the CPU, a cap or V‑Sync.";
+        _nP.Set(s.Ping); _nR.Set(s.Router); _nJ.Set(s.Net?.Jitter); _nL.Set(s.Loss, s.Loss >= 3 ? Colors[Level.Warn] : null);
+
+        UpdateHeat(s, history); ShowViews(s, history);
+    }
+
+    // ---- sessions ----
+
+    readonly StackPanel _sessions = new();
+    string? _sessionsShown;
+    Action? _askReset, _yesReset; // developer check
+
+    const string HistoryOff = "New games are not saved. To change that, right-click the taskbar numbers and turn on Save Game History under Settings.";
+    static TextBlock OnlyNumbers() { var t = T("Only numbers, saved on this PC. No video or screenshots.", 12, Dim); t.Margin = new Thickness(4, 2, 0, 0); return t; }
+
+    public void ShowSessions(SessionLog log)
+    {
+        StackPanel Box()
+        {
+            var p = new StackPanel();
+            _sessions.Children.Add(new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p });
+            return p;
+        }
+        var all = log.Past.AsEnumerable().Reverse().ToList();
+        if (log.Current != null && log.Keep) all.Insert(0, log.Current);
+        // Rebuilding closes an open tooltip, so only do it when something shown has changed.
+        string now = $"{Degrees.Unit}|{log.Keep}|{log.Current != null}|{all.Count}|" + string.Join("|", all.Take(4).Select(s => $"{s.Start:s} {(s.End - s.Start).TotalMinutes:0} {s.AvgFps:0} {s.WorstLow:0} {s.MaxCpu:0} {s.MaxGpu:0} {s.MainLimit} {s.Background} {s.Events.Count}"));
+        if (now == _sessionsShown) return;
+        _sessionsShown = now; _sessions.Children.Clear();
+        if (all.Count == 0)
+        {
+            var p = Box();
+            p.Children.Add(T(log.Keep ? "No Games Yet" : "Game History is Off", 15, Text, true));
+            p.Children.Add(T(log.Keep ? "After each game you see its FPS, temperatures and what held it back. A light game in a window may need a nudge: open it, then right-click the taskbar numbers and choose Save This Game." : HistoryOff, 12.5, Dim));
+            if (log.Keep) p.Children.Add(OnlyNumbers());
+            return;
+        }
+        if (log.Past.Count > 0)
+        {
+            int n = log.Past.Count; var words = T(n == 1 ? "1 Game Saved" : n > 4 ? $"{n} Games Saved, Newest First" : $"{n} Games Saved", 12.5, Dim);
+            Button reset = SmallButton("Delete Game History"), yes = SmallButton(n == 1 ? "Delete It" : $"Delete All {n}"), no = SmallButton("Cancel");
+            foreach (var b in new[] { reset, yes, no }) { b.FontSize = 11.5; b.Padding = new Thickness(10, 4, 10, 5); }
+            yes.Background = Theme.Danger; yes.Visibility = no.Visibility = Visibility.Collapsed;
+            void Ask(bool on) { reset.Visibility = on ? Visibility.Collapsed : Visibility.Visible; yes.Visibility = no.Visibility = on ? Visibility.Visible : Visibility.Collapsed; if (on) words.Text = "They go to the Recycle Bin."; }
+            reset.Click += (_, _) => Ask(true); no.Click += (_, _) => { _sessionsShown = null; ShowSessions(log); };
+            yes.Click += (_, _) => { if (log.Clear()) { _sessionsShown = null; ShowSessions(log); } else { Ask(false); words.Text = "The file is in use. Try again in a moment."; } };
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { reset, yes, no } }; DockPanel.SetDock(right, Dock.Right);
+            _sessions.Children.Add(new DockPanel { Margin = new Thickness(4, 0, 0, 8), Children = { right, words } });
+            _askReset = () => Ask(true); _yesReset = () => yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        for (int i = 0; i < Math.Min(all.Count, 4); i++)
+        {
+            var s = all[i]; var p = Box();
+            p.Children.Add(Cols(new[] { 0.0, 180 }, T(s.App, 15, Text, true), H(s == log.Current ? "Playing Now" : $"{s.Start:MMM d, h:mm tt}")));
+            var g = new UniformGridPanel(5) { Margin = new Thickness(0, 4, 0, 0) };
+            void Cell(string label, double? v, string unit)
+            {
+                var n = new Num(16) { TextAlignment = TextAlignment.Left }; var (num, u) = v is { } x ? Degrees.Write(x, "0", unit) : ("–", ""); n.Set(num, u);
+                var words = T(label, 11, Dim); var tile = new StackPanel { Children = { words, n } };
+                Hover.Add(tile, words, Tips.For("Sessions", label)); g.Children.Add(tile);
+            }
+            Cell("Length", Math.Max(1, (s.End - s.Start).TotalMinutes), "min"); Cell("Average", s.AvgFps > 0 ? s.AvgFps : null, "FPS"); Cell("Slowest 1%", s.WorstLow, "FPS"); Cell("Hottest CPU", s.MaxCpu, "°C"); Cell("Hottest GPU", s.MaxGpu, "°C");
+            p.Children.Add(g);
+            var note = T($"Mostly: {(s.MainLimit == "No bottleneck" ? "Running Smoothly" : Logic.Tidy(s.MainLimit))}" + (s.Background != null ? $". Busiest in Background: {s.Background}" : ""), 12, Dim); note.Margin = new Thickness(0, 6, 0, 0);
+            p.Children.Add(note);
+            if (i > 0) continue; // events for the newest only
+            foreach (var e in s.Events.TakeLast(5)) p.Children.Add(T(Degrees.Words(Logic.Tidy(e)), 12, Colors[Level.Warn]));
+            if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));
+            else if (s.Events.Count > 5) p.Children.Add(T($"{s.Events.Count - 5} earlier events are in the game history file.", 11, Dim));
+        }
+        _sessions.Children.Add(log.Keep ? OnlyNumbers() : T(HistoryOff, 12, Dim));
+    }
+
+    /// Raised when the readings start fresh, so the history and ping stats are cleared too.
+    public event Action? ReadingsReset;
+    /// Peaks, charts and ping stats start from now. Settings, the layout and game history stay.
+    public void ResetReadings()
+    {
+        foreach (var w in Every)
+        {
+            foreach (var s in w._stats) s.Peak = null;
+            foreach (var x in w._points.Values.SelectMany(p => p.Extras.Values)) { x.Peak = null; x.Graph?.Kept.Clear(); }
+        }
+        ReadingsReset?.Invoke(); Reach.Restart(_deepLog);
+    }
+
+    /// Shrinks the whole panel to fit when the screen is shorter than it is, as on many laptops.
+    public IntPtr Bar; // the taskbar whose monitor to open on; none means the main monitor
+    public double? Room; // developer check: pretend the screen is this tall
+    double _zoom = 1;
+
+    /// The strip that opened the panel, in screen pixels, when it isn't in its usual spot.
+    public System.Drawing.Rectangle? Near;
+
+    /// The part of the screen the panel can use.
+    Rect Area()
+    {
+        if (Bar == default) return SystemParameters.WorkArea;
+        var w = System.Windows.Forms.Screen.FromHandle(Bar).WorkingArea; double k = VisualTreeHelper.GetDpi(this).DpiScaleX; return new Rect(w.X / k, w.Y / k, w.Width / k, w.Height / k);
+    }
+
+    public void Place()
+    {
+        if (Own) { PlaceOwn(); return; }
+        var a = Area();
+        double fit = Math.Clamp(Math.Min(((Room ?? a.Height) - 24) / (ActualHeight / _zoom), (a.Width - 24) / Wide), 0.5, 1);
+        if (ActualHeight > 0 && Math.Abs(fit - _zoom) > 0.005)
+        {
+            _zoom = fit; Width = Wide * fit;
+            ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(fit, fit);
+            return; // resizing calls this again
+        }
+        if (Near is { } n && ActualHeight > 0)
+        {
+            double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            (Left, Top) = Logic.Beside((a.X, a.Y, a.Width, a.Height), (n.X / k, n.Y / k, n.Width / k, n.Height / k), ActualWidth, ActualHeight); return;
+        }
+        Left = a.Right - ActualWidth - 12; Top = Math.Max(a.Top, a.Bottom - ActualHeight - 12);
+    }
+}

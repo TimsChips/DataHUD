@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace DataHUD;
+
+public sealed class Session
+{
+    public string App { get; set; } = "";
+    public DateTime Start { get; set; }
+    public DateTime End { get; set; }
+    public double AvgFps { get; set; }
+    public double? WorstLow { get; set; }
+    public double? MaxCpu { get; set; }
+    public double? MaxGpu { get; set; }
+    public string MainLimit { get; set; } = "";
+    public string? Background { get; set; }
+    public List<string> Events { get; set; } = new();
+}
+
+/// Follows a game while it is in front, and saves one line of numbers per session. No video, sound or pictures.
+/// A session starts after 10 s of real graphics load (or on request) and ends 2 minutes after the game was last in front.
+public sealed class SessionLog
+{
+    public static bool IsGame(string app) => !NotGames.Contains(app);
+    static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
+    { "", "explorer", "chrome", "msedge", "firefox", "brave", "opera", "discord", "claude", "code", "steam", "steamwebhelper",
+      "DataHUD", "HWiNFO64", "FanControl", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost", "WindowsTerminal", "powershell", "LockApp", "vlc",
+      "obs64", "Spotify", "mpv", "mpc-hc64", "vivaldi", "librewolf", "zen", "Taskmgr", "SystemSettings", "ApplicationFrameHost", "Photos", "DataHUD Setup",
+      "SnippingTool", "ScreenClippingHost", "ScreenSketch", "TextInputHost", "Notepad", "mspaint", "CalculatorApp", "winword", "excel", "powerpnt", "outlook", "olk", "ms-teams", "slack" };
+    readonly string _file;
+    readonly Dictionary<string, int> _limits = new();
+    readonly Dictionary<string, double> _others = new();
+    int _seconds;
+    int _warm, _drop, _fpsCount;
+    string _candidate = "";
+    double _fpsSum;
+    DateTime _lastHot, _lastDrop;
+
+    public List<Session> Past { get; } = new();
+    public Session? Current { get; private set; }
+
+    bool _keep = true;
+    /// Whether games are saved. When off, a game is still followed, because game windows open with it, but nothing is written or listed.
+    /// Turned on during a game, it counts from that moment.
+    public bool Keep
+    {
+        get => _keep;
+        set { if (value && !_keep && Current is { } c) { Current = null; Begin(c.App, c.End); } _keep = value; }
+    }
+    /// The game the user doesn't want saved this time. Cleared when it closes.
+    public string Skipped { get; private set; } = "";
+    public void Skip() { if (Current != null) { Skipped = Current.App; Current = null; _warm = 0; } }
+    public void Forgive() => Skipped = "";
+
+    public SessionLog(string folder)
+    {
+        _file = Path.Combine(folder, "sessions.jsonl");
+        if (!File.Exists(_file)) return;
+        foreach (var line in File.ReadLines(_file))
+            try { if (JsonSerializer.Deserialize<Session>(line) is { } s) Past.Add(s); } catch (JsonException) { }
+    }
+
+    public void Add(Sample s, Verdict v, string app, DateTime now, IReadOnlyList<AppUse>? apps = null, bool fullScreen = false)
+    {
+        if (Current != null && now - Current.End > TimeSpan.FromMinutes(2)) Finish();
+        if (Current == null)
+        {
+            // Light games barely load a fast card, so being full screen or saved before counts too.
+            bool game = s.Fps > 0 && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !NotGames.Contains(app) && app != Skipped;
+            _warm = game && app == _candidate ? _warm + 1 : game ? 1 : 0;
+            _candidate = app;
+            if (_warm < 10) return;
+            Begin(app, now);
+        }
+        if (app != Current!.App) return; // alt-tabbed: do not mix in desktop readings
+        Record(s, v, now);
+        Others(apps);
+    }
+
+    /// Finds which other app used the most CPU while the game ran.
+    void Others(IReadOnlyList<AppUse>? apps)
+    {
+        if (apps == null || apps.Count == 0) return;
+        _seconds++;
+        foreach (var a in apps)
+            if (a.Cpu > 0 && a.Name != Current!.App && a.Name != "DataHUD") _others[a.Name] = _others.GetValueOrDefault(a.Name) + a.Cpu;
+        if (_others.Count == 0) return;
+        var top = _others.MaxBy(x => x.Value);
+        Current!.Background = top.Value / _seconds >= 3 ? $"{top.Key}, {top.Value / _seconds:0}% CPU" : null;
+    }
+
+    public void Begin(string app, DateTime now)
+    {
+        Finish(); Skipped = "";
+        Current = new Session { App = app, Start = now, End = now };
+        _limits.Clear(); _others.Clear(); _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
+    }
+
+    void Record(Sample s, Verdict v, DateTime now)
+    {
+        var c = Current!;
+        c.End = now;
+        if (s.CpuTemp is { } ct) c.MaxCpu = Math.Max(c.MaxCpu ?? 0, ct);
+        if (s.GpuTemp is { } gt) c.MaxGpu = Math.Max(c.MaxGpu ?? 0, gt);
+        _limits[v.Title] = _limits.GetValueOrDefault(v.Title) + 1;
+        c.MainLimit = _limits.MaxBy(x => x.Value).Key;
+
+        if (v.Level == Level.Hot && now - _lastHot > TimeSpan.FromMinutes(1))
+        {
+            _lastHot = now; Note(now, $"{v.Title} (CPU {s.CpuTemp:0} °C, GPU {s.GpuTemp:0} °C)");
+        }
+        if (s.Fps is not { } fps) return;
+        if (_fpsCount >= 30)
+        {
+            // Three bad seconds in a row, compared with this session's average so far.
+            _drop = fps < c.AvgFps * 0.6 ? _drop + 1 : 0;
+            if (_drop == 3 && now - _lastDrop > TimeSpan.FromSeconds(30))
+            {
+                _lastDrop = now; Note(now, $"FPS Fell to {fps:0} (Average {c.AvgFps:0})");
+            }
+        }
+        _fpsSum += fps; _fpsCount++; c.AvgFps = _fpsSum / _fpsCount;
+        if (s.FpsLow is { } low) c.WorstLow = Math.Min(c.WorstLow ?? low, low);
+    }
+
+    /// Deletes every saved session, by way of the Recycle Bin. A game being played right now carries on.
+    public bool Clear(bool recycle = true)
+    {
+        try
+        {
+            if (File.Exists(_file))
+                if (recycle) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(_file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                else File.Delete(_file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { return false; }
+        Past.Clear(); return true;
+    }
+
+    void Note(DateTime now, string text) { if (Current!.Events.Count < 100) Current.Events.Add($"{now:h:mm tt}  {text}"); }
+
+    public void Finish()
+    {
+        var c = Current; Current = null; _warm = 0;
+        if (c == null || !_keep || c.End - c.Start < TimeSpan.FromMinutes(1)) return;
+        Past.Add(c);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            File.AppendAllText(_file, JsonSerializer.Serialize(c) + "\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

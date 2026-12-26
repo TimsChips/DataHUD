@@ -1,0 +1,512 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using Forms = System.Windows.Forms;
+
+namespace DataHUD;
+
+public sealed class Settings
+{
+    public bool Strip { get; set; } = true;
+    public bool StripOverGames { get; set; } // from older versions, where off was the standard
+    public bool? OverGames { get; set; } // null shows the numbers over games on a PC with one monitor
+    [System.Text.Json.Serialization.JsonIgnore] public bool? Over => Logic.Chosen(OverGames, StripOverGames);
+    public bool EveryMonitor { get; set; } = true;
+    public bool StripColors { get; set; } = true;
+    public Dictionary<string, Logic.Levels>? HeatLevels { get; set; } // null leaves them all automatic
+    public Layout? Layout { get; set; } // null is the standard layout
+    public string? StripText { get; set; } // null follows the taskbar
+    public string? Position { get; set; } // of the numbers; null is by the clock
+    public string? Theme { get; set; } // null is the first one
+    public string? View { get; set; } // how much the panel shows; null is Look
+    public int? Seconds { get; set; } // how far back the charts go; null is 5 minutes
+    public int? Opacity { get; set; } // of the panel, in percent; null is solid
+    public bool? Fahrenheit { get; set; } // Celsius until someone picks
+    public bool HeatAlert { get; set; } // a Windows notification when something overheats
+    public bool CheckUpdates { get; set; } = true; // look for newer versions at start and once a day
+    public string? SkipVersion { get; set; } // of HWiNFO64
+    public string? SkipStats { get; set; } // of DataHUD
+    public bool Ping { get; set; } = true;
+    public bool GroupApps { get; set; } = true; // one row per app in the process lists
+    public bool Links { get; set; } = true; // shortcuts to Windows' own settings
+    public bool GameHistory { get; set; } = true; // save the numbers of each game
+    public bool Blur { get; set; }
+    public List<Pinned>? Windows { get; set; } // left open; null is none
+    string _file = "";
+
+    public static Settings Load(string file)
+    {
+        Settings? s = null;
+        try { s = System.Text.Json.JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(file)); }
+        catch (Exception e) when (e is System.IO.IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+        s ??= new(); s._file = file;
+        return s;
+    }
+    public void Save()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_file)!);
+            // Written next to it first, so losing power halfway can't wipe the settings.
+            System.IO.File.WriteAllText(_file + ".new", System.Text.Json.JsonSerializer.Serialize(this)); System.IO.File.Move(_file + ".new", _file, true);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+}
+
+public static class Program
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly List<Sample> History = new();
+    static readonly Since Fresh = new();
+    static readonly string DataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD");
+    static SessionLog _log = null!;
+    static string _lastApp = "";
+    static bool _shotMode;
+    static Settings _set = null!;
+    static NetMonitor _net = null!;
+    static Strips? _strip;
+    static IntPtr _openOn;
+    static volatile bool _seen, _seenApps; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
+    static Panel _panel = null!;
+    static Forms.NotifyIcon _tray = null!;
+    static Forms.ToolStripMenuItem _pin = null!;
+    static bool _fill;
+    static DateTime _hiddenAt, _alertedAt;
+    static Level? _iconLevel;
+    static int _hotSeconds;
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        // Developer switches: --map <name> reads a simulated HWiNFO feed, --shot <png> saves the panel and exits.
+        string? Arg(string n) { int i = Array.IndexOf(args, n); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        string? shot = Arg("--shot");
+
+        if (Setup(args, Arg, shot)) return;
+        _shotMode = shot != null; _fill = Array.IndexOf(args, "--fill") >= 0;
+
+        string folder = Arg("--data") ?? DataFolder;
+        if (shot != null) Forms.Application.SetUnhandledExceptionMode(Forms.UnhandledExceptionMode.ThrowException); // a broken picture run ends with an error instead of a message box
+        if (shot == null)
+        {
+            Rescue.Begin(args);
+            Rescue.Watch(args, folder, () => { if (_tray != null) _tray.Visible = false; _log?.Finish(); });
+        }
+
+        // Test runs (--shot, --data, --bars) keep to themselves; a normal start replaces a copy from another folder.
+        bool normal = shot == null && Arg("--data") == null && Arg("--bars") == null;
+        string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName, inst = normal ? me : me + Environment.ProcessId;
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit");
+        if (normal) ReplaceOtherCopies(me, quit);
+
+        // Starting the app a second time just toggles the panel of the running one.
+        using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Toggle", out bool first);
+        if (!first) { signal.Set(); return; }
+
+        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Hover.Init(); app.Resources = Hover.Style(); Theme.Use(Theme.Standard(LightTaskbar()));
+        Logic.StartLimit(Arg("--cpu") ?? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "");
+        _panel = new Panel();
+        if (double.TryParse(Arg("--height"), out var room)) _panel.Room = room;
+        _panel.Deactivated += (_, _) => { if (!_pin.Checked && !_panel.Customizing && !_panel.MenuOpen) Hide(); }; // stays open while things are being moved
+        _panel.SizeChanged += (_, _) => _panel.Place();
+        if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars); return; }
+        _set = Settings.Load(System.IO.Path.Combine(folder, "settings.json"));
+        bool light = Arg("--light") is { } said ? said == "1" : LightTaskbar(); // developer check: --light 1 pretends Windows is in light mode
+        Theme.Use(Arg("--theme") ?? _set.Theme ?? Theme.Standard(light));
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => app.Dispatcher.BeginInvoke(() => { if (_set.Theme == null && Arg("--theme") == null && Arg("--light") == null && Theme.Now.Name != Theme.Standard(LightTaskbar())) Theme.Use(Theme.Standard(LightTaskbar())); });
+        _panel.ThemeChosen += Choose;
+        Degrees.Use(Arg("--unit") is { } deg ? deg == "F" : _set.Fahrenheit == true); // developer check: --unit F
+        Degrees.Changed += () => { foreach (var w in Panel.Every) w.LimitChanged(); if (_last is not { } l) return;
+            _strip?.Update(l.s, l.v, l.raw); Tell(l.s, l.v); // everything at once, not at the next reading
+            foreach (var w in Panel.Every.Where(w => w.IsVisible)) { w.Update(l.s, l.v, History, l.raw, true); if (w.Shown == 4) w.ShowSessions(_log); if (w.Shown == 5) w.All.Update(l.raw); } };
+        Degrees.Picked += f => { Degrees.Use(f); _set.Fahrenheit = f; _set.Save(); };
+        _panel.Solid = _set.Opacity ?? 100; _panel.OpacityChosen += v => { if (_own != null) foreach (var w in _own.Open) w.Opacity = v / 100.0; int? now = v == 100 ? null : v; if (_set.Opacity == now) return; _set.Opacity = now; _set.Save(); };
+        _panel.SetReach(int.TryParse(Arg("--reach"), out var far) ? far : _set.Seconds ?? Reach.Usual); _panel.ReachChosen += SpanChosen; void SpanChosen(int r) { foreach (var w in Panel.Active) w.SetReach(r); _set.Seconds = r == Reach.Usual ? null : r; _set.Save(); }
+        _panel.SetView(Enum.TryParse<View>(Arg("--view") ?? _set.View, out var view) && Enum.IsDefined(view) ? view : View.Look); _panel.ViewChosen += v => { _set.View = v == View.Look ? null : v.ToString(); _set.Save(); };
+        ProcList.GroupChosen = on => { _set.GroupApps = on; _set.Save(); };
+        _net = new NetMonitor(_set.Ping);
+        void Restart() { _net.Reset(); Reach.Restart(History); Fresh.Start(); }
+        _panel.ReadingsReset += Restart;
+        _log = new SessionLog(folder) { Keep = _set.GameHistory };
+        if (shot == null)
+        {
+            _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor) { Colors = _set.StripColors };
+            _strip.Clicked += s => Toggle(normal && !Strip.GameInFront(), s.Bar); // never pull focus out of a full-screen game; test copies never take it
+            _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
+        }
+        void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.Spot = at; }
+        _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put; } _panel.SpotChosen += Put;
+        _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
+        _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
+        _panel.LinksOn = _set.Links; ProcList.Grouped = _set.GroupApps; _panel.Arrange(_set.Layout); _strip?.Arrange(_set.Layout ?? new());
+        _panel.LevelsChanged += () => { _set.HeatLevels = Logic.Own.Count > 0 ? Logic.Own : null; _set.Save(); };
+        _panel.LayoutChanged += l => { _set.Layout = l; _set.Save(); _strip?.Arrange(l ?? new()); if (_own != null) foreach (var w in _own.Open) w.Arrange(l); };
+        void Blur(bool on) { _set.Blur = on; _strip?.SetHidden(on); }
+        if (_strip != null) _strip.ToggleClicked += () => { Blur(!_set.Blur); _set.Save(); };
+        Blur(_set.Blur || Array.IndexOf(args, "--blur") >= 0);
+        if (Arg("--find") is { } find) _panel.All.Search(find);
+        if (int.TryParse(Arg("--deep"), out int deep) && deep is >= 0 and < 9) _panel.SelectDeep(deep); else if (int.TryParse(Arg("--tab"), out int tab) && tab is >= 0 and < 8) _panel.Select(tab);
+        _own = new OwnWindows(_panel, w => { w.ReachChosen += SpanChosen; w.ReadingsReset += Restart; w.SetReach(Reach.Seconds); }, l => { _set.Windows = l; _set.Save(); }, !normal);
+        _own.Moved += Hide; app.SessionEnding += (_, _) => _own.Leaving = true;
+        BuildTray(app); _own.Restore(_set.Windows);
+        if (!normal && Arg("--feed") is { } feed) { SelfUpdate.Test(feed, Arg("--test-root"), Arg("--test-key"), folder); if (Array.IndexOf(args, "--update-now") >= 0) _ = _panel.UpdateNow(); } // developer check
+        if (Rescue.Reopened) _panel.SayReopened(Rescue.FileIn(folder));
+        if (!normal && Arg("--crash") is { } crash && !(crash == "once" && Rescue.Reopened))
+        {
+            if (crash == "once") { _log.Begin("Test Game", DateTime.Now.AddMinutes(-2)); _log.Current!.End = DateTime.Now; }
+            Rescue.Break(crash, app.Dispatcher);
+        }
+
+        ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(() => Toggle(true)), null, -1, false);
+
+        ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => Leave(app)), null, -1, true);
+        if (normal) RefreshAutostart();
+        _panel.UpdateSkipped += v => { _set.SkipVersion = v; _set.Save(); };
+        _panel.StatsSkipped += v => { _set.SkipStats = v; _set.Save(); };
+        if (Arg("--updated") is { } from) { SelfUpdate.Tidy(); _panel.SayUpdated(from); }
+        if (normal && _set.CheckUpdates)
+        {
+            // A minute in, so it doesn't slow down starting Windows.
+            var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            later.Tick += (_, _) => { later.Interval = TimeSpan.FromHours(24); if (_set.CheckUpdates) _ = _panel.CheckUpdates(false, _set.SkipVersion, _set.SkipStats); }; later.Start();
+        }
+
+        var hwnd = new WindowInteropHelper(_panel).EnsureHandle();
+        HwndSource.FromHwnd(hwnd).AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (msg == 0x0312) { Toggle(false); handled = true; } // WM_HOTKEY: leave focus in the game
+            return IntPtr.Zero;
+        });
+        RegisterHotKey(hwnd, 1, 0x4003, 0x53); // Ctrl+Alt+S, no repeat
+
+        string map = Arg("--map") ?? @"Global\HWiNFO_SENS_SM2";
+        new Thread(() =>
+        {
+            var sensors = new Sensors(map, Array.IndexOf(args, "--no-nvidia") < 0);
+            var mon = new AppMonitor();
+            var apps = new List<AppUse>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (int n = 0; ; n++)
+            {
+                Thread.Sleep((int)Math.Clamp(1000 - clock.ElapsedMilliseconds, 100, 1000));
+                clock.Restart();
+                Sample s;
+                try
+                {
+                    sensors.WantRaw = _seen || _set.Layout?.NeedsRaw == true || Fresh.On; // ready before the All data tab is opened
+                    s = sensors.Read(); _net.Fill(s);
+                    if (n % (_seen || _log.Current != null ? 2 : 5) == 0) apps = mon.Read(_seenApps); // GPU per app is slower to read, so only when shown
+                } catch (Exception) { continue; } // skip one bad second, keep running
+                var a = apps; var raw = sensors.LastRaw;
+                app.Dispatcher.BeginInvoke(() => OnSample(s, a, raw));
+            }
+        }) { IsBackground = true }.Start();
+
+        if (shot != null)
+        {
+            Toggle(false);
+            if (Arg("--steps") is { } steps)
+            {
+                var wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+                wait.Tick += (_, _) => { wait.Stop(); _panel.Script(steps); }; wait.Start(); // once sensor data has arrived
+            }
+            if (Arg("--frames") is { } film) // the last seconds as small pictures, ten a second, to show movement
+            {
+                System.IO.Directory.CreateDirectory(film); int k = 0; var cam = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(100) };
+                cam.Tick += (_, _) =>
+                {
+                    var b = new RenderTargetBitmap((int)_panel.ActualWidth, 560, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(_panel);
+                    var e = new JpegBitmapEncoder { QualityLevel = 82 }; e.Frames.Add(BitmapFrame.Create(b)); using var o = System.IO.File.Create(System.IO.Path.Combine(film, $"{k++:000}.jpg")); e.Save(o);
+                };
+                cam.Start();
+            }
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(Arg("--hover") != null ? 3 : int.Parse(Arg("--seconds") ?? "8")) };
+            t.Tick += (_, _) =>
+            {
+                var bmp = new RenderTargetBitmap((int)(_panel.ActualWidth * 2), (int)(_panel.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+                bmp.Render(_panel);
+                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                using (var f = System.IO.File.Create(shot)) enc.Save(f);
+                if (Arg("--hover") is { } label) Hover.Test(_panel, label, shot + ".txt");
+                if (Arg("--tips") is { } tipFile) _panel.DumpTips(tipFile);
+                if (Arg("--menu") is { } menuFile)
+                {
+                    var m = _tray.ContextMenuStrip!;
+                    m.Show(-5000, 0); m.Items[2].Select();
+                    foreach (var it in m.Items.OfType<Forms.ToolStripMenuItem>().Where(x => x.HasDropDownItems)) { it.ShowDropDown(); Forms.Application.DoEvents(); using var one = new Bitmap(it.DropDown.Width, it.DropDown.Height); it.DropDown.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height)); one.Save(menuFile + "." + it.Text!.Split(' ')[0] + ".png"); it.HideDropDown(); }
+                    using var pic = new Bitmap(m.Width, m.Height);
+                    m.DrawToBitmap(pic, new Rectangle(0, 0, m.Width, m.Height)); pic.Save(menuFile);
+                    m.Close();
+                }
+                Leave(app);
+            };
+            t.Start();
+        }
+        app.Run();
+        if (shot == null) _log.Finish();
+        _tray.Visible = false; _tray.Dispose();
+    }
+
+    static (Sample s, Verdict v, List<Raw> raw)? _last;
+    static void Tell(Sample s, Verdict v)
+    {
+        static string T(double? t) => t is { } x ? Degrees.Say(x) : "N/A";
+        _tray.Text = $"{v.Title}\nCPU {T(s.CpuTemp)}, GPU {T(s.GpuTemp)}" + (s.Fps is { } f ? $", {f:0} FPS" : "");
+    }
+    static void OnSample(Sample s, List<AppUse> apps, List<Raw> raw)
+    {
+        Fresh.Apply(raw);
+        if (apps.MaxBy(a => a.Cpu) is { Cpu: >= 1 } top) (s.App, s.AppCpu) = (top.Label, top.Cpu);
+        if (_fill && s.HwinfoOk) // developer check: a made-up hour before the first real second
+        {
+            _fill = false; var rnd = new Random(1);
+            for (int t = Reach.Longest - 1; t > 0; t--)
+            {
+                int i = t % 700; Reach.Total++;
+                double wave = Math.Sin(t / 26.0), j = rnd.NextDouble() - 0.5, busy = i is > 90 and < 210 ? 1 : 0.55; double? K(double? x, double by) => x * (busy + wave * by + j * by);
+                var cores = s.Cores?.Select((c, n) => Math.Clamp(n == 2 ? 88 + j * 22 : 18 + wave * 12 + rnd.NextDouble() * 30 + (busy == 1 ? 25 : 0), 0, 100)).ToArray(); bool hitch = i is 171 or 168 or 160 or 131 or 44;
+                History.Add(s with { CpuTemp = s.CpuTemp - 12 + wave * 6 + j * 3 + busy * 8, CpuLoad = K(s.CpuLoad, 0.2), CpuPower = K(s.CpuPower, 0.1), GpuTemp = s.GpuTemp - 5 + wave * 3, GpuLoad = Math.Min(100, K(s.GpuLoad, 0.1) ?? 0), GpuPower = K(s.GpuPower, 0.12), Fps = K(s.Fps, 0.05), Cores = cores, CpuCoreMax = cores?.Max(), App = i is > 100 and < 205 ? "Sample Game" : i is > 40 and < 62 ? "Sample Backup" : "Sample Browser", AppCpu = 12 + j * 6, FrameMs = 6.9 + j * 0.8, FrameMsHigh = hitch ? 24 + j * 14 : 9.5 + j * 4, Ping = 6 + (rnd.Next(40) == 0 ? 30 : j * 3), NetDown = rnd.Next(12) == 0 ? 40 * rnd.NextDouble() : 0.1, DiskActive = rnd.Next(9) == 0 ? 60 * rnd.NextDouble() : 1 });
+            }
+        }
+        if (Logic.TakeLimit(s.CpuTempLimit)) foreach (var w in Panel.Active) w.LimitChanged();
+        History.Add(s);
+        Reach.Total++; if (History.Count > Reach.Longest) History.RemoveAt(0);
+        var v = Logic.Blame(Logic.Judge(History.TakeLast(5).ToList()), apps);
+        Panel.KeepDeep(History.Count); var all = Panel.Active.ToList(); var open = all.Where(p => p.IsVisible).ToList();
+        _seen = open.Count > 0; _seenApps = open.Any(p => p.Shown == 3);
+        foreach (var p in open)
+        {
+            if (p.Shown == 3) p.ShowApps(apps, s);
+            if ((raw.Count > 0 || !s.HwinfoOk) && (p.Shown == 5 || p.Customizing || p.All.Raw.Count == 0 || !s.HwinfoOk)) p.All.Update(raw); // the list is only kept fresh where it shows
+        }
+        _last = (s, v, raw); _strip?.Update(s, v, raw);
+        string front = FrontApp();
+        foreach (var p in all) p.Update(s, v, History, raw);
+        if (SessionLog.IsGame(front) && s.Fps > 0) _lastApp = front; // only something drawing frames can be a game
+        _net.Game = s.Drawing is { } d && SessionLog.IsGame(d) ? d : _lastApp;
+        bool game = Strip.GameInFront(); _panel.Scene.Paused = game && !_shotMode;
+        if (!_shotMode) _log.Add(s, v, front, DateTime.Now, apps, game);
+        _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
+        if (!_watch.On) _log.Forgive(); // the game that shouldn't be saved has closed
+        foreach (var p in open) if (p.Shown == 4) p.ShowSessions(_log);
+
+        Tell(s, v);
+        if (_iconLevel != v.Level || _iconOnLight != LightTaskbar()) { _iconLevel = v.Level; SetIcon(v.Level); }
+
+        _hotSeconds = v.Level == Level.Hot ? _hotSeconds + 1 : 0;
+        if (_set.HeatAlert && _hotSeconds >= 10 && DateTime.Now - _alertedAt > TimeSpan.FromMinutes(5))
+        {
+            _alertedAt = DateTime.Now;
+            _tray.ShowBalloonTip(5000, v.Title, v.Detail, Forms.ToolTipIcon.Warning);
+        }
+    }
+
+    static void ReplaceOtherCopies(string name, EventWaitHandle quit)
+    {
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(name))
+            using (p)
+                try
+                {
+                    if (p.Id == Environment.ProcessId || string.Equals(p.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    quit.Set(); // newer copies save their session and exit
+                    if (!p.WaitForExit(2000)) { p.Kill(); p.WaitForExit(2000); }
+                    quit.Reset();
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    /// The same program installs, updates and removes itself, depending on how it is started. False means run normally.
+    static bool Setup(string[] args, Func<string, string?> arg, string? shot)
+    {
+        bool Has(string n) => Array.IndexOf(args, n) >= 0;
+        if (arg("--apply") is { } old) { SelfUpdate.Apply(old, arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
+        if (arg("--hwinfo") is { } job) { Environment.ExitCode = HwinfoSetup.Run(job == "update", arg("--sid") ?? ""); return true; }
+        if (arg("--ini") is { } ini) { HwinfoSetup.Apply(ini, Has("--had")); return true; } // developer check
+        if (arg("--taskxml") is { } xml) { System.IO.File.WriteAllText(xml, HwinfoSetup.TaskXml(@"C:\Program Files\HWiNFO64\HWiNFO64Launcher.exe", arg("--sid") ?? "")); return true; } // developer check
+        string? stopped = arg("--stopped");
+        bool remove = Has("--uninstall"), setup = Has("--setup") || System.IO.Path.GetFileName(Environment.ProcessPath ?? "").Contains("Setup", StringComparison.OrdinalIgnoreCase);
+        if (!remove && !setup && stopped == null) return false;
+        var it = new Installer(arg("--test-root"), arg("--test-key"));
+        if (Has("--quiet") && arg("--test-root") != null) // developer check, never the real install
+        {
+            try { if (remove) { it.Uninstall(arg("--data")); it.RemoveSelfAfterExit(); } else it.Install(); } catch (Exception e) { Environment.ExitCode = 1; System.IO.File.WriteAllText(arg("--test-root") + ".txt", e.ToString()); }
+            return true;
+        }
+        var app = new System.Windows.Application(); app.Resources = Hover.Style(); Theme.Use(Theme.Standard(LightTaskbar()));
+        var w = new SetupWindow(it, arg("--data") ?? DataFolder, remove, stopped);
+        if (shot != null)
+        {
+            w.Show(arg("--page") ?? ""); w.ShowActivated = false; w.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual; w.Left = -20000;
+            w.ContentRendered += (_, _) =>
+            {
+                var c = (FrameworkElement)w.Content; var bmp = new RenderTargetBitmap((int)(c.ActualWidth * 2), (int)(c.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32); bmp.Render(c);
+                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp)); using (var f = System.IO.File.Create(shot)) enc.Save(f); app.Shutdown();
+            };
+        }
+        app.Run(w); return true;
+    }
+
+    /// If "Start with Windows" is on, point it at the copy that is running now.
+    static void RefreshAutostart()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true);
+        if (k?.GetValue("DataHUD") != null) k.SetValue("DataHUD", $"\"{Environment.ProcessPath}\"");
+    }
+
+    static string FrontApp()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName; }
+        catch (Exception) { return ""; } // it closed in between
+    }
+
+    /// bar is the taskbar that was clicked; the panel opens on its monitor, or the main one.
+    static void Toggle(bool activate, IntPtr bar = default)
+    {
+        bool moved = bar != default && bar != _openOn; // clicking the strip on another monitor brings the panel over
+        if (_panel.IsVisible && !moved) { Hide(); return; }
+        _openOn = bar; _panel.Bar = bar; _panel.Near = _strip?.Where(bar);
+        if (_panel.IsVisible) { _panel.Place(); return; }
+        // Clicking the icon while open first closes the panel by taking focus; do not reopen it.
+        if (activate && DateTime.Now - _hiddenAt < TimeSpan.FromMilliseconds(300)) return;
+        _panel.ShowActivated = activate;
+        _panel.Show(); _panel.UpdateLayout(); _panel.Place();
+        if (activate) _panel.Activate();
+    }
+
+    static void Hide()
+    {
+        if (!_panel.IsVisible) return;
+        _panel.Customize(false); _panel.Hide(); _hiddenAt = DateTime.Now;
+    }
+
+    static void BuildTray(System.Windows.Application app)
+    {
+        _tray = new Forms.NotifyIcon { Text = "DataHUD", ContextMenuStrip = new DarkMenu() };
+        SetIcon(Level.Good);
+        _tray.Visible = true;
+        _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Toggle(true); };
+
+        _pin = new Forms.ToolStripMenuItem("Keep Panel Open") { CheckOnClick = true, ToolTipText = "The panel stays when you click somewhere else." };
+        var start = new Forms.ToolStripMenuItem("Start with Windows") { CheckOnClick = true };
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)) start.Checked = k?.GetValue("DataHUD") != null;
+        start.CheckedChanged += (_, _) =>
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+            if (start.Checked) k.SetValue("DataHUD", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("DataHUD", false);
+        };
+        // What people do often stands in the menu itself. Choices that are made once are one step deeper, by subject. Looks and layout are in the panel, which shows them as they change.
+        var menu = _tray.ContextMenuStrip; var items = menu.Items; var sub = items;
+        void Line() => sub.Add(new Forms.ToolStripSeparator());
+        Forms.ToolStripMenuItem Option(string text, bool on, Action<bool> set, string? tip = null)
+        {
+            var m = new Forms.ToolStripMenuItem(text) { CheckOnClick = true, Checked = on, ToolTipText = tip };
+            m.CheckedChanged += (_, _) => { set(m.Checked); _set.Save(); };
+            return m;
+        }
+        void Open() { if (!_panel.IsVisible) Toggle(true); }
+        items.Add(DarkMenu.Head("DataHUD", SelfUpdate.Mine)); Line();
+        items.Add(DarkMenu.Item("Open DataHUD", "\uE9D9", () => Toggle(true), "Ctrl+Alt+S"));
+        var windows = DarkMenu.Sub("Windows", "\uE8A7"); windows.DropDownItems.Add(_pin); items.Add(windows);
+        menu.Opening += (_, _) => FillWindows(windows);
+        items.Add(DarkMenu.Item("Customize", "\uE70F", () => { Open(); _panel.Customize(true); }));
+        items.Add(DarkMenu.Item("Set Heat Levels", "\uE9CA", () => { Open(); _panel.EditLevels(); }));
+        items.Add(DarkMenu.Item("Reset Readings", "\uE72C", () => _panel.ResetReadings()));
+        Line();
+        var rec = DarkMenu.Item("Save This Game", "\uE81C", () => { if (_log.Current != null) _log.Skip(); else if (_lastApp != "") _log.Begin(_lastApp, DateTime.Now); });
+        menu.Opening += (_, _) => { bool on = _set.GameHistory, now = _log.Current != null; string game = _log.Current?.App ?? _lastApp;
+            rec.Text = !on ? "Game History is Off" : now ? "Stop Saving This Game" : "Save This Game"; rec.Enabled = on && game != "";
+            rec.ToolTipText = !on ? "Turn on Save Game History under Settings to save the numbers of your games." : game == "" ? "No game is open." : now ? $"{game} then leaves nothing in your game history this time. Its earlier games stay." : $"Adds the numbers of {game}, such as FPS and temperatures, to your game history. No video or screenshots.";  };
+        items.Add(rec);
+        items.Add(DarkMenu.Item("Open Game History", "\uE838", () =>
+        {
+            System.IO.Directory.CreateDirectory(DataFolder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DataFolder) { UseShellExecute = true });
+        }));
+        Line();
+        var bar = DarkMenu.Sub("Taskbar Numbers", "\uE90E", true); items.Add(bar); sub = bar.DropDownItems;
+        var show = Option("Show on Taskbar", _set.Strip, x => { _set.Strip = x; if (_strip != null) _strip.Wanted = x; }); sub.Add(show);
+        var hide = new Forms.ToolStripMenuItem("Blur Numbers") { ToolTipText = "Hides them until you point at them, like the small arrow beside them does." }; hide.Click += (_, _) => { _strip?.Toggle(); hide.Checked = _set.Blur; }; sub.Add(hide);
+        menu.Opening += (_, _) => { show.Text = Spot.Read(_set.Position).OnBar ? "Show on Taskbar" : "Show on Screen"; hide.Checked = _set.Blur; };
+        sub.Add(Option("Show on Every Monitor", _set.EveryMonitor, x => { _set.EveryMonitor = x; if (_strip != null) _strip.Every = x; }));
+        sub.Add(Option("Show Warning Colors", _set.StripColors, x => { _set.StripColors = x; if (_strip != null) _strip.Colors = x; }));
+        var over = new Forms.ToolStripMenuItem("Show over Full-Screen Games") { ToolTipText = "Until you choose, this is on for a PC with one monitor.\nA few games cover the numbers anyway. Borderless or windowed full screen in the game's settings helps." };
+        over.Click += (_, _) => { _set.OverGames = over.Checked = !over.Checked; _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };
+        menu.Opening += (_, _) => over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1;
+        sub.Add(over);
+        var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
+        sub.Add(start);
+        sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
+        Line();
+        sub.Add(Option("Overheating Alert", _set.HeatAlert, x => _set.HeatAlert = x, "A Windows notification when something stays too hot."));
+        sub.Add(Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."));
+        sub.Add(Option("Monitor Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }));
+        sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
+        sub = items; Line();
+        items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));
+        items.Add(DarkMenu.Item("Exit", "\uE7E8", () => Leave(app)));
+        Panel.MenuAsked += p => p.Hold(menu);
+    }
+
+    /// The Windows menu lists every window, open or waiting for a game, with its choices.
+    static void FillWindows(Forms.ToolStripMenuItem to)
+    {
+        var d = to.DropDownItems; while (d.Count > 1) { var old = d[1]; d.RemoveAt(1); old.Dispose(); }
+        if (_own == null) return; var list = _own.List().ToList(); bool room = list.Count < OwnWindows.Most;
+        foreach (var (text, games) in new[] { ("New Window", false), ("New Window for Games", true) })
+        {
+            var add = DarkMenu.Sub(text); add.Enabled = room; add.ToolTipText = games ? "Opens by itself when a game starts and closes when the game does." : "Stays open until you close it.";
+            foreach (int i in Panel.TabOrder) { int n = i; add.DropDownItems.Add(DarkMenu.Item(Panel.TabNames[n], "", () => _own.New(n, games))); }
+            d.Add(add);
+        }
+        if (list.Count == 0) return;
+        d.Add(new Forms.ToolStripSeparator());
+        foreach (var w in list)
+        {
+            var one = DarkMenu.Sub(w.Name + (w.Games ? "  (Games)" : ""));
+            Forms.ToolStripMenuItem Pick(string text, bool games) { var m = DarkMenu.Item(text, "", () => w.Set(games)); m.Checked = w.Games == games; return m; }
+            one.DropDownItems.Add(Pick(Panel.Always, false)); one.DropDownItems.Add(Pick(Panel.ForGames, true)); one.DropDownItems.Add(new Forms.ToolStripSeparator()); one.DropDownItems.Add(DarkMenu.Item("Remove This Window", "", w.Close)); d.Add(one);
+        }
+        d.Add(new Forms.ToolStripSeparator());
+        if (_own.HasGames) { var play = DarkMenu.Item("Show Game Windows Now", "", () => _own.ShowGames(!_own.GamesOpen)); play.Checked = _own.GamesOpen; d.Add(play); }
+        if (_own.Open.Count > 0) d.Add(DarkMenu.Item("Close All Windows", "", () => _own.CloseAll()));
+    }
+
+    static void Leave(System.Windows.Application app) { if (_own != null) _own.Leaving = true; app.Shutdown(); }
+
+    static void Choose(string theme) { Theme.Use(theme); _set.Theme = theme; _set.Save(); }
+
+    static void SetIcon(Level level)
+    {
+        var c = Theme.OnDark[level].Color;
+        _iconOnLight = LightTaskbar();
+        using var bmp = TrayIcon.Draw(Math.Max(16, Forms.SystemInformation.SmallIconSize.Width), Color.FromArgb(c.R, c.G, c.B), _iconOnLight, false);
+        var h = bmp.GetHicon();
+        var old = _tray.Icon;
+        using (var tmp = Icon.FromHandle(h)) _tray.Icon = (Icon)tmp.Clone();
+        // The clone shares the handle until it is replaced, so free the previous one only now.
+        if (old != null) old.Dispose();
+        if (_lastHandle != IntPtr.Zero) DestroyIcon(_lastHandle);
+        _lastHandle = h;
+    }
+    static IntPtr _lastHandle;
+    static bool _iconOnLight;
+    static bool LightTaskbar()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return k?.GetValue("SystemUsesLightTheme") is 1;
+    }
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+}

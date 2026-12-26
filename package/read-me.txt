@@ -1,0 +1,140 @@
+DataHUD
+-------
+A small strip on your taskbar that shows CPU and GPU temperature and load, RAM, FPS and ping.
+Click it for the full panel.
+
+
+Install
+-------
+1. Right-click the zip and choose Extract All.
+2. Open the new folder and double-click DataHUD Setup.
+3. Choose Install, then Yes when Windows asks for permission to set up HWiNFO64.
+
+Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
+If you trust the person who sent it, choose More info, then Run anyway.
+
+DataHUD updates itself after that: it tells you in the panel when there is a new version, and you choose Update.
+Your settings and game history stay.
+The newest version is always at https://github.com/TimsChips/DataHUD/releases
+
+You need 64-bit Windows 10 or 11 and an internet connection.
+
+
+What Setup Does
+---------------
+- Installs DataHUD and starts it with Windows.
+- Downloads HWiNFO64 from its maker and installs it. DataHUD gets CPU temperature and FPS from it.
+- Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized.
+  Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
+  HWiNFO64 runs as administrator, which it needs to read the sensors.
+
+
+Using It
+--------
+- Click the numbers: open the panel. Ctrl+Alt+S does the same.
+- At the bottom of the panel, choose how closely to look. Glance shows six numbers in everyday words. Look has all
+  the tabs. Inspect is a wider page with nine tabs of its own, for people who want to see what Windows, the hardware
+  and every process are doing. It uses the technical names; point at one to see what it means.
+- The button with the small arrow at the top of the panel opens what you see in a window of its own, for example on a
+  second monitor. Open up to eight. Drag a window to move it, drag its bottom right corner to resize it, and click the
+  pin to keep it in front. Always Open windows stay until you close them and come back the next time DataHUD starts.
+  Only in Games windows open by themselves about ten seconds into a game and close when the game does. Put one where
+  you want it, then click Done. You can change the choice at the top of the window. Windows in the right-click menu
+  lists them all, also the ones waiting for a game.
+- Click the small arrow at the right end of the strip: hide or show the numbers.
+- With one monitor, the numbers stay on top of full-screen games, unless you hide them. To turn that off,
+  right-click them and choose Taskbar Numbers, then Show over Full-Screen Games. A few games cover them anyway; borderless full screen in the game helps.
+- With several monitors, the strip shows on every one that has a taskbar. It hides only where a game is
+  full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
+  Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
+- Drag the numbers to move them: along the taskbar, or anywhere on the screen.
+  By the Clock puts them back. The pencil has the same spots under Taskbar.
+- Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Numbers and Settings.
+  Turn off Show Warning Colors to keep the strip white even when something overheats.
+- Click the pencil at the top of the panel to customize. Cards moves and hides cards, Theme changes the colors,
+  and Taskbar picks which numbers show and where. Reset Layout, next to the pencil, puts cards and numbers back.
+  Edit on a card changes what is in it, and Reset puts that card back. Any sensor can be added to a card,
+  to the taskbar, or to Highlights on the All Data tab.
+- Reset Readings starts peaks, charts, ping stats and the lowest, average and highest on All Data fresh, for example
+  before a game. It is on All Data, under the pencil and in the right-click menu. Your layout and game history stay.
+- Right-click the strip and choose Set Heat Levels to set what counts as warm and too hot.
+- Choose °C or °F on the Heat, All Data or Device tab. It changes every temperature at once.
+- To see which apps use the internet, click Apps Using It on Overview. Network Use on the Apps tab shows what each app
+  downloaded and uploaded in the last five minutes, and Inspect adds the last hour. Windows counts it about once a
+  minute, so a new download takes a moment to show.
+- With several graphics cards, DataHUD shows the one games run on. RAM temperature is the hottest stick. All Data lists
+  every card, stick and drive.
+- Turn on Overheating Alert under Settings in the right-click menu for a Windows notification when something gets too hot. It is off at first.
+- Click a card on the Overview tab to jump to its details, or All Data in its corner for the raw numbers.
+- On the All Data tab, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
+  reading, such as Temps. Use both together, and click a lit one again to clear it.
+- The charts show the last 5 minutes. Choose 1m, 5m, 15m or 1h at the bottom right of the panel. An hour takes an
+  hour to fill in, because the charts start empty each time DataHUD starts.
+- The Graphs tab shows every graph on one screen. The Device tab lists your hardware, drivers
+  and Windows version. Copy All copies it as text.
+- Click the pencil, then Theme, to pick one of 40 color themes. Until you do, DataHUD is dark or light like Windows.
+  Some are animated, and there is one for each birthstone. They are also under
+  the pencil, next to a slider that makes the panel see-through.
+- The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
+- DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and offers to update them. It
+  never updates without asking. Right-click the strip to check yourself, or to turn off Check for Updates at Start.
+- The Sessions tab shows the FPS and temperatures of your last games. It saves only numbers, on this PC: no video,
+  sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
+  Stop Saving This Game in the same menu leaves out just the game you are playing.
+- Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
+  right-click the strip and choose Save This Game once. After that it is saved every time.
+- Hover over anything in the panel for an explanation.
+- G-PING on the strip is the ping to your game's own server, when DataHUD can find it, for example in Rocket League,
+  Fortnite and Old School RuneScape. PING is the trip to 1.1.1.1, a server near you, which is lower than the ping a
+  game shows. Many shooters, such as Valorant, hide their server. The strip then says NET PING, and the ping the
+  game itself shows is the one to trust. Point at the number to see which server it is.
+- Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
+- Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click
+  a process to open its folder, or to search for its name on Google in your browser.
+- Small arrows and words like Edit Startup Apps open the place in Windows where you can change something. DataHUD
+  changes nothing there itself. To hide them, right-click the strip and turn off Show Links to Windows Settings.
+
+
+If CPU Temperature and FPS Go Blank
+-----------------------------------
+Open the panel. It says what is wrong and how to fix it. There are two usual reasons:
+- HWiNFO64 isn't running. Choose Start HWiNFO64 in the panel.
+- The free HWiNFO64 stopped sharing its readings, which it does after 12 hours. Choose Restart HWiNFO64 in the
+  panel for another 12. HWiNFO64 Pro, the paid version, doesn't have this limit.
+FPS is also blank when no game is running.
+
+
+If DataHUD Closes by Itself
+---------------------------
+It reopens after most problems, up to 3 times in 10 minutes, and writes what happened to DataHUD Errors.txt in
+Documents\DataHUD. Send that file to the person who gave you DataHUD. It leaves out your Windows user name and
+your PC's name, and it is never sent anywhere by itself.
+
+
+If HWiNFO Did Not Install
+-------------------------
+Install it yourself from https://www.hwinfo.com/download/ and run DataHUD Setup again.
+
+
+Privacy
+-------
+DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
+own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
+starts, restarts or updates HWiNFO64 only when you click that button.
+
+Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
+to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
+city it answers from. To find a game's server it reads the game's own log on your PC, and keeps only the
+server's address or the ping. It looks up the server's name through your normal internet name service (DNS).
+When it starts and once a day it asks GitHub for the newest DataHUD, and
+Windows' own installer (winget) for the newest HWiNFO64. You can turn off both in the right-click menu.
+Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures and the busiest
+other app. Delete Game History on the Sessions tab deletes it all, and Save Game History in the menu turns it off.
+
+DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64
+supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.
+
+
+Uninstall
+---------
+Windows Settings > Apps > Installed apps > DataHUD > Uninstall. HWiNFO64 is removed separately in the same list.

@@ -1,0 +1,125 @@
+# DataHUD
+
+Your PC's temperatures, frame rate and bottlenecks, always in view on the Windows taskbar.
+
+![The strip of numbers on a dark and on a light taskbar](docs/images/strip.png)
+
+A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a game it shows the ping to the game's own server as **G-PING**, when DataHUD can find it. Click it for a panel that shows what is hot, what is holding the PC back and how your last game ran.
+
+## Install
+
+1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
+2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
+3. Choose Install, then Yes when Windows asks for permission to set up HWiNFO64.
+
+- **What it installs:** DataHUD, and [HWiNFO64](https://www.hwinfo.com/) if you don't have it. That is a separate program with its own license, free for personal use, which supplies CPU temperature and FPS. Setup turns on its sensor sharing, also if you already have it.
+- **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
+- **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
+- **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
+- **Needs** 64-bit Windows 10 or 11. It has been used on Windows 11 with an AMD processor and an NVIDIA card. Other hardware has only been simulated.
+
+## Three Ways to Look
+
+![Glance, Look and Inspect side by side](docs/images/views.png)
+
+- **Glance** shows six numbers in everyday words.
+- **Look** has all eight tabs.
+- **Inspect** is a wider page with nine tabs of its own, for people who want every detail.
+
+Set the charts to the last 1, 5, 15 or 60 minutes with one click.
+
+## Inspect
+
+![The CPU, Processes and Windows tabs of Inspect](docs/images/inspect.png)
+
+System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show what the PC is really doing. Point at a term to see what it means.
+
+- **Lists** sort by any column. Group by App adds up all processes of an app.
+- **Right-click a process** to open its folder or search for its name online.
+- **Windows** shows recent errors, which open in Event Viewer with a click, security, startup apps and services that stopped.
+- **Small links** open the place in Windows where something can be changed. The right-click menu can hide them.
+
+## What the Tabs in Look Show
+
+![The Heat, Graphs and Sessions tabs](docs/images/tabs.png)
+
+- **Heat** shows how close each part is to too hot. You can change the levels. Choose °C or °F here, on All Data or on Device, and every temperature in DataHUD changes at once.
+- **Graphs** puts every chart on one screen.
+- **Sessions** lists the FPS and temperatures of your last games, so you can compare one with the next. It saves only numbers, on your PC: no video or screenshots. To save nothing, turn off **Save Game History** under Settings in the right-click menu.
+
+![The Device and All Data tabs](docs/images/details.png)
+
+- **Device** lists your hardware, drivers and Windows version, without serial numbers.
+- **All Data** lists every sensor. Search it, or filter by part and by kind of reading.
+- **Reset Readings** starts peaks, charts and averages fresh, for example before a game.
+
+Overview and Gaming are there too.
+
+## Who Is Using the Internet
+
+![The Apps tab, and the Network tab of Inspect](docs/images/network.png)
+
+On Overview, **Apps Using It** opens the Apps tab, where Network Use lists what each app downloaded and uploaded in the last five minutes. The Network tab in Inspect adds the last hour. Windows does the counting and adds to it about once a minute, so a new download takes a moment to show.
+
+## Game Ping
+
+PING is the trip to 1.1.1.1, a server near you. G-PING is the trip to the server you are playing on. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant, hide theirs. The strip then says NET PING: that is your internet, so trust the ping the game itself shows. Point at the number to see which server it is.
+
+## Windows of Their Own
+
+![CPU, Graphs and Processes, each in its own window](docs/images/windows.png)
+
+The button with the small arrow, next to the pencil, opens what you see in a window of its own. Open up to eight, for example on a second monitor.
+
+- **Drag** a window anywhere. It lines up with the screen edges and the other windows.
+- **Drag its bottom right corner** to make it smaller or bigger.
+- **The pin** keeps it in front of other programs.
+- **Always Open** windows stay until you close them, and come back in the same place the next time DataHUD starts.
+- **Only in Games** windows open by themselves about ten seconds into a game and close when the game does. Put one where you want it, then click Done.
+
+You choose between the two when you open a window, and can change it at the top of the window. **Windows** in the right-click menu lists them all.
+
+## One Monitor
+
+With one monitor, the numbers stay on top of full-screen games, unless you hide them with the arrow. To turn that off, right-click them and choose Taskbar Numbers, then **Show over Full-Screen Games**. A few games cover them anyway; borderless full screen in the game's settings helps.
+
+## The Right-Click Menu
+
+![The menu with Windows, Taskbar Numbers and Settings](docs/images/menu.png)
+
+Right-click the numbers, or an empty spot of the panel.
+
+## Make It Yours
+
+![Editing cards, themes and the taskbar numbers](docs/images/editing.png)
+
+Click the pencil to change three things:
+
+- **Cards:** move, hide or change them, and add any sensor.
+- **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
+- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen.
+
+![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)
+
+The pictures show a real PC with made-up readings and games.
+
+## Privacy
+
+**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It starts, restarts or updates HWiNFO64 only when you click that button.
+
+Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures and the busiest other app, and you can turn it off or delete it. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
+
+DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64 supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.
+
+## Build It
+
+You need the .NET 9 SDK.
+
+```powershell
+tools\build.ps1
+dotnet run --project tests -- (New-Item -ItemType Directory "$env:TEMP\datahud-test-data" -Force).FullName
+```
+
+[How it works](docs/architecture.md) covers the data flow, connections, updates and known gaps.
+
+Made with [Claude Code](https://claude.com/claude-code).

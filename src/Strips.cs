@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Threading;
+
+namespace DataHUD;
+
+/// One strip for each taskbar. Follows monitors being plugged in or out, and Explorer restarting.
+public sealed class Strips
+{
+    readonly List<Strip> _all = new();
+    static readonly ConcurrentDictionary<IntPtr, int> Edges = new(); // where the clock starts, on taskbars that have no window for it
+    readonly Timer _edgeTimer;
+    bool? _overGames; bool _wanted = true, _every = true, _hidden, _colors = true;
+    string _ink = "";
+    (Sample s, Verdict v, IReadOnlyList<Raw> raw)? _last;
+    Layout _layout = new();
+
+    public event Action<Strip>? Clicked, RightClicked;
+    public event Action? ToggleClicked;
+    public bool Wanted { set { _wanted = value; Sync(); } }
+    /// Null decides by the number of monitors.
+    public bool? OverGames { set { _overGames = value; Sync(); } }
+    public bool Colors { set { _colors = value; foreach (var s in _all) s.Colors = value; } }
+    public string TextColor { set { _ink = value; foreach (var s in _all) s.TextColor = value; } }
+    public event Action<Spot>? Moved;
+    Spot _spot = Spot.Clock;
+    static volatile bool _wantGaps;
+    /// The same spot on every monitor.
+    public Spot Spot { set { _spot = value; _wantGaps = value is { OnBar: true, X: 0 }; foreach (var s in _all) s.Spot = value; if (_wantGaps) _edgeTimer.Change(0, -1); } }
+    /// The strip on this taskbar's monitor, or the main one, in screen pixels. Null while it is hidden or in its usual spot by the clock.
+    public System.Drawing.Rectangle? Where(IntPtr bar) => _spot == Spot.Clock ? null : (_all.FirstOrDefault(s => s.Bar == bar) ?? _all.FirstOrDefault())?.Pixels;
+    public bool Every { set { _every = value; Sync(); } }
+
+    public Strips(bool wanted, bool? overGames, bool every)
+    {
+        _wanted = wanted; _overGames = overGames; _every = every;
+        Sync();
+        new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sync(), Dispatcher.CurrentDispatcher).Start();
+        _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); if (_wantGaps) foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
+    }
+
+    void Sync()
+    {
+        var bars = new List<IntPtr>();
+        var main = FindWindow("Shell_TrayWnd", null);
+        if (main != IntPtr.Zero) bars.Add(main);
+        if (_every) bars.AddRange(Others());
+        foreach (var gone in _all.Where(s => !bars.Contains(s.Bar)).ToList()) { _all.Remove(gone); gone.Close(); }
+        foreach (var b in bars.Where(b => _all.All(s => s.Bar != b)))
+        {
+            var s = new Strip(b, b == main);
+            s.Clicked += () => Clicked?.Invoke(s); s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(x); s.Spot = _spot;
+            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.TextColor = _ink; if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            _all.Add(s);
+        }
+        foreach (var s in _all) { s.Wanted = _wanted; s.OverGames = _overGames; s.Place(); }
+    }
+
+    static List<IntPtr> Others()
+    {
+        var l = new List<IntPtr>();
+        for (var h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero;) l.Add(h);
+        return l;
+    }
+
+    public void Arrange(Layout l) { _layout = l; foreach (var s in _all) { s.Arrange(l); if (_last is { } x) s.Update(x.s, x.v, x.raw); } }
+    public void Toggle() => ToggleClicked?.Invoke();
+    public void SetHidden(bool on) { _hidden = on; foreach (var s in _all) s.SetHidden(on); }
+    public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); foreach (var x in _all) x.Update(s, v, raw); }
+
+    public static int? Edge(IntPtr bar) => Edges.TryGetValue(bar, out var x) ? x : null;
+
+    static readonly ConcurrentDictionary<IntPtr, List<(double L, double R)>> Buttons = new();
+    /// Where the taskbar has buttons, or null while that isn't known yet.
+    public static List<(double L, double R)>? Taken(IntPtr bar) => Buttons.TryGetValue(bar, out var x) ? x : null;
+
+    static void FindTaken(IntPtr bar)
+    {
+        try
+        {
+            var l = new List<(double L, double R)>();
+            foreach (AutomationElement i in AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))) { var r = i.Current.BoundingRectangle; if (!r.IsEmpty && r.Width > 0) l.Add((r.Left, r.Right)); }
+            Buttons[bar] = l;
+        }
+        catch (Exception) { } // as below
+    }
+
+    /// Asks Windows' accessibility layer, off the main thread because Explorer can be slow to answer.
+    static void FindEdge(IntPtr bar)
+    {
+        try
+        {
+            var icons = AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayIcon"));
+            double left = double.MaxValue;
+            foreach (AutomationElement i in icons) { var r = i.Current.BoundingRectangle; if (!r.IsEmpty) left = Math.Min(left, r.Left); }
+            if (left < double.MaxValue) Edges[bar] = (int)left; else Edges.TryRemove(bar, out int _);
+        }
+        catch (Exception) { } // only the strip's position depends on it, and an error on this thread would close the app
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string? n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string c, string? n);
+}

@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DataHUD;
+
+/// One second of readings. Null means "could not be read", never zero.
+public record Sample
+{
+    public double? Fps, FpsLow, FpsLow01, FrameMs, FrameMsHigh, CpuBusy, GpuBusy;
+    public double? GpuHotSpot, GpuMemTemp, RamTemp, BoardTemp, CpuFan, CaseFan, GpuFan, CpuPower, CpuPowerLimit, CpuTempLimit;
+    public SortedDictionary<string, double> Drives = new(); // "C:" -> temperature
+    public double? CpuTemp, CpuLoad, CpuClock, CpuCoreMax;
+    public bool CpuThrottle;
+    public double? GpuTemp, GpuLoad, GpuClock, GpuPower, GpuPowerLimit;
+    public bool GpuThrottle;
+    public double? RamUsed, RamTotal, VramUsed, VramTotal; // GB
+    public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
+    public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
+    public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
+    public NetStats? Net;
+    public bool PingOn;
+    public bool HwinfoOk;
+    public double[]? Cores; // load of each CPU thread
+    public string? Drawing; // the program the frame rate belongs to
+    public string? App; public double AppCpu; // the app using the most CPU
+}
+
+public enum Level { Good, Info, Warn, High, Hot }
+
+public record Verdict(Level Level, string Title, string Detail)
+{
+    /// How hot the hottest main part is: 0 cool, 1 warm, 2 hot, 3 overheating, and everything between.
+    public double Heat { get; init; }
+}
+
+public static class Logic
+{
+    /// What was going on in one reading, in the order of the event lanes. The limits follow the same rules as the headline.
+    public static Level[] Events(Sample s)
+    {
+        Level If(bool on, Level l = Level.Warn) => on ? l : Level.Good;
+        var heat = new[] { HeatLevel(s.CpuTemp, CpuWarm, CpuHot), HeatLevel(s.GpuTemp, GpuWarm, GpuHot), HeatLevel(s.GpuMemTemp, VramWarm, VramHot), If(s.CpuThrottle || s.GpuThrottle, Level.Hot) }.Max();
+        double gpu = s.GpuLoad ?? 0;
+        return new[]
+        {
+            heat, If(s.CpuLoad >= 90 || s.CpuCoreMax >= 90 && gpu >= 25), If(gpu >= 93 || gpu >= 60 && s.GpuBusy / s.FrameMs >= 0.9, Level.Info),
+            If(s.RamUsed / s.RamTotal >= 0.92 || s.VramUsed / s.VramTotal >= 0.95), If(s.DiskActive >= 95),
+            If(s.Fps > 0 && s.FrameMsHigh >= s.FrameMs * 2.5 && s.FrameMsHigh - s.FrameMs >= 8, Level.High), If(s.Ping >= Math.Max(80, 3 * (s.Net?.Average ?? 0)), Level.High)
+        };
+    }
+
+    /// The events of every reading. Heat and limits go by the middle of five seconds, so they don't flicker. Stutter and ping stay exact.
+    public static List<Level[]> Story(IReadOnlyList<Sample> h)
+    {
+        var raw = h.Select(Events).ToList();
+        var o = new List<Level[]>(raw.Count); Span<Level> near = stackalloc Level[5];
+        for (int i = 0; i < raw.Count; i++)
+        {
+            var e = (Level[])raw[i].Clone(); int from = Math.Max(0, i - 2), n = Math.Min(raw.Count - 1, i + 2) - from + 1;
+            for (int k = 0; k <= 4; k++) { for (int j = 0; j < n; j++) near[j] = raw[from + j][k]; near[..n].Sort(); e[k] = near[(n - 1) / 2]; }
+            o.Add(e);
+        }
+        return o;
+    }
+
+    /// The top of a chart whose spikes matter: the highest reading, unless a rare one would flatten all the others.
+    public static double Ceiling(IReadOnlyList<double> v)
+    {
+        if (v.Count == 0) return 10;
+        var o = v.Order().ToList(); return Math.Min(o[^1], Math.Max(o[(int)((o.Count - 1) * 0.98)] * 1.5, o[o.Count / 2] * 5));
+    }
+
+    /// For long spans: each group of readings gets the level most of it had, so a crowded lane shows how much instead of one solid bar.
+    /// Stutter and ping are single moments, so they keep their worst.
+    public static List<Level[]> Settle(List<Level[]> story, int step, int start)
+    {
+        if (step < 2) return story;
+        for (int i = 0; i < story.Count;)
+        {
+            int n = Math.Min(step - (start + i) % step, story.Count - i); var group = story.GetRange(i, n);
+            var one = Enumerable.Range(0, story[i].Length).Select(k => { var v = group.Select(e => e[k]).Order().ToList(); return k > 4 ? v[^1] : v[(n - 1) / 2]; }).ToArray();
+            for (int k = 0; k < n; k++) story[i + k] = one; i += n;
+        }
+        return story;
+    }
+
+    /// The most common name in each stretch of readings, repeated for all of it.
+    public static List<string?> Busiest(IReadOnlyList<string?> apps, int stretch)
+    {
+        var o = new List<string?>(); int first = apps.Count % stretch;
+        for (int i = 0; i < apps.Count;) { int n = i == 0 && first > 0 ? first : stretch; var top = apps.Skip(i).Take(n).GroupBy(a => a).OrderByDescending(g => g.Count()).First().Key; for (int k = 0; k < n; k++) o.Add(top); i += n; }
+        return o;
+    }
+
+    // The words of the Glance view.
+    public static (string, Level) HeatWord(double? t, double warm, double hot) => t == null ? ("Not Read", Level.Good) : HeatLevel(t, warm, hot) switch { Level.Hot => ("Too Hot", Level.Hot), Level.High => ("Hot", Level.High), Level.Warn => ("Warm, Fine for Now", Level.Warn), _ => ("Nice and Cool", Level.Good) };
+    public static (string, Level) FpsWord(double? fps, double? low) => fps is not > 0 ? ("No Game Open", Level.Good) : fps < 30 ? ("Choppy", Level.High) : low < fps * 0.35 ? ("Fast, with Some Hitches", Level.Warn) : fps < 55 ? ("Playable", Level.Warn) : fps < 100 ? ("Smooth", Level.Good) : ("Very Smooth", Level.Good);
+    public static (string, Level) RamWord(double? full) => full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
+    /// "PresentMon [RuneLite.exe]" becomes "RuneLite".
+    public static string? DrawnBy(string sensor)
+    {
+        int a = sensor.IndexOf('['), b = sensor.LastIndexOf(']'); if (a < 0 || b <= a + 1) return null;
+        string n = sensor[(a + 1)..b]; return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
+    }
+
+    /// The strip shows the game's own server when it can be found, and says so: G-PING instead of PING, and which server when pointed at.
+    /// In a game without a known server it says NET PING, so nobody takes it for the game's.
+    public static (double? ms, string label, string tip) StripPing(Sample s)
+    {
+        string net = s.Ping is { } p ? $"{p:0} ms" : "no answer", near = s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}";
+        return s.GamePing is { } g ? (g, "G-PING", $"Game ping: {g:0} ms\n{(s.Server == "" ? $"Measured by {s.ServerOf} itself." : $"To the server {s.ServerOf} is connected to, {s.Server}.")}\n\nInternet ping: {net}") : (s.Ping, s.ServerOf == "" ? "PING" : "NET PING", $"Internet ping: {net}{(s.ServerOf == "" ? "" : $", not the ping of {s.ServerOf}")}\nTo 1.1.1.1, {near}.\n\n" + (s.ServerOf == "" ? "While you play online, this changes to G-PING and shows the ping to your game's own server, if DataHUD can find it."
+            : $"DataHUD sees no server for {s.ServerOf} right now. You may be in a menu, or the game hides its server, as many shooters do. In a match, trust the ping the game itself shows; it is probably higher."));
+    }
+    /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.
+    public static bool? Chosen(bool? now, bool old) => now ?? (old ? true : null);
+
+    /// Whether the numbers stay while something full screen covers the taskbar. The user's own choice counts first.
+    /// Without one they stay over games when there is no second monitor to see them on. Hidden numbers never show there.
+    public static bool StaysOver(bool? chosen, int monitors, bool game, bool hidden) => !hidden && (chosen ?? (monitors == 1 && game));
+    public static (string, Level) PingWord(double? ms, double? lost) => ms == null ? ("No Answer", Level.High) : lost >= 3 ? ("Dropping Out", Level.High) : ms < 40 ? ("Fast", Level.Good) : ms < 90 ? ("Fine", Level.Good) : ("Slow", Level.Warn);
+
+    /// A chart scale with round numbers that fits lo to hi closely. It never covers less than `least`, so a small wobble can't look like a big jump.
+    public static (double Min, double Max) Fit(double lo, double hi, int lines, double least, bool zero = false)
+    {
+        int gaps = lines - 1; if (zero) lo = 0;
+        for (double ten = 0.01; ; ten *= 10)
+            foreach (double unit in new[] { 1, 2, 2.5, 5 })
+            {
+                double step = unit * ten; if (step * gaps < least) continue;
+                double grid = step >= 10 ? step / 2 : step, min = Math.Floor(lo / grid) * grid;
+                if (min + step * gaps >= hi) { while (!zero && min - grid >= 0 && min + step * gaps - hi > lo - min + grid) min -= grid; return (min, min + step * gaps); }
+            }
+    }
+
+    /// The scale of a small graph. Percent starts at zero and stops at 25, 50 or 100. The rest zoom in on what is in view, but not so far that a tiny change fills the graph.
+    public static (double Min, double Max) Zoom(double lo, double hi, string unit)
+    {
+        if (unit == "%") return (0, hi > 45 ? Math.Max(100, hi) : hi > 22 ? 50 : 25);
+        if (lo < hi * 0.5 || hi <= 0) return (Math.Min(0, lo), hi <= 0 ? 1 : hi * 1.15); // it really does go up and down a lot
+        double mid = (lo + hi) / 2, half = Math.Max(unit.StartsWith('°') ? 6 : mid * 0.08, (hi - lo) * 0.6); return (mid - half, mid + half);
+    }
+
+    /// Takes the stair steps out of a sensor that only reports whole numbers, by averaging each reading with its neighbors.
+    public static List<double?> Smooth(IReadOnlyList<double?> v)
+    {
+        var o = new List<double?>(v.Count);
+        for (int i = 0; i < v.Count; i++)
+        {
+            if (v[i] == null) { o.Add(null); continue; }
+            double sum = 0, weight = 0; for (int k = -3; k <= 3; k++) if (i + k >= 0 && i + k < v.Count && v[i + k] is { } x) { int w = 4 - Math.Abs(k); sum += x * w; weight += w; }
+            o.Add(sum / weight);
+        }
+        return o;
+    }
+
+    /// The panel can't fade further than this, so nobody loses it.
+    public const int LeastSolid = 40;
+    public static int Solid(int percent) => Math.Clamp(percent, LeastSolid, 100);
+
+    /// How strong the glow over hidden numbers is. Softer once nothing has been warm for ten minutes, full again as soon as something is.
+    public static double Glow(double coolMinutes) => coolMinutes >= 10 ? 0.6 : 1;
+
+    /// How far along a stretch something was dropped, from 0 to 1. Close to an end, or the middle of the screen, counts as exactly there.
+    public static double Share(double at, double from, double to, double near, bool middle)
+        => to <= from || to - at <= near ? 1 : at - from <= near ? 0 : middle && Math.Abs(at - (from + to) / 2) <= near ? 0.5 : Math.Round((at - from) / (to - from), 4);
+
+    /// The first free stretch of taskbar wide enough for the strip, or null when there is none.
+    public static double? Gap(double from, double to, double width, IEnumerable<(double L, double R)> taken)
+    {
+        foreach (var (l, r) in taken.Where(t => t.R > from).OrderBy(t => t.L)) { if (Math.Min(l, to) - from >= width) return from; from = Math.Max(from, r + 6); }
+        return to - from >= width ? from : null;
+    }
+
+    /// Where the panel opens so it doesn't cover the strip: above or below it, or next to it when there is no room.
+    public static (double X, double Y) Beside((double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)
+    {
+        double left = room.X + 12, right = room.X + room.W - w - 12, top = room.Y + 12, bottom = Math.Max(room.Y, room.Y + room.H - h - 12), end = strip.Y + strip.H;
+        double x = Math.Max(left, Math.Min(right, strip.X + strip.W / 2 - w / 2)); bool high = strip.Y + strip.H / 2 < room.Y + room.H / 2;
+        if (end <= room.Y || strip.Y >= room.Y + room.H) return (x, high ? top : bottom); // the strip is on the taskbar
+        if (high && end + 8 + h + 12 <= room.Y + room.H) return (x, end + 8);
+        if (!high && strip.Y - 8 - h >= top) return (x, strip.Y - 8 - h);
+        double before = strip.X - 8 - w, after = strip.X + strip.W + 8;
+        return (before >= left ? before : after <= right ? after : x, high ? Math.Min(top, bottom) : bottom);
+    }
+
+    /// How big a window of its own can be dragged, compared with the panel.
+    public static double WindowSize(double v) => double.IsFinite(v) ? Math.Clamp(v, 0.5, 1.6) : 1;
+
+    /// Lines a window up with the screen or another window when it was let go close to it.
+    public static (int X, int Y) Snap(System.Drawing.Rectangle w, IReadOnlyList<System.Drawing.Rectangle> others, System.Drawing.Rectangle room, int near = 16, int gap = 6)
+    {
+        var xs = new List<int> { room.Left, room.Right - w.Width }; var ys = new List<int> { room.Top, room.Bottom - w.Height };
+        foreach (var o in others)
+        {
+            if (w.Top < o.Bottom + near && o.Top < w.Bottom + near) { xs.Add(o.Right + gap); xs.Add(o.Left - gap - w.Width); xs.Add(o.Left); xs.Add(o.Right - w.Width); }
+            if (w.Left < o.Right + near && o.Left < w.Right + near) { ys.Add(o.Bottom + gap); ys.Add(o.Top - gap - w.Height); ys.Add(o.Top); ys.Add(o.Bottom - w.Height); }
+        }
+        int To(int v, List<int> all) { int best = all.MinBy(a => Math.Abs(a - v)); return Math.Abs(best - v) <= near ? best : v; }
+        return (To(w.X, xs), To(w.Y, ys));
+    }
+
+    /// The place closest to where a window wants to be that covers no other one, on the first screen that has room. With all of them full it is moved a little.
+    public static System.Drawing.Rectangle FreeSpot(System.Drawing.Rectangle want, IReadOnlyList<System.Drawing.Rectangle> taken, IReadOnlyList<System.Drawing.Rectangle> screens, int gap = 6)
+    {
+        foreach (var r in screens)
+        {
+            var xs = taken.SelectMany(t => new[] { t.Right + gap, t.Left - gap - want.Width }).Append(want.X).Append(r.Right - want.Width - 12).Append(r.Left + 12); var ys = taken.SelectMany(t => new[] { t.Top, t.Bottom + gap, t.Top - gap - want.Height, t.Bottom - want.Height }).Append(want.Y).Append(r.Bottom - want.Height - 12).ToList();
+            var free = (from x in xs from y in ys let s = new System.Drawing.Rectangle(x, y, want.Width, want.Height) where r.Contains(s) && !taken.Any(t => t.IntersectsWith(s)) orderby Math.Abs(x - want.X) + Math.Abs(y - want.Y) select s).ToList();
+            if (free.Count > 0) return free[0];
+        }
+        int n = taken.Count % 6 + 1; return new(want.X - 28 * n, want.Y - 28 * n, want.Width, want.Height);
+    }
+
+    /// Where the strip sits, in pixels from its usual spot. It moves one pixel every three minutes, so nothing wears into an OLED screen.
+    public static (int X, int Y) Drift(long minutes) => (minutes / 3 % 8) switch { 0 => (0, 0), 1 => (1, 0), 2 => (2, 0), 3 => (2, 1), 4 => (2, 2), 5 => (1, 2), 6 => (0, 2), _ => (0, 1) };
+
+    /// The version in winget's answer. Its labels are translated, so this takes the first line whose value is only a version number.
+    public static string? FindVersion(string answer) => System.Text.RegularExpressions.Regex.Match(answer, @"^\s*[^:\r\n]+:\s*(\d+(\.\d+)+)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline) is { Success: true } m ? m.Groups[1].Value : null;
+    /// "8.60-6120" is shown as 8.60.
+    public static string Short(string version) => version.Split('-', ' ')[0];
+    public static bool Newer(string a, string b) => Version.TryParse(Short(a), out var x) && Version.TryParse(Short(b), out var y) && x > y;
+
+    /// Sessions saved by older versions have "Is" and "Its" capitalized.
+    public static string Tidy(string title) => title.Replace(" Is ", " is ").Replace(" Its ", " its ");
+
+    /// The temperature where this CPU slows itself down. The levels below are counted back from it.
+    public static double CpuLimit = 95;
+    /// True once the limit comes from the CPU itself. Until then it is the usual one for the model.
+    public static bool LimitRead;
+    static double _usual = 95, _seen; static int _same;
+    static string LimitText => LimitRead ? Degrees.Say(CpuLimit) : $"about {Degrees.Say(CpuLimit)}";
+
+    public static void StartLimit(string cpu) { CpuLimit = _usual = LimitFor(cpu); LimitRead = false; _seen = 0; _same = 0; }
+
+    /// Works out the real limit from what HWiNFO shares, or null. AMD: the average temperature and what percentage of the limit it is.
+    /// Intel: each core's temperature plus how far that core is from its limit.
+    public static double? RealLimit(double? average, double? percent, IReadOnlyDictionary<string, double> temps, IReadOnlyDictionary<string, double> room)
+    {
+        double? limit = average > 20 && percent > 20 ? average / percent * 100 : null;
+        var cores = room.Where(r => temps.ContainsKey(r.Key)).Select(r => temps[r.Key] + r.Value).OrderBy(x => x).ToList();
+        if (limit == null && cores.Count > 0) limit = cores[cores.Count / 2];
+        return limit is >= 60 and <= 115 ? Math.Round(limit.Value) : null;
+    }
+
+    /// Takes a new limit once it has been the same for five seconds. True when it changed.
+    public static bool TakeLimit(double? limit)
+    {
+        if (limit is not { } l) return false;
+        _same = l == _seen ? _same + 1 : 1; _seen = l;
+        if (_same < 5 || LimitRead && l == CpuLimit) return false;
+        CpuLimit = l; LimitRead = true; return true;
+    }
+    public sealed record Levels(double Warm, double Hot);
+
+    /// Parts whose levels can be set, in the order of the Heat tab.
+    public static readonly string[] LevelNames = { "CPU", "GPU", "GPU Hot Spot", "Video Memory", "RAM", "Motherboard", "Drives" };
+
+    /// The levels the user set, by those names. The rest stay automatic.
+    public static Dictionary<string, Levels> Own = new();
+
+    public static Levels Automatic(string part) => part switch
+    {
+        // Someone who sets a lower limit in the BIOS runs right at it on purpose; that is not overheating.
+        "CPU" => new(Math.Max(CpuLimit, _usual) - 15, Math.Max(CpuLimit, _usual) - 3), "GPU" => new(78, 84), "GPU Hot Spot" or "Video Memory" => new(95, 105), "RAM" => new(65, 80), "Motherboard" => new(70, 85), _ => new(70, 80)
+    };
+    /// Levels for a part; every "Drive X:" shares the ones for Drives.
+    public static Levels LevelsFor(string part) { if (part.StartsWith("Drive ")) part = "Drives"; return Own.TryGetValue(part, out var l) && Sane(l.Warm, l.Hot) ? l : Automatic(part); }
+    public static bool Sane(double warm, double hot) => warm >= 30 && hot <= 120 && hot - warm >= 2;
+
+    public static double CpuWarm => LevelsFor("CPU").Warm;
+    public static double CpuHot => LevelsFor("CPU").Hot;
+    public static double GpuWarm => LevelsFor("GPU").Warm;
+    public static double GpuHot => LevelsFor("GPU").Hot;
+    public static double VramWarm => LevelsFor("Video Memory").Warm;
+    public static double VramHot => LevelsFor("Video Memory").Hot;
+    public static double DriveWarm => LevelsFor("Drives").Warm;
+    public static double DriveHot => LevelsFor("Drives").Hot;
+    public static double LimitFor(string cpu)
+    {
+        if (cpu.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return 100;
+        if (System.Text.RegularExpressions.Regex.IsMatch(cpu, @"\b7\d{3}X3D")) return 89;
+        return System.Text.RegularExpressions.Regex.IsMatch(cpu, @"Ryzen \d 5\d{3}(X|XT|X3D|G|GT|GE)?\b") ? 90 : 95;
+    }
+
+    /// Every part has a warm level and an overheating level; "running hot" starts halfway between them.
+    public static double Halfway(double warm, double hot) => (warm + hot) / 2;
+    public static Level HeatLevel(double? t, double warm, double hot) => t >= hot ? Level.Hot : t >= Halfway(warm, hot) ? Level.High : t >= warm ? Level.Warn : Level.Good;
+
+    /// The same scale without steps. It starts to rise 5 degrees before warm.
+    public static double HeatOf(double? t, double warm, double hot) => t is not { } x || x <= warm - 5 ? 0 : x < warm ? (x - warm + 5) / 5 : Math.Min(3, 1 + (x - warm) / (hot - warm) * 2);
+
+    /// Names the app behind a CPU or RAM warning.
+    public static Verdict Blame(Verdict v, IReadOnlyList<AppUse> apps)
+    {
+        if (apps.Count == 0) return v;
+        if (v.Title == "CPU at its Limit" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } c) return v with { Detail = $"Busiest app: {Name(c)}, {c.Cpu:0}% of the CPU." };
+        if (v.Title is "CPU is Running Warm" or "CPU is Running Hot" or "CPU is Overheating" or "CPU is Throttling" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } h)
+            return v with { Detail = $"{v.Detail} Busiest app: {Name(h)}, {h.Cpu:0}%." };
+        if (v.Title == "RAM is Nearly Full" && apps.MaxBy(a => a.Ram) is { } r) return v with { Detail = $"Biggest app: {Name(r)}, {r.Ram:0.0} GB." };
+        return v;
+    }
+
+    public static bool IsGpu(string sensor) => sensor.StartsWith("GPU [") || sensor.StartsWith("dGPU [") || sensor.StartsWith("iGPU [");
+
+    public static readonly string[] Parts = { "CPU", "GPU", "RAM", "Storage", "Network", "Board", "Game" };
+
+    /// Whether a reading is about this part of the PC. Some are about two: the CPU fan is plugged into the motherboard.
+    public static bool IsAbout(string part, uint type, string sensor, string label)
+    {
+        const StringComparison O = StringComparison.OrdinalIgnoreCase;
+        bool cpu = sensor.StartsWith("CPU [", O), ram = sensor.StartsWith("Memory Timings", O) || sensor.Contains("DIMM", O) || label.StartsWith("Physical Memory", O) || label.StartsWith("Virtual Memory", O) || label.StartsWith("Page File", O);
+        string home = IsGpu(sensor) ? "GPU" : cpu ? "CPU" : ram ? "RAM" : sensor.Contains("PresentMon", O) ? "Game" : sensor.StartsWith("Network", O) ? "Network"
+            : sensor.StartsWith("S.M.A.R.T.", O) || sensor.StartsWith("Drive", O) ? "Storage" : "Board"; // anything unknown is found under Board
+        if (home == part) return true;
+        if (home == "CPU") return part == "RAM" && (label.Contains("DRAM", O) || label.Contains("Memory Controller", O));
+        return home == "Board" && part == "CPU" && (label.StartsWith("CPU", O) || label.StartsWith("Vcore", O));
+    }
+
+    /// Long app names are cut, so the line always fits.
+    static string Name(AppUse a) => a.Label.Length > 17 ? a.Label[..16].TrimEnd() + "…" : a.Label;
+
+    static double? Avg(IEnumerable<double?> v)
+    {
+        var a = v.Where(x => x.HasValue).Select(x => x!.Value).ToList();
+        return a.Count == 0 ? null : a.Average();
+    }
+
+    /// Judges the last few samples together, so a one-second spike does not flip the answer.
+    public static Verdict Judge(IReadOnlyList<Sample> s)
+    {
+        var v = Decide(s);
+        // Without HWiNFO there is no CPU temperature, so "running smoothly" would be a guess.
+        if (v.Level is Level.Good or Level.Info && s.Count >= 5 && s.All(x => !x.HwinfoOk && x.CpuTemp == null)) v = new(Level.Warn, "Some Readings are Missing", "HWiNFO64 isn't sharing its sensors.");
+        double heat = v.Level == Level.Hot ? 3 : Math.Max(HeatOf(Avg(s.Select(x => x.CpuTemp)), CpuWarm, CpuHot), Math.Max(HeatOf(Avg(s.Select(x => x.GpuTemp)), GpuWarm, GpuHot), HeatOf(Avg(s.Select(x => x.GpuMemTemp)), VramWarm, VramHot)));
+        return v with { Heat = heat };
+    }
+
+    static Verdict Decide(IReadOnlyList<Sample> s)
+    {
+        if (s.Count == 0) return new(Level.Good, "Starting Up", "Collecting the first readings.");
+        double? A(Func<Sample, double?> f) => Avg(s.Select(f));
+        double? cpuT = A(x => x.CpuTemp), gpuT = A(x => x.GpuTemp);
+        double gpu = A(x => x.GpuLoad) ?? 0, core = A(x => x.CpuCoreMax) ?? 0, cpu = A(x => x.CpuLoad) ?? 0;
+        double ram = A(x => x.RamUsed / x.RamTotal * 100) ?? 0, vram = A(x => x.VramUsed / x.VramTotal * 100) ?? 0;
+        double disk = A(x => x.DiskActive) ?? 0;
+        double busy = A(x => x.GpuBusy / x.FrameMs * 100) ?? 0; // share of each frame the GPU spends working
+        int half = s.Count / 2 + 1;
+
+        if (s.Count(x => x.CpuThrottle) >= half)
+            return new(Level.Hot, "CPU is Throttling", "Slowing itself down to cool off.");
+        if (s.Count(x => x.GpuThrottle) >= half)
+            return new(Level.Hot, "GPU is Throttling", "Slowing itself down to cool off.");
+        if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, "+ (cpuT < CpuLimit ? "close to" : "at") + $" its {LimitText} limit.");
+        if (gpuT >= GpuHot) return new(Level.Hot, "GPU is Overheating", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
+        if (A(x => x.GpuMemTemp) >= VramHot) return new(Level.Hot, "Video Memory is Overheating", "Check the graphics card's airflow.");
+        if (cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");
+        if (gpuT >= Halfway(GpuWarm, GpuHot)) return new(Level.High, "GPU is Running Hot", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
+        foreach (var d in s[^1].Drives.Keys)
+            if (A(x => x.Drives.TryGetValue(d, out var t) ? t : null) >= DriveHot)
+                return new(Level.High, $"Drive {d} is Running Hot", "It may slow down to cool off. Check its heatsink and airflow.");
+        if (vram >= 95) return new(Level.Warn, "Video Memory is Full", "Lower texture quality to avoid stutter.");
+        if (ram >= 92) return new(Level.Warn, "RAM is Nearly Full", "Close some apps to avoid stutter.");
+        if (gpu >= 93 || (gpu >= 60 && busy >= 90)) return new(Level.Info, "GPU at Full Power", "Normal in games. Lower the graphics settings for more FPS.");
+        if (cpu >= 90 || (core >= 90 && gpu >= 25))
+            return new(Level.Warn, "CPU at its Limit", "The graphics card is waiting on the processor.");
+        if (disk >= 95) return new(Level.Warn, "Drive at its Limit", "A drive is constantly busy, so loading will be slow.");
+        if (cpuT >= CpuWarm) return new(Level.Warn, "CPU is Running Warm", $"{Degrees.Say(cpuT.Value)}. Fine for now.");
+        if (gpuT >= GpuWarm) return new(Level.Warn, "GPU is Running Warm", $"{Degrees.Say(gpuT.Value)}. Fine for now.");
+        if (s[^1].Loss >= 3) return new(Level.Warn, "Unstable Connection", $"{s[^1].Loss:0}% of pings lost in the last 5 minutes.");
+        return new(Level.Good, "Running Smoothly", cpuT == null ? "CPU temperature is not being read." : "Temperatures are fine.");
+    }
+}
+
+/// Where the numbers are. On the taskbar, X runs from its left end (0) to the clock (1). On the screen, X and Y run from corner to corner.
+public readonly record struct Spot(bool OnBar, double X, double Y)
+{
+    public static readonly Spot Clock = new(true, 1, 0);
+    public static readonly (string Name, Spot At)[] Named =
+    {
+        ("By the Clock", Clock), ("Taskbar Left", new(true, 0, 0)),
+        ("Top Left", new(false, 0, 0)), ("Top Center", new(false, 0.5, 0)), ("Top Right", new(false, 1, 0)),
+        ("Bottom Left", new(false, 0, 1)), ("Bottom Center", new(false, 0.5, 1)), ("Bottom Right", new(false, 1, 1)),
+    };
+    public string Name { get { var me = this; return Named.FirstOrDefault(n => n.At == me).Name ?? "Your Own Spot"; } }
+
+    /// As kept in the settings. Anything that makes no sense puts the numbers by the clock.
+    public static Spot Read(string? s)
+    {
+        var a = (s ?? "").Split(' ');
+        double? N(int i) => i < a.Length && double.TryParse(a[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x is >= 0 and <= 1 ? x : null;
+        return a[0] == "taskbar" && N(1) is { } b ? new(true, b, 0) : a[0] == "screen" && N(1) is { } x && N(2) is { } y ? new(false, x, y) : Clock;
+    }
+    public string Write() => FormattableString.Invariant(OnBar ? $"taskbar {X}" : (FormattableString)$"screen {X} {Y}");
+}
