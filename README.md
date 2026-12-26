@@ -12,7 +12,7 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
 3. Choose Install, then Yes when Windows asks for permission to set up HWiNFO64.
 
-- **What it installs:** DataHUD, and [HWiNFO64](https://www.hwinfo.com/) if you don't have it. That is a separate program with its own license, free for personal use, which supplies CPU temperature and FPS. Setup turns on its sensor sharing, also if you already have it.
+- **What it installs:** DataHUD, and [HWiNFO64](https://www.hwinfo.com/) if you don't have it. *Setup downloads it for you. The link is only there if you want to read what it is.* That is a separate program with its own license, free for personal use, which supplies CPU temperature and FPS. Setup turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
 - **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
