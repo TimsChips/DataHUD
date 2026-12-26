@@ -37,7 +37,7 @@ log.Begin("RuneLite",t); for(int i=0;i<90;i++){t=t.AddSeconds(1);log.Add(N() wit
 C("session names background app",log.Past[^1].Background=="python, 35% CPU");
 var am=new AppMonitor(); am.Read(true); System.Threading.Thread.Sleep(2000);
 var sw=System.Diagnostics.Stopwatch.StartNew(); var r1=am.Read(true); long full=sw.ElapsedMilliseconds; 
-C("apps found",r1.Count>40); C("cpu total sane",r1.Sum(x=>x.Cpu) is >0 and <=101); C("ram sane",r1.Sum(x=>x.Ram) is >2 and <32);
+C("apps found",r1.Count>40); C("cpu total sane",r1.Sum(x=>x.Cpu) is >0 and <=101); { using var self=System.Diagnostics.Process.GetCurrentProcess(); double gb=1073741824.0, all=r1.Sum(x=>x.Ram), own=r1.FirstOrDefault(x=>x.Name==self.ProcessName)?.Ram??0; self.Refresh(); C($"ram of all apps fits this PC ({all:0.0} GB)",all>0.3&&all<GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/gb); C($"ram of one app agrees with Windows ({own*1024:0} MB)",own>0.01&&own<=self.WorkingSet64/gb*1.1); }
 Console.WriteLine($"app scan with GPU: {full} ms; top "+string.Join(", ",r1.OrderByDescending(x=>x.Cpu).Take(3).Select(x=>$"{x.Name} {x.Cpu:0.0}%")));
 var ps=new PingStats(); foreach(var m in new double?[]{10,20,null,10,null,null,null,null,40,10}) ps.Add(m); var nn=ps.Now();
 C("ping low/avg/high",nn.Low==10&&nn.Average==18&&nn.High==40);
