@@ -13,7 +13,7 @@ namespace DataHUD;
 /// Finds and starts HWiNFO64, which CPU temperature, FPS and most sensors come from.
 public static class Hwinfo
 {
-    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp }
+    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp, New }
     public const string Page = "https://www.hwinfo.com/download/";
 
     public static bool Running { get { var all = Process.GetProcessesByName("HWiNFO64"); foreach (var p in all) p.Dispose(); return all.Length > 0; } }
@@ -60,6 +60,7 @@ public sealed partial class Panel
     readonly Button _helpGo = SmallButton("");
     Border _help = null!;
     Hwinfo.State _helpFor = Hwinfo.State.Fine;
+    bool _fresh; // HWiNFO64 was missing earlier, so it has just been installed
     int _missing, _noTemp; DateTime _startedAt;
     /// Developer check: shows one of the messages whatever is really going on.
     public Hwinfo.State? Pretend;
@@ -71,23 +72,21 @@ public sealed partial class Panel
         _helpGo.Click += async (_, _) =>
         {
             if (_helpFor == Hwinfo.State.NoCpuTemp) { _ = CheckUpdates(true, null); return; }
-            if (_helpFor is Hwinfo.State.NotSharing or Hwinfo.State.Missing)
+            if (_helpFor == Hwinfo.State.Missing) { OpenPage(); return; }
+            if (_helpFor is Hwinfo.State.NotSharing or Hwinfo.State.New)
             {
                 // Restarting only ever happens on a click: its maker wants sharing turned back on by hand in the free version.
                 var was = _helpFor; string label = (string)_helpGo.Content;
-                if (label == "Open Download Page") { OpenPage(); return; }
-                _helpGo.IsEnabled = false; _helpGo.Content = was == Hwinfo.State.Missing ? "Installing…" : "Restarting…"; _updating = true;
-                int code = await HwinfoSetup.Ask(false);
+                _helpGo.IsEnabled = false; _helpGo.Content = was == Hwinfo.State.New ? "Setting Up…" : "Restarting…"; _updating = true;
+                int code = await HwinfoSetup.Ask(was == Hwinfo.State.New);
                 _updating = false; _helpGo.IsEnabled = true; _helpGo.Content = label;
-                if (code == HwinfoSetup.Done) { _startedAt = DateTime.Now; ShowHelp(Hwinfo.State.Fine); return; }
+                if (code == HwinfoSetup.Done) { _fresh = false; _startedAt = DateTime.Now; ShowHelp(Hwinfo.State.Fine); return; }
                 _missing = 5; ShowHelp(was);
-                if (code == HwinfoSetup.NoWinget) _helpGo.Content = "Open Download Page";
                 _helpWords.Text = code switch
                 {
                     HwinfoSetup.NoPermission => "Windows needs your permission first. Choose Yes when it asks.",
-                    HwinfoSetup.NoWinget => "Windows' own installer is missing on this PC, so HWiNFO64 has to come from its maker's page.",
-                    HwinfoSetup.NotInstalled => "The download didn't finish. Check your internet connection and try again.",
-                    _ => was == Hwinfo.State.Missing ? "Something went wrong while installing it. Try again." : "It couldn't be restarted. Right-click the HWiNFO64 icon by the clock, choose Settings, tick Shared Memory Support and choose OK."
+                    HwinfoSetup.NotInstalled => "HWiNFO64 isn't installed anymore.",
+                    _ => was == Hwinfo.State.New ? "Something went wrong while setting it up. Try again." : "It couldn't be restarted. Right-click the HWiNFO64 icon by the clock, choose Settings, tick Shared Memory Support and choose OK."
                 };
                 return;
             }
@@ -111,7 +110,8 @@ public sealed partial class Panel
         if (_missing == 0 && _noTemp < 20) { ShowHelp(Hwinfo.State.Fine); return; }
         if (_missing is > 0 and < 5 || !IsVisible || DateTime.Now - _startedAt < TimeSpan.FromSeconds(25)) return; // it takes a while to start
         if (_helpFor != Hwinfo.State.Fine && (_missing + _noTemp) % 3 != 0) return;
-        ShowHelp(Hwinfo.Check(_missing == 0, false));
+        var now = Hwinfo.Check(_missing == 0, false); if (now == Hwinfo.State.Missing) _fresh = true;
+        ShowHelp(_fresh && (now is Hwinfo.State.Closed or Hwinfo.State.NotSharing) ? Hwinfo.State.New : now);
     }
 
     void ShowHelp(Hwinfo.State now)
@@ -121,7 +121,8 @@ public sealed partial class Panel
         (string title, string words, string go) = now switch
         {
             Hwinfo.State.Closed => ("HWiNFO64 isn't Running", "CPU temperature, FPS and most sensors come from it. Start it and they'll be back in a few seconds.", "Start HWiNFO64"),
-            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it and set it up for you. Windows will ask for permission.", "Install HWiNFO64"),
+            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. Get the installer, not the portable version, from its maker's page. DataHUD then offers to set it up.", "Open Download Page"),
+            Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
             Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
             _ => ("", "", "")

@@ -21,6 +21,10 @@ public sealed class SetupWindow : Window
     readonly Installer _it; readonly string _data;
     readonly TextBlock _title = Panel.T("", 20, Panel.Text, true), _under = Panel.T("", 12.5, Panel.Dim);
     readonly StackPanel _body = new() { Margin = new Thickness(0, 18, 0, 0) }, _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+    /// Runs after the window is gone, as the last thing the program does.
+    public Action? CleanUp;
+    readonly bool _fresh = Hwinfo.Find() == null; // HWiNFO64 wasn't there when Setup opened
+    readonly System.Windows.Threading.DispatcherTimer _look = new() { Interval = TimeSpan.FromSeconds(2) };
     bool _busy;
 
     public SetupWindow(Installer it, string data, bool uninstall, string? stopped = null)
@@ -34,6 +38,7 @@ public sealed class SetupWindow : Window
         Content = new StackPanel { Background = Panel.Back, Children = { new StackPanel { Margin = new Thickness(24, 22, 24, 22), Children = { head, _body, _buttons } } } };
         SourceInitialized += (_, _) => { int dark = 1; DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref dark, 4); };
         Closing += (_, e) => e.Cancel = _busy; // not halfway through
+        Closed += (_, _) => _look.Stop(); _look.Tick += (_, _) => { if (Hwinfo.Find() != null) Found(); };
         if (stopped != null) { ShowActivated = false; Stopped(stopped); } else if (uninstall) AskRemove(); else Welcome();
     }
 
@@ -43,7 +48,7 @@ public sealed class SetupWindow : Window
         try { var s = Imaging.CreateBitmapSourceFromHIcon(h, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); s.Freeze(); return s; } finally { DestroyIcon(h); }
     }
 
-    void Page(string title, string under) { _title.Text = title; _under.Text = under; _body.Children.Clear(); _buttons.Children.Clear(); }
+    void Page(string title, string under) { _look.Stop(); _title.Text = title; _under.Text = under; _body.Children.Clear(); _buttons.Children.Clear(); }
 
     Button Add(string text, Action go, bool main = false)
     {
@@ -80,31 +85,51 @@ public sealed class SetupWindow : Window
         Page(again ? "Update DataHUD" : "Install DataHUD", again ? "Your settings and game history stay as they are." : "CPU and GPU temperature, FPS and more, right on your taskbar.");
         _body.Children.Add(Card(
             Row(Chart, "DataHUD", again ? "Replaces the copy you have with this one." : "Installed just for you, in your own user folder. It starts with Windows.").row,
-            Row(Chip, "HWiNFO64", ready ? "Already installed and set up, so it's left alone." : have ? "Already installed. Setup turns on sharing, so DataHUD can read your sensors. Windows will ask for permission." : "A free app that reads your sensors, downloaded from its maker with Windows' own installer. Windows will ask for permission.").row,
+            Row(Chip, "HWiNFO64", ready ? "Already installed and set up, so it's left alone." : have ? "Already installed. Setup turns on sharing, so DataHUD can read your sensors. Windows will ask for permission." : "A free app that reads your sensors. You get it from its maker's page, and Setup shows you how after this step.").row,
             Row(Quiet, "Runs in the Background", "HWiNFO64 needs to stay running, but you'll only see a small icon by the clock.").row));
-        if (!have)
-        {
-            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("its license")) { Foreground = Theme.Accent, Focusable = false }; link.Click += (_, _) => Open("https://www.hwinfo.com/files/license.pdf");
-            var t = Note(""); t.Inlines.Add("HWiNFO64 is free for personal use. By choosing Install you accept "); t.Inlines.Add(link); t.Inlines.Add("."); _body.Children.Add(t);
-        }
-        Add("Cancel", Close).IsCancel = true; Add(again ? "Update" : "Install", () => _ = Install(ready), true);
+        Add("Cancel", Close).IsCancel = true; Add(again ? "Update" : "Install", () => _ = Install(have, ready), true);
     }
 
-    async Task Install(bool ready)
+    async Task Install(bool have, bool ready)
     {
-        _busy = true; var (stats, hw) = Working(ready);
+        _busy = true; var (stats, _) = Working(ready ? "Already set up" : have ? "Setting it up comes next" : "Getting it comes next", ready);
         try { await Task.Run(_it.Install); }
         catch (Exception e) { _busy = false; Problem("DataHUD wasn't Installed", e is IOException or UnauthorizedAccessException ? "A file couldn't be copied: " + e.Message : e.Message); return; }
-        stats.Text = Check; stats.Foreground = Panel.Colors[Level.Good];
-        int code = ready ? HwinfoSetup.Done : await HwinfoSetup.Ask(false);
-        _busy = false; Process.Start(new ProcessStartInfo(_it.Exe) { UseShellExecute = true, WorkingDirectory = _it.Folder })?.Dispose();
-        Activate(); Finished(code);
+        stats.Text = Check; stats.Foreground = Panel.Colors[Level.Good]; _busy = false;
+        Process.Start(new ProcessStartInfo(_it.Exe) { UseShellExecute = true, WorkingDirectory = _it.Folder })?.Dispose(); Activate();
+        if (ready) Finished(HwinfoSetup.Done); else if (have) await SetUp(); else Guide();
     }
 
-    (TextBlock, TextBlock) Working(bool ready)
+    /// Turns on sharing and starts HWiNFO64 with Windows. Windows asks for permission first.
+    async Task SetUp()
     {
-        Page("Installing…", ready ? "This takes a few seconds." : "This can take a minute or two. Choose Yes when Windows asks for permission.");
-        var a = Row(Wait, "DataHUD", "Copying the program"); var b = Row(ready ? Check : Wait, "HWiNFO64", ready ? "Already set up" : "Downloading and setting it up");
+        if (Hwinfo.Find() == null) { Guide(); return; }
+        _busy = true; var (stats, _) = Working("Turning on sharing", false); stats.Text = Check; stats.Foreground = Panel.Colors[Level.Good];
+        int code = await HwinfoSetup.Ask(_fresh);
+        _busy = false; Activate(); Finished(code);
+    }
+
+    /// HWiNFO64 isn't there yet. Setup installs nothing by itself: it opens the maker's page and waits.
+    void Guide()
+    {
+        Page("One More Step", "DataHUD is installed. CPU temperature, FPS and most sensors come from HWiNFO64, a free app you get from its maker.");
+        _body.Children.Add(Card(Row("\uE896", "Download It", "Choose Open Download Page, then the installer, not the portable version.").row,
+            Row("\uE7B8", "Install It", "Open the file you downloaded and keep the choices it suggests.").row,
+            Row("\uE72C", "Come Back Here", "Setup notices when it's installed and does the rest.").row));
+        Add("Later", Close); Add("Open Download Page", () => Open(Hwinfo.Page), true); _look.Start();
+    }
+
+    void Found()
+    {
+        Page("HWiNFO64 is Installed", "One click left. Let its own installer finish first if it's still open.");
+        _body.Children.Add(Card(Row(Chip, "Finish Setup", "Turns on sharing, so DataHUD can read your sensors, and starts HWiNFO64 with Windows, minimized. Windows will ask for permission.").row));
+        Add("Later", Close); Add("Finish Setup", () => _ = SetUp(), true);
+    }
+
+    (TextBlock, TextBlock) Working(string hwinfo, bool ready)
+    {
+        Page("Installing…", ready || !hwinfo.StartsWith("Turning") ? "This takes a few seconds." : "Choose Yes when Windows asks for permission.");
+        var a = Row(Wait, "DataHUD", "Copying the program"); var b = Row(ready ? Check : Wait, "HWiNFO64", hwinfo);
         if (ready) b.mark.Foreground = Panel.Colors[Level.Good];
         _body.Children.Add(Card(a.row, b.row));
         _body.Children.Add(new System.Windows.Controls.ProgressBar { IsIndeterminate = true, Height = 4, Margin = new Thickness(0, 14, 0, 0), Background = Panel.Track, Foreground = Theme.Accent, BorderThickness = new Thickness(0) });
@@ -123,10 +148,10 @@ public sealed class SetupWindow : Window
         Page("Almost There", "DataHUD is installed, but HWiNFO64 isn't set up. CPU temperature and FPS stay blank until it is.");
         _body.Children.Add(Card(Row(Cross, "HWiNFO64", code switch
         {
-            HwinfoSetup.NoPermission => "Windows needs your permission to install it.", HwinfoSetup.NoWinget => "Windows' own installer is missing on this PC. Get HWiNFO64 from its download page, then try again.",
-            HwinfoSetup.NotInstalled => "The download didn't finish. Check your internet connection.", _ => "Something went wrong while setting it up."
+            HwinfoSetup.NoPermission => "Windows needs your permission to set it up. Choose Yes when it asks.",
+            HwinfoSetup.NotInstalled => "It isn't installed yet.", _ => "Something went wrong while setting it up."
         }).row));
-        Add("Later", Close); if (code == HwinfoSetup.NoWinget) Add("Open Download Page", () => Open(Hwinfo.Page)); Add("Try Again", () => _ = Install(false), true);
+        Add("Later", Close); Add("Try Again", () => _ = SetUp(), true);
     }
 
     void Problem(string title, string words) { Page(title, "Nothing else was changed."); _body.Children.Add(Card(Row(Cross, "What Happened", words).row)); Add("Close", Close, true); }
@@ -154,7 +179,7 @@ public sealed class SetupWindow : Window
         var go = Add("Uninstall", () =>
         {
             try { _it.Uninstall(also.IsChecked == true ? _data : null); } catch (Exception e) { Problem("DataHUD wasn't Removed", e.Message); return; }
-            Removed(also.IsChecked == true); Closed += (_, _) => _it.RemoveSelfAfterExit();
+            Removed(also.IsChecked == true); CleanUp = _it.RemoveSelf;
         }); go.Background = Theme.Danger;
     }
 
@@ -169,7 +194,7 @@ public sealed class SetupWindow : Window
 
     public void Show(string page)
     {
-        if (page == "busy") Working(false); else if (page == "done") Finished(0); else if (page == "problem") Finished(HwinfoSetup.NoPermission); else if (page == "removed") Removed(false);
+        if (page == "busy") Working("Turning on sharing", false); else if (page == "guide") Guide(); else if (page == "found") Found(); else if (page == "done") Finished(0); else if (page == "problem") Finished(HwinfoSetup.NoPermission); else if (page == "removed") Removed(false);
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int what, ref int value, int size);

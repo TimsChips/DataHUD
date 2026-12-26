@@ -31,6 +31,7 @@ public sealed class Installer
     public void Install()
     {
         CloseRunning();
+        try { if (Directory.Exists(Leftover)) Directory.Delete(Leftover, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Directory.CreateDirectory(Folder); Directory.CreateDirectory(_menu);
         string from = Environment.ProcessPath!, part = Exe + ".new";
         if (!string.Equals(from, Exe, StringComparison.OrdinalIgnoreCase))
@@ -59,12 +60,21 @@ public sealed class Installer
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
     }
 
-    /// A program can't delete itself while it runs, so this waits for it to close. Only the program and its folder, if that is empty.
-    public void RemoveSelfAfterExit()
+    /// Where the program goes when it is removed. A new install clears it.
+    string Leftover => _test ? Folder + " Removed" : Path.Combine(Path.GetTempPath(), "DataHUD Removed");
+
+    /// A program can't delete itself while it runs, but it can move. So it goes to Windows' temporary files, and its folder goes if that is empty.
+    /// Has to be the very last thing the program does: it can't load more of itself afterwards.
+    public void RemoveSelf()
     {
         if (!File.Exists(Exe)) return;
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c \"for /l %i in (1,1,20) do if exist \"{Exe}\" (ping -n 2 127.0.0.1 >nul & del /q \"{Exe}\") & rmdir \"{Folder}\"\"")
-            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(), RedirectStandardError = false })?.Dispose();
+        try
+        {
+            Directory.CreateDirectory(Leftover); string to = Path.Combine(Leftover, Guid.NewGuid().ToString("N") + ".tmp");
+            if (!string.Equals(Path.GetPathRoot(to), Path.GetPathRoot(Exe), StringComparison.OrdinalIgnoreCase)) return; // another drive would mean copying it
+            File.Move(Exe, to); Directory.Delete(Folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     void CloseRunning()
@@ -77,15 +87,15 @@ public sealed class Installer
     }
 }
 
-/// Installs, updates and sets up HWiNFO64. Run has to be started as administrator; the rest only looks.
+/// Sets up HWiNFO64. People install and update it themselves, from its maker's page. Run has to be started as administrator; the rest only looks.
 public static class HwinfoSetup
 {
     /// Run's answers.
-    public const int Done = 0, Failed = 1, NoWinget = 2, NotInstalled = 3, NoPermission = 5;
+    public const int Done = 0, Failed = 1, NotInstalled = 3, NoPermission = 5;
     const string Task = "HWiNFO";
     static readonly (string key, int value)[] Share = { ("SensorsSM", 1) };
     static readonly (string key, int value)[] Quiet = { ("SensorsSM", 1), ("SensorsOnly", 1), ("OpenSystemSummary", 0), ("ShowWelcomeAndProgress", 0), ("MinimalizeMainWnd", 1), ("MinimalizeSensors", 1), ("MinimalizeSensorsClose", 1), ("Autorun", 1),
-        ("AutoUpdate", 0) }; // its own notice sends people to a website; DataHUD offers the update instead
+        ("AutoUpdate", 0) }; // its own notice sends people to a website at a bad moment; DataHUD tells them in the panel instead
 
     /// Someone already using HWiNFO keeps their own setup, unless it is the one an earlier DataHUD Setup made.
     /// Only closing with the X is changed to minimizing, if they never chose either, because closing it would blank the numbers.
@@ -147,29 +157,22 @@ public static class HwinfoSetup
         """;
     }
 
-    public static int Run(bool update, string sid)
+    /// fresh: it was installed just now for DataHUD, so it gets the quiet setup.
+    public static int Run(bool fresh, string sid)
     {
         int answer = Done; bool closed = false;
         try
         {
-            string? exe = Hwinfo.Find(); bool had = exe != null;
-            if (!had) { if (!Winget("")) return NoWinget; exe = Hwinfo.Find(); if (exe == null) return NotInstalled; }
+            if (Hwinfo.Find() is not { } exe) return NotInstalled;
             string folder = Path.GetDirectoryName(exe)!, ini = Path.Combine(folder, "HWiNFO64.INI");
-            if (had && update)
-            {
-                string? before = FileVersionInfo.GetVersionInfo(exe!).FileVersion; byte[]? saved = File.Exists(ini) ? File.ReadAllBytes(ini) : null;
-                Close(); closed = true;
-                if (!Winget("--force ")) answer = NoWinget;
-                else { Close(); if (saved != null) File.WriteAllBytes(ini, saved); exe = Hwinfo.Find() ?? exe; if (FileVersionInfo.GetVersionInfo(exe!).FileVersion == before) answer = NotInstalled; }
-            }
             // HWiNFO saves its settings when it closes, so it has to be closed before they are changed.
             Close(); closed = true;
             if (File.Exists(ini)) File.Copy(ini, ini + ".before-datahud", true);
-            Apply(ini, had);
+            Apply(ini, !fresh);
             if (TaskStarts() is not { } t || !File.Exists(t))
             {
                 string launcher = Path.Combine(folder, "HWiNFO64Launcher.exe");
-                Tasks().RegisterTask(Task, TaskXml(File.Exists(launcher) ? launcher : exe!, sid), 6, null, null, 3, null); // 6: make or replace, 3: as the signed-in user
+                Tasks().RegisterTask(Task, TaskXml(File.Exists(launcher) ? launcher : exe, sid), 6, null, null, 3, null); // 6: make or replace, 3: as the signed-in user
             }
         }
         catch (Exception) { answer = Failed; }
@@ -183,24 +186,13 @@ public static class HwinfoSetup
         Thread.Sleep(1000);
     }
 
-    /// False when this PC has no winget. Whether it installed anything is judged by looking at the program.
-    static bool Winget(string extra)
-    {
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo("winget.exe", $"install --id REALiX.HWiNFO --exact --source winget --silent {extra}--accept-package-agreements --accept-source-agreements --disable-interactivity") { UseShellExecute = false, CreateNoWindow = true });
-            p!.WaitForExit(10 * 60 * 1000); return true;
-        }
-        catch (System.ComponentModel.Win32Exception) { return false; }
-    }
-
     /// Starts Run as administrator, after Windows has asked for permission.
-    public static async System.Threading.Tasks.Task<int> Ask(bool update)
+    public static async System.Threading.Tasks.Task<int> Ask(bool fresh)
     {
         try
         {
             using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
-            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {(update ? "update" : "install")} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {(fresh ? "new" : "have")} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
             if (p == null) return Failed;
             await p.WaitForExitAsync(); return p.ExitCode;
         }

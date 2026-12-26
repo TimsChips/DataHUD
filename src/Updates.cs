@@ -11,7 +11,7 @@ using Orientation = System.Windows.Controls.Orientation;
 
 namespace DataHUD;
 
-/// Looks up the newest HWiNFO64 with Windows' own installer (winget), and installs it when asked.
+/// Looks up the newest HWiNFO64 with Windows' own installer (winget). It only looks: people get HWiNFO64 from its maker's page.
 public static class Updates
 {
     public sealed record Found(string? Have, string? Newest);
@@ -111,24 +111,11 @@ public sealed partial class Panel
 
     void ShowUpdate(Updates.Found f, bool asked, string? skipped)
     {
-        if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. Windows will ask for permission.", "Install HWiNFO64", () => _ = Install(f)); return; }
+        if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. Get the installer from its maker's page, and DataHUD will offer to set it up.", "Open Download Page", OpenPage); return; }
         if (f.Newest == null) { if (asked) Say("Couldn't Check for Updates", "Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); return; }
         if (!Logic.Newer(f.Newest, f.Have)) { if (asked) { if (_statsFailed) Say("Couldn't Check for DataHUD", $"HWiNFO64 {Logic.Short(f.Have)} is the newest one, but the DataHUD page didn't answer. Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); else Say("Everything is Up to Date", $"DataHUD {SelfUpdate.Mine} and HWiNFO64 {Logic.Short(f.Have)} are the newest versions."); } return; }
         if (!asked && f.Newest == skipped) return;
-        Say($"HWiNFO64 {f.Newest} is Available", $"HWiNFO64 is the free app that reads your sensors, and you have {Logic.Short(f.Have)}. " + "Updating takes a minute or two and keeps your settings. Temperatures and FPS go blank while it runs.",
-            "Update", () => _ = Install(f), "Skip This Version", () => { _new.Visibility = Visibility.Collapsed; UpdateSkipped?.Invoke(f.Newest); });
-    }
-
-    async Task Install(Updates.Found f)
-    {
-        _updating = true;
-        bool fresh = f.Have == null;
-        Say(fresh ? "Installing HWiNFO64…" : $"Updating HWiNFO64 to {f.Newest}…", "Choose Yes when Windows asks for permission. This can take a minute or two.", skip: "");
-        int code = await HwinfoSetup.Ask(!fresh);
-        _updating = false; _startedAt = DateTime.Now; // it needs a moment to start again
-        if (code == HwinfoSetup.Done) Say(fresh ? "HWiNFO64 is Installed" : "HWiNFO64 is Up to Date", (fresh ? "" : $"Updated to {f.Newest}. ") + "Your numbers will be back in a few seconds.");
-        else if (code == HwinfoSetup.NoPermission) Say("Nothing was Changed", "Windows needs your permission first. Choose Yes when it asks.", "Try Again", () => _ = Install(f));
-        else if (code == HwinfoSetup.NoWinget) Say("HWiNFO64 Needs a Manual Install", "Windows' own installer is missing on this PC, so it has to come from its maker's page.", "Open Download Page", OpenPage);
-        else Say(fresh ? "HWiNFO64 wasn't Installed" : "HWiNFO64 didn't Update", (fresh ? "" : "The version you have still works. ") + "Check your internet connection and try again.", "Try Again", () => _ = Install(f));
+        Say($"HWiNFO64 {f.Newest} is Available", $"HWiNFO64 is the free app that reads your sensors, and you have {Logic.Short(f.Have)}. " + "Get the new installer from its maker's page and run it. Temperatures and FPS go blank until HWiNFO64 is open again.",
+            "Open Download Page", () => { _new.Visibility = Visibility.Collapsed; OpenPage(); }, "Skip This Version", () => { _new.Visibility = Visibility.Collapsed; UpdateSkipped?.Invoke(f.Newest); });
     }
 }

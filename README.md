@@ -10,9 +10,10 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 
 1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
 2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
-3. Choose Install, then Yes when Windows asks for permission to set up HWiNFO64.
+3. Choose Install. If you don't have HWiNFO64 yet, Setup opens its download page and waits while you install it.
+4. Choose Finish Setup if it asks, then Yes when Windows asks for permission.
 
-- **What it installs:** DataHUD, and [HWiNFO64](https://www.hwinfo.com/) if you don't have it. *Setup downloads it for you. The link is only there if you want to read what it is.* That is a separate program with its own license, free for personal use, which supplies CPU temperature and FPS. Setup turns on its sensor sharing, also if you already have it.
+- **What it installs:** only DataHUD. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup takes you to its download page. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
 - **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
@@ -105,7 +106,7 @@ The pictures show a real PC with made-up readings and games.
 
 ## Privacy
 
-**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It starts, restarts or updates HWiNFO64 only when you click that button.
+**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It sets up, starts or restarts HWiNFO64 only when you click that button.
 
 Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures and the busiest other app, and you can turn it off or delete it. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
 

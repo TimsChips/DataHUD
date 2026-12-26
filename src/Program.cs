@@ -328,7 +328,7 @@ public static class Program
     {
         bool Has(string n) => Array.IndexOf(args, n) >= 0;
         if (arg("--apply") is { } old) { SelfUpdate.Apply(old, arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
-        if (arg("--hwinfo") is { } job) { Environment.ExitCode = HwinfoSetup.Run(job == "update", arg("--sid") ?? ""); return true; }
+        if (arg("--hwinfo") is { } job) { Environment.ExitCode = HwinfoSetup.Run(job == "new", arg("--sid") ?? ""); return true; }
         if (arg("--ini") is { } ini) { HwinfoSetup.Apply(ini, Has("--had")); return true; } // developer check
         if (arg("--taskxml") is { } xml) { System.IO.File.WriteAllText(xml, HwinfoSetup.TaskXml(@"C:\Program Files\HWiNFO64\HWiNFO64Launcher.exe", arg("--sid") ?? "")); return true; } // developer check
         string? stopped = arg("--stopped");
@@ -337,7 +337,7 @@ public static class Program
         var it = new Installer(arg("--test-root"), arg("--test-key"));
         if (Has("--quiet") && arg("--test-root") != null) // developer check, never the real install
         {
-            try { if (remove) { it.Uninstall(arg("--data")); it.RemoveSelfAfterExit(); } else it.Install(); } catch (Exception e) { Environment.ExitCode = 1; System.IO.File.WriteAllText(arg("--test-root") + ".txt", e.ToString()); }
+            try { if (remove) { it.Uninstall(arg("--data")); it.RemoveSelf(); } else it.Install(); } catch (Exception e) { Environment.ExitCode = 1; System.IO.File.WriteAllText(arg("--test-root") + ".txt", e.ToString()); }
             return true;
         }
         var app = new System.Windows.Application(); app.Resources = Hover.Style(); Theme.Use(Theme.Standard(LightTaskbar()));
@@ -351,7 +351,7 @@ public static class Program
                 var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp)); using (var f = System.IO.File.Create(shot)) enc.Save(f); app.Shutdown();
             };
         }
-        app.Run(w); return true;
+        app.Run(w); w.CleanUp?.Invoke(); return true;
     }
 
     /// If "Start with Windows" is on, point it at the copy that is running now.

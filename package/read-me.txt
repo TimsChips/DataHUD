@@ -8,7 +8,9 @@ Install
 -------
 1. Right-click the zip and choose Extract All.
 2. Open the new folder and double-click DataHUD Setup.
-3. Choose Install, then Yes when Windows asks for permission to set up HWiNFO64.
+3. Choose Install. If you don't have HWiNFO64 yet, Setup opens its download page and waits while you install it.
+   Take the installer, not the portable version, and keep the choices it suggests.
+4. Choose Finish Setup if it asks, then Yes when Windows asks for permission.
 
 Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
 If you trust the person who sent it, choose More info, then Run anyway.
@@ -23,7 +25,7 @@ You need 64-bit Windows 10 or 11 and an internet connection.
 What Setup Does
 ---------------
 - Installs DataHUD and starts it with Windows.
-- Downloads HWiNFO64 from its maker and installs it. DataHUD gets CPU temperature and FPS from it.
+- Opens the download page of HWiNFO64 if you don't have it. DataHUD gets CPU temperature and FPS from it.
 - Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized.
   Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
   HWiNFO64 runs as administrator, which it needs to read the sensors.
@@ -76,8 +78,8 @@ Using It
   Some are animated, and there is one for each birthstone. They are also under
   the pencil, next to a slider that makes the panel see-through.
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
-- DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and offers to update them. It
-  never updates without asking. Right-click the strip to check yourself, or to turn off Check for Updates at Start.
+- DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
+  itself only when you choose Update, and opens the download page for HWiNFO64. Right-click the strip to check yourself, or to turn off Check for Updates at Start.
 - The Sessions tab shows the FPS and temperatures of your last games. It saves only numbers, on this PC: no video,
   sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
   Stop Saving This Game in the same menu leaves out just the game you are playing.
@@ -111,16 +113,16 @@ Documents\DataHUD. Send that file to the person who gave you DataHUD. It leaves 
 your PC's name, and it is never sent anywhere by itself.
 
 
-If HWiNFO Did Not Install
--------------------------
-Install it yourself from https://www.hwinfo.com/download/ and run DataHUD Setup again.
+If You Closed Setup Before HWiNFO64 Was Ready
+---------------------------------------------
+Install it from https://www.hwinfo.com/download/ and run DataHUD Setup again, or open the panel and follow the message there.
 
 
 Privacy
 -------
 DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
-starts, restarts or updates HWiNFO64 only when you click that button.
+sets up, starts or restarts HWiNFO64 only when you click that button.
 
 Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
@@ -138,3 +140,5 @@ supplies FPS and uses a driver of its own. An anti-cheat has the last word, so c
 Uninstall
 ---------
 Windows Settings > Apps > Installed apps > DataHUD > Uninstall. HWiNFO64 is removed separately in the same list.
+The program file moves to Windows' temporary files, because a running program can't delete itself. Windows Settings > System >
+Storage > Temporary files clears it.
