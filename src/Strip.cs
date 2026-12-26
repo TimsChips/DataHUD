@@ -93,7 +93,11 @@ public sealed class Strip : Window
     public event Action<Spot>? Moved;
     Spot _spot = Spot.Clock;
     public Spot Spot { set { _spot = value; if (IsVisible) Place(); } }
-    POINT? _grab; System.Drawing.Rectangle _from; bool _moving, _plate;
+    POINT? _grab; System.Drawing.Rectangle _from; bool _moving, _plate; long _dragged;
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
+    /// Whether the main mouse button is down, also for people who swapped the two.
+    static bool Held => GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) < 0;
 
     public System.Drawing.Rectangle Pixels => GetWindowRect(_hwnd, out var r) ? new(r.L, r.T, r.R - r.L, r.B - r.T) : default;
     POINT MouseAt(IntPtr l) { var p = new POINT { X = (short)(l.ToInt64() & 0xFFFF), Y = (short)(l.ToInt64() >> 16 & 0xFFFF) }; ClientToScreen(_hwnd, ref p); return p; }
@@ -118,7 +122,7 @@ public sealed class Strip : Window
         double k = VisualTreeHelper.GetDpi(this).DpiScaleX; int dx = to.X - from.X, dy = to.Y - from.Y;
         if (!_moving && Math.Max(Math.Abs(dx), Math.Abs(dy)) < 8 * k) return; // still a click
         if (!GetWindowRect(Bar, out var b)) return;
-        _moving = true; Cursor = System.Windows.Input.Cursors.SizeAll; double w = _from.Width, h = _from.Height, x = _from.X + dx, y = _from.Y + dy;
+        _moving = true; _dragged = Environment.TickCount64; Cursor = System.Windows.Input.Cursors.SizeAll; double w = _from.Width, h = _from.Height, x = _from.X + dx, y = _from.Y + dy;
         if (to.Y >= b.T && to.Y <= b.B)
         {
             var (lo, hi) = Along(b, k, w); x = Math.Max(lo, Math.Min(hi, x)); Plate(false);
@@ -200,7 +204,7 @@ public sealed class Strip : Window
                 if (own != "" && hex != "#1C1C1C") continue;
                 var c = (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex); var s = new Strip(IntPtr.Zero, false) { Wanted = false };
                 s._light = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255 > 0.50; s.TextColor = own;
-                s.Update(new Sample { CpuTemp = level == Level.Hot ? 95 : 62, CpuLoad = 41, GpuTemp = 55, GpuLoad = 87, Fps = 144, RamUsed = 23, RamTotal = 32, Ping = 7, GamePing = level == Level.Hot ? null : 38, Server = "game.example.com", ServerOf = "Sample Game", PingOn = true, HwinfoOk = true }, new Verdict(level, "", "") { Heat = heat }, new List<Raw>());
+                s.Update(new Sample { CpuTemp = level == Level.Hot ? 95 : 62, CpuLoad = 41, GpuTemp = 55, GpuLoad = 87, Fps = 144, RamUsed = 23, RamTotal = 32, Ping = 7, GamePing = level == Level.Hot ? null : 38, Server = "game.example.com", ServerOf = "Sample Game", Played = true, PingOn = true, HwinfoOk = true }, new Verdict(level, "", "") { Heat = heat }, new List<Raw>());
                 for (int i = 0; i < 40; i++) s.Paint();
                 foreach (var g in s._glow.GradientStops) { var at = (Color)g.GetAnimationBaseValue(GradientStop.ColorProperty); g.BeginAnimation(GradientStop.ColorProperty, null); g.Color = s.GlowColor(heat, Fade[s._glow.GradientStops.IndexOf(g)]); }
                 s.SetHidden(hidden); s.Content = null;
@@ -317,7 +321,7 @@ public sealed class Strip : Window
         _level = v.Level; _target = v.Heat; Paint(); Rest(v.Heat > 0);
         void Q(string id, double? x, string unit) => P(_items[id].value, x, unit);
         Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
-        Q("FPS", s.Fps, ""); Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ms, word, tip) = Logic.StripPing(s); Q("PING", ms, ""); if (_items["PING"].label.Text != word) { _items["PING"].label.Text = word; _items["PING"].box.Width = word.Length > 6 ? 50 : Pitch; } if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
+        Q("FPS", s.Fps, ""); Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (show, ms, tip) = Logic.StripPing(s); Q("PING", ms, ""); if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
         Q("LOW", s.FpsLow, ""); Q("VRAM", s.VramUsed / s.VramTotal * 100, "%"); Q("DRIVE", s.Drives.Count > 0 ? s.Drives.Values.Max() : null, "°"); Q("DOWN", s.NetDown, "");
         if (_added.Count > 0)
         {
@@ -329,12 +333,12 @@ public sealed class Strip : Window
                 _items[id].value.Set(n, u);
             }
         }
-        _items["PING"].box.Visibility = s.PingOn ? Visibility.Visible : Visibility.Collapsed;
+        _items["PING"].box.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Place()
     {
-        if (_moving) return;
+        if (_moving) { if (Logic.DragOver(Environment.TickCount64 - _dragged, Held)) LetGo(); return; }
         var cover = IntPtr.Zero;
         if (!Wanted || !GetWindowRect(Bar, out var b) || ((cover = Covered(b)) != IntPtr.Zero && !Logic.StaysOver(OverGames, System.Windows.Forms.Screen.AllScreens.Length, OfGame(cover), _hidden))) { if (IsVisible) Hide(); return; }
         if (!IsVisible) Show();
@@ -375,6 +379,14 @@ public sealed class Strip : Window
 
     /// Is anything full screen on the primary monitor or any other?
     public static bool GameInFront() => GetForegroundWindow() is var f && System.Windows.Forms.Screen.AllScreens.Any(s => Fills(f, s.Bounds));
+
+    /// A window that covers a whole monitor, also while another monitor is in use. Zero when there is none.
+    public static IntPtr Filling()
+    {
+        foreach (var s in System.Windows.Forms.Screen.AllScreens)
+            if (GetAncestor(WindowFromPoint(new POINT { X = s.Bounds.Left + s.Bounds.Width / 2, Y = s.Bounds.Top + 4 }), 2) is var h && Fills(h, s.Bounds)) return h;
+        return IntPtr.Zero;
+    }
 
     static bool Fills(IntPtr f, System.Drawing.Rectangle s)
     {

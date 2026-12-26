@@ -51,7 +51,7 @@ public sealed partial class Panel
         _shut.Click += (_, _) => Shut?.Invoke(); _front.Click += (_, _) => { KeepInFront(!_inFront); Kept?.Invoke(); };
         void Choose(bool games) { if (InGames != games) { OnlyInGames(games); Kept?.Invoke(); } }
         _when.Click += (_, _) => ShowMenu((Always, () => Choose(false)), (ForGames, () => Choose(true)));
-        var done = SmallButton("Done"); done.Margin = new Thickness(10, 0, 0, 0); done.Background = Theme.Button; done.ToolTip = "Hides it until the next game. To see it sooner, right-click and choose Windows."; done.Click += (_, _) => Placed?.Invoke();
+        var done = SmallButton("Done"); done.Margin = new Thickness(10, 0, 0, 0); done.Background = Theme.Button; done.ToolTip = "Hides it until the next game. To see it sooner, right-click and choose Extra Windows."; done.Click += (_, _) => Placed?.Invoke();
         DockPanel.SetDock(done, Dock.Right); _placing.Children.Add(done); _placing.Children.Add(T("Drag this to where you want it in games. It opens and closes with them.", 12, Dim));
         frame.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) Carry(); };
         var grip = new Thumb { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = System.Windows.Input.Cursors.SizeNWSE, ToolTip = "Drag to make this window smaller or bigger.", Template = Grip() };

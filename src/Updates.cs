@@ -11,7 +11,7 @@ using Orientation = System.Windows.Controls.Orientation;
 
 namespace DataHUD;
 
-/// Looks up the newest HWiNFO64 with Windows' own installer (winget). It only looks: people get HWiNFO64 from its maker's page.
+/// Looks up the newest HWiNFO64 with Windows' own installer (winget). It only looks. A first install is in Hwinfo.Install; newer versions come from its maker's page.
 public static class Updates
 {
     public sealed record Found(string? Have, string? Newest);
@@ -109,9 +109,22 @@ public sealed partial class Panel
         else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { _new.Visibility = Visibility.Collapsed; Process.Start(new ProcessStartInfo(SelfUpdate.Page) { UseShellExecute = true }); });
     }
 
+    /// Installs HWiNFO64 and sets it up, after a click.
+    async Task InstallHwinfo()
+    {
+        if (_updating) return;
+        _updating = true; Say("Installing HWiNFO64…", "Windows' own installer opens in a small window. Choose Yes both times Windows asks for permission.", skip: "");
+        bool? got = await Hwinfo.Install(); int code = got == true ? await HwinfoSetup.Ask(true) : HwinfoSetup.NotInstalled;
+        _updating = false;
+        if (got == null) Say("HWiNFO64 Needs a Manual Install", "Windows' own installer is missing on this PC. Get the installer, not the portable version, from its maker's page. DataHUD then offers to set it up.", "Open Download Page", OpenPage);
+        else if (got == false) Say("HWiNFO64 wasn't Installed", "It was stopped, or the download didn't finish. Nothing else was changed, and you can try again.");
+        else if (code == HwinfoSetup.Done) { _fresh = false; _startedAt = DateTime.Now; Say("HWiNFO64 is Installed", "Your numbers will be here in a few seconds."); } // it needs a moment to start
+        else { _fresh = true; _new.Visibility = Visibility.Collapsed; } // the message about missing readings offers the rest
+    }
+
     void ShowUpdate(Updates.Found f, bool asked, string? skipped)
     {
-        if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. Get the installer from its maker's page, and DataHUD will offer to set it up.", "Open Download Page", OpenPage); return; }
+        if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission twice.", "Install HWiNFO64", () => _ = InstallHwinfo(), "Open Download Page", OpenPage); return; }
         if (f.Newest == null) { if (asked) Say("Couldn't Check for Updates", "Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); return; }
         if (!Logic.Newer(f.Newest, f.Have)) { if (asked) { if (_statsFailed) Say("Couldn't Check for DataHUD", $"HWiNFO64 {Logic.Short(f.Have)} is the newest one, but the DataHUD page didn't answer. Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); else Say("Everything is Up to Date", $"DataHUD {SelfUpdate.Mine} and HWiNFO64 {Logic.Short(f.Have)} are the newest versions."); } return; }
         if (!asked && f.Newest == skipped) return;

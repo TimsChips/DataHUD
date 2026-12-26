@@ -4,16 +4,16 @@ Your PC's temperatures, frame rate and bottlenecks, always in view on the Window
 
 ![The strip of numbers on a dark and on a light taskbar](docs/images/strip.png)
 
-A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a game it shows the ping to the game's own server as **G-PING**, when DataHUD can find it. Click it for a panel that shows what is hot, what is holding the PC back and how your last game ran.
+A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a game, the ping is the one to the game's own server. Click it for a panel that shows what is hot, what is holding the PC back and how your last game ran.
 
 ## Install
 
 1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
 2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
-3. Choose Install. If you don't have HWiNFO64 yet, Setup opens its download page and waits while you install it.
-4. Choose Finish Setup if it asks, then Yes when Windows asks for permission.
+3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
+4. Choose Yes when Windows asks for permission: once to install HWiNFO64 and once to set it up.
 
-- **What it installs:** only DataHUD. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup takes you to its download page. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
+- **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **Windows may warn** about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.
 - **If your antivirus blocks DataHUD,** leave it blocked and don't turn your antivirus off. Tell the person who sent you DataHUD.
@@ -66,7 +66,7 @@ On Overview, **Apps Using It** opens the Apps tab, where Network Use lists what 
 
 ## Game Ping
 
-PING is the trip to 1.1.1.1, a server near you. G-PING is the trip to the server you are playing on. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says NET PING: that is your internet, so trust the ping the game itself shows. Point at the number to see which server it is.
+In a game, PING is the trip to the server you are playing on. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then shows no ping, because it would be the wrong one. Look at the ping the game itself shows. Point at the number to see which server it is.
 
 ## Windows of Their Own
 
@@ -80,15 +80,15 @@ The button with the small arrow, next to the pencil, opens what you see in a win
 - **Always Open** windows stay until you close them, and come back in the same place the next time DataHUD starts.
 - **Only in Games** windows open by themselves about ten seconds into a game and close when the game does. Put one where you want it, then click Done.
 
-You choose between the two when you open a window, and can change it at the top of the window. **Windows** in the right-click menu lists them all.
+You choose between the two when you open a window, and can change it at the top of the window. **Extra Windows** in the right-click menu lists them all.
 
 ## One Monitor
 
-With one monitor, the numbers stay on top of full-screen games, unless you hide them with the arrow. To turn that off, right-click them and choose Taskbar Numbers, then **Show over Full-Screen Games**. A few games cover them anyway; borderless full screen in the game's settings helps.
+With one monitor, the numbers stay on top of full-screen games, unless you hide them with the arrow. To turn that off, right-click them and choose Taskbar Settings, then **Show over Full-Screen Games**. A few games cover them anyway; borderless full screen in the game's settings helps.
 
 ## The Right-Click Menu
 
-![The menu with Windows, Taskbar Numbers and Settings](docs/images/menu.png)
+![The menu with Extra Windows, Taskbar Settings and Settings](docs/images/menu.png)
 
 Right-click the numbers, or an empty spot of the panel.
 
@@ -100,7 +100,7 @@ Click the pencil to change three things:
 
 - **Cards:** move, hide or change them, and add any sensor.
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
-- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Show on Monitors** in the right-click menu picks the ones that show them.
+- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)
 

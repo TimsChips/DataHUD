@@ -87,7 +87,7 @@ public sealed class Installer
     }
 }
 
-/// Sets up HWiNFO64. People install and update it themselves, from its maker's page. Run has to be started as administrator; the rest only looks.
+/// Sets up HWiNFO64. It is installed by Hwinfo.Install or by hand, and updated from its maker's page. Run has to be started as administrator; the rest only looks.
 public static class HwinfoSetup
 {
     /// Run's answers.

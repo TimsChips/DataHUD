@@ -68,11 +68,11 @@ public static class Program
     static readonly Since Fresh = new();
     static readonly string DataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD");
     static SessionLog _log = null!;
-    static string _lastApp = "";
+    static string _lastApp = ""; static readonly HashSet<string> _played = new(StringComparer.OrdinalIgnoreCase);
     static bool _shotMode;
     static Settings _set = null!;
     static NetMonitor _net = null!;
-    static Strips? _strip;
+    static Strips? _strip; static Action<Spot> _put = _ => { };
     static IntPtr _openOn;
     static volatile bool _seen, _seenApps; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
     static Panel _panel = null!;
@@ -144,7 +144,7 @@ public static class Program
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
         }
         void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.Spot = at; }
-        _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put; } _panel.SpotChosen += Put;
+        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put; } _panel.SpotChosen += Put;
         _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
         _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
         _panel.LinksOn = _set.Links; ProcList.Grouped = _set.GroupApps; _panel.Arrange(_set.Layout); _strip?.Arrange(_set.Layout ?? new());
@@ -288,10 +288,14 @@ public static class Program
             if (p.Shown == 3) p.ShowApps(apps, s);
             if ((raw.Count > 0 || !s.HwinfoOk) && (p.Shown == 5 || p.Customizing || p.All.Raw.Count == 0 || !s.HwinfoOk)) p.All.Update(raw); // the list is only kept fresh where it shows
         }
+        string front = FrontApp(); if (_log.Current is { } now) _played.Add(now.App);
+        // The same signs that start saving a game. A full-screen game also counts while someone types in Discord on another monitor.
+        string filling = s.Fps > 0 ? AppOf(Strip.Filling()) : "", drawn = s.Drawing ?? "";
+        if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if ((drawn == "" || drawn == front) && (s.GpuLoad >= 30 || Strip.GameInFront())) _played.Add(front); } // only something drawing frames can be a game
+        if (SessionLog.IsGame(filling)) { _lastApp = filling; _played.Add(filling); }
+        s.Played = _played.Contains(s.ServerOf);
         _last = (s, v, raw); _strip?.Update(s, v, raw);
-        string front = FrontApp();
         foreach (var p in all) p.Update(s, v, History, raw);
-        if (SessionLog.IsGame(front) && s.Fps > 0) _lastApp = front; // only something drawing frames can be a game
         _net.Game = s.Drawing is { } d && SessionLog.IsGame(d) ? d : _lastApp;
         bool game = Strip.GameInFront(); _panel.Scene.Paused = game && !_shotMode;
         if (!_shotMode) _log.Add(s, v, front, DateTime.Now, apps, game);
@@ -362,9 +366,10 @@ public static class Program
         if (k?.GetValue("DataHUD") != null) k.SetValue("DataHUD", $"\"{Environment.ProcessPath}\"");
     }
 
-    static string FrontApp()
+    static string FrontApp() => AppOf(GetForegroundWindow());
+    static string AppOf(IntPtr window)
     {
-        GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+        if (window == IntPtr.Zero) return ""; GetWindowThreadProcessId(window, out uint pid);
         try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName; }
         catch (Exception) { return ""; } // it closed in between
     }
@@ -416,7 +421,7 @@ public static class Program
         void Open() { if (!_panel.IsVisible) Toggle(true); }
         items.Add(DarkMenu.Head("DataHUD", SelfUpdate.Mine)); Line();
         items.Add(DarkMenu.Item("Open DataHUD", "\uE9D9", () => Toggle(true), "Ctrl+Alt+S"));
-        var windows = DarkMenu.Sub("Windows", "\uE8A7"); windows.DropDownItems.Add(_pin); items.Add(windows);
+        var windows = DarkMenu.Sub("Extra Windows", "\uE8A7"); windows.DropDownItems.Add(_pin); items.Add(windows);
         menu.Opening += (_, _) => FillWindows(windows);
         items.Add(DarkMenu.Item("Customize", "\uE70F", () => { Open(); _panel.Customize(true); }));
         items.Add(DarkMenu.Item("Set Heat Levels", "\uE9CA", () => { Open(); _panel.EditLevels(); }));
@@ -427,29 +432,30 @@ public static class Program
             rec.Text = !on ? "Game History is Off" : now ? "Stop Saving This Game" : "Save This Game"; rec.Enabled = on && game != "";
             rec.ToolTipText = !on ? "Turn on Save Game History under Settings to save the numbers of your games." : game == "" ? "No game is open." : now ? $"{game} then leaves nothing in your game history this time. Its earlier games stay." : $"Adds the numbers of {game}, such as FPS and temperatures, to your game history. No video or screenshots.";  };
         items.Add(rec);
-        items.Add(DarkMenu.Item("Open Game History", "\uE838", () =>
+        items.Add(DarkMenu.Item("Open Game History Folder", "\uE838", () =>
         {
             System.IO.Directory.CreateDirectory(DataFolder);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DataFolder) { UseShellExecute = true });
         }));
         Line();
-        var bar = DarkMenu.Sub("Taskbar Numbers", "\uE90E", true); items.Add(bar); sub = bar.DropDownItems;
-        var show = Option("Show on Taskbar", _set.Strip, x => { _set.Strip = x; if (_strip != null) _strip.Wanted = x; }); sub.Add(show);
-        var hide = new Forms.ToolStripMenuItem("Blur Numbers") { ToolTipText = "Hides them until you point at them, like the small arrow beside them does." }; hide.Click += (_, _) => { _strip?.Toggle(); hide.Checked = _set.Blur; }; sub.Add(hide);
-        menu.Opening += (_, _) => { show.Text = Spot.Read(_set.Position).OnBar ? "Show on Taskbar" : "Show on Screen"; hide.Checked = _set.Blur; };
-        var where = DarkMenu.Sub("Show on Monitors", "", true); FillMonitors(where); sub.Add(where); menu.Opening += (_, _) => FillMonitors(where);
+        var bar = DarkMenu.Sub("Taskbar Settings", "\uE90E", true); items.Add(bar); sub = bar.DropDownItems;
+        menu.Opening += (_, _) => FillMonitors(bar.DropDownItems); FillMonitors(sub); Line();
+        var hide = new Forms.ToolStripMenuItem("Hide Until I Point at Them") { ToolTipText = "Leaves a soft glow in their place, like the small arrow beside the numbers does." }; hide.Click += (_, _) => { _strip?.Toggle(); hide.Checked = _set.Blur; }; sub.Add(hide);
+        menu.Opening += (_, _) => hide.Checked = _set.Blur;
         sub.Add(Option("Show Warning Colors", _set.StripColors, x => { _set.StripColors = x; if (_strip != null) _strip.Colors = x; }));
         var over = new Forms.ToolStripMenuItem("Show over Full-Screen Games") { ToolTipText = "Until you choose, this is on for a PC with one monitor.\nA few games cover the numbers anyway. Borderless or windowed full screen in the game's settings helps." };
         over.Click += (_, _) => { _set.OverGames = over.Checked = !over.Checked; _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };
         menu.Opening += (_, _) => over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1;
         sub.Add(over);
+        Line();
+        sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
         sub.Add(start);
         sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
         Line();
         sub.Add(Option("Overheating Alert", _set.HeatAlert, x => _set.HeatAlert = x, "A Windows notification when something stays too hot."));
         sub.Add(Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."));
-        sub.Add(Option("Monitor Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }));
+        sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nSome games hide their server. Then there is no ping on the taskbar, because it would be the wrong one."));
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();
         items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));
@@ -457,31 +463,50 @@ public static class Program
         Panel.MenuAsked += p => p.Hold(menu);
     }
 
-    /// Lists the monitors that have a taskbar, with a tick for those that show the numbers.
-    static void FillMonitors(Forms.ToolStripMenuItem to)
+    static readonly List<Forms.ToolStripItem> _monitorLines = new(); static readonly List<Action> _monitorTicks = new();
+    /// Puts the choice of monitors to work and updates the ticks.
+    static void ShowMonitors()
     {
-        var d = to.DropDownItems; while (d.Count > 0) { var old = d[0]; d.RemoveAt(0); old.Dispose(); }
-        var all = Strips.Monitors(); var ids = all.Select(m => m.Id).ToList(); var ticks = new List<Action>();
-        List<string> On() => Logic.ShowOn(ids, _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>());
-        Forms.ToolStripMenuItem Pick(string text, string tip, Func<bool> on, Action set)
-        {
-            var m = new Forms.ToolStripMenuItem(text) { Checked = on(), ToolTipText = tip }; ticks.Add(() => m.Checked = on());
-            m.Click += (_, _) => { set(); _set.Save(); _strip?.On(_set.EveryMonitor, _set.OffMonitors); foreach (var t in ticks) t(); }; return m;
-        }
-        d.Add(Pick("Every Monitor", "Also the ones you connect later.", () => _set.EveryMonitor && _set.OffMonitors is not { Count: > 0 }, () => { _set.EveryMonitor = true; _set.OffMonitors = null; }));
-        d.Add(Pick("Main Monitor Only", "The one Windows calls your main display.", () => !_set.EveryMonitor, () => { _set.EveryMonitor = false; _set.OffMonitors = null; }));
-        if (all.Count < 2) return;
-        d.Add(new Forms.ToolStripSeparator());
-        foreach (var (id, screen) in all.OrderBy(m => m.Screen.Bounds.X))
-            d.Add(Pick($"Monitor {new string(screen.DeviceName.Where(char.IsDigit).ToArray())}, {screen.Bounds.Width} × {screen.Bounds.Height}{(screen.Primary ? " (Main)" : "")}", "One monitor always shows them. To hide them everywhere, turn off Show on Taskbar.", () => On().Contains(id), () =>
-            {
-                var on = On(); if (on.Contains(id)) { if (on.Count == 1) return; on.Remove(id); } else on.Add(id);
-                var off = (_set.OffMonitors ?? new()).Where(m => !ids.Contains(m)).Concat(ids.Where(m => !on.Contains(m))).ToList(); // one that isn't connected now keeps its choice
-                _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null;
-            }));
+        _set.Save(); if (_strip != null) { _strip.On(_set.EveryMonitor, _set.OffMonitors); _strip.Wanted = _set.Strip; }
+        foreach (var t in _monitorTicks) t();
     }
 
-    /// The Windows menu lists every window, open or waiting for a game, with its choices.
+    /// Where the numbers show, at the top of Taskbar Settings: a tick for each monitor that has a taskbar, and one to hide them everywhere.
+    static void FillMonitors(Forms.ToolStripItemCollection d)
+    {
+        foreach (var old in _monitorLines) { d.Remove(old); old.Dispose(); }
+        _monitorLines.Clear(); _monitorTicks.Clear();
+        void Add(Forms.ToolStripItem i) { d.Insert(_monitorLines.Count, i); _monitorLines.Add(i); }
+        void Pick(string text, string? right, string tip, Func<bool> on, Action set)
+        {
+            var m = new Forms.ToolStripMenuItem(text) { ShortcutKeyDisplayString = right, Checked = on(), ToolTipText = tip }; _monitorTicks.Add(() => m.Checked = on());
+            m.Click += (_, _) => { set(); ShowMonitors(); }; Add(m);
+        }
+        var all = Strips.Monitors(); var ids = all.Select(m => m.Id).ToList(); ICollection<string> Off() => (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>();
+        if (all.Count < 2) Pick("Show Numbers", null, "Turn off to hide them. The DataHUD icon by the clock brings them back.", () => _set.Strip, () => _set.Strip = !_set.Strip);
+        else
+        {
+            Add(new Forms.ToolStripMenuItem("Show Numbers On") { Enabled = false });
+            var places = all.Select(m => m.Screen.Bounds).ToList(); var names = Logic.MonitorNames(places);
+            foreach (int i in Logic.MonitorOrder(places))
+            {
+                string id = ids[i];
+                Pick(names[i], all[i].Screen.Primary ? "Main" : null, $"{all[i].Screen.Bounds.Width} × {all[i].Screen.Bounds.Height}. Tick each monitor that should show the numbers.", () => _set.Strip && Logic.ShowOn(ids, _set.EveryMonitor, Off()).Contains(id), () =>
+                {
+                    var (show, off) = Logic.PickMonitor(ids, _set.Strip, _set.EveryMonitor, Off(), id);
+                    _set.Strip = show; _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null;
+                });
+            }
+            Pick("Hide Everywhere", null, "Click again to bring them back where they were. The DataHUD icon stays by the clock.", () => !_set.Strip, () => _set.Strip = !_set.Strip);
+        }
+        if (all.Count < Forms.Screen.AllScreens.Length)
+        {
+            var m = new Forms.ToolStripMenuItem("Missing a Monitor?") { ToolTipText = "The numbers need a taskbar there. This opens Windows Settings: under Taskbar Behaviors, turn on Show My Taskbar on All Displays." };
+            m.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }); Add(m);
+        }
+    }
+
+    /// The Extra Windows menu lists every window, open or waiting for a game, with its choices.
     static void FillWindows(Forms.ToolStripMenuItem to)
     {
         var d = to.DropDownItems; while (d.Count > 1) { var old = d[1]; d.RemoveAt(1); old.Dispose(); }

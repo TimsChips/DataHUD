@@ -18,6 +18,7 @@ public record Sample
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
+    public bool Played; // that program is surely a game, and not just something that draws frames
     public NetStats? Net;
     public bool PingOn;
     public bool HwinfoOk;
@@ -104,13 +105,12 @@ public static class Logic
         string n = sensor[(a + 1)..b]; return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
     }
 
-    /// The strip shows the game's own server when it can be found, and says so: G-PING instead of PING, and which server when pointed at.
-    /// In a game without a known server it says NET PING, so nobody takes it for the game's.
-    public static (double? ms, string label, string tip) StripPing(Sample s)
+    /// The ping on the strip. In a game it is the game's own, or it isn't there at all: the internet ping is lower than what the game shows, and people took it for a wrong number.
+    public static (bool Show, double? Ms, string Tip) StripPing(Sample s)
     {
         string net = s.Ping is { } p ? $"{p:0} ms" : "no answer", near = s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}";
-        return s.GamePing is { } g ? (g, "G-PING", $"Game ping: {g:0} ms\n{(s.Server == "" ? $"Measured by {s.ServerOf} itself." : $"To the server {s.ServerOf} is connected to, {s.Server}.")}\n\nInternet ping: {net}") : (s.Ping, s.ServerOf == "" ? "PING" : "NET PING", $"Internet ping: {net}{(s.ServerOf == "" ? "" : $", not the ping of {s.ServerOf}")}\nTo 1.1.1.1, {near}.\n\n" + (s.ServerOf == "" ? "While you play online, this changes to G-PING and shows the ping to your game's own server, if DataHUD can find it."
-            : $"DataHUD sees no server for {s.ServerOf} right now. You may be in a menu, or the game hides its server, as many shooters do. In a match, trust the ping the game itself shows; it is probably higher."));
+        if (s.GamePing is { } g) return (s.PingOn, g, $"Ping to your game: {g:0} ms\n{(s.Server == "" ? $"Measured by {s.ServerOf} itself." : $"To the server {s.ServerOf} is connected to, {s.Server}.")}\n\nInternet ping: {net}");
+        return (s.PingOn && !(s.Played && s.ServerOf != ""), s.Ping, $"Internet ping: {net}\nTo 1.1.1.1, {near}.\n\nIn a game, this shows the ping to the game's own server. If the game hides its server, the ping leaves the taskbar until you close the game.");
     }
     /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.
     public static bool? Chosen(bool? now, bool old) => now ?? (old ? true : null);
@@ -123,9 +123,45 @@ public static class Logic
         return on.Count > 0 ? on : all.Take(1).ToList();
     }
 
+    /// One click on a monitor in the menu. While hidden, it brings the numbers back on just that one. Turning off the last one hides them and remembers it.
+    public static (bool Show, List<string> Off) PickMonitor(IReadOnlyList<string> all, bool shown, bool every, ICollection<string> off, string id)
+    {
+        var on = ShowOn(all, every, off); bool show = true;
+        if (!shown) on = new() { id }; else if (!on.Contains(id)) on.Add(id); else if (on.Count > 1) on.Remove(id); else show = false;
+        return (show, off.Where(m => !all.Contains(m)).Concat(all.Where(m => !on.Contains(m))).ToList()); // one that isn't connected now keeps its choice
+    }
+
+    /// What people call their monitors, from where they stand in Windows' display settings. Counted from the left when two would get the same name.
+    public static List<string> MonitorNames(IReadOnlyList<System.Drawing.Rectangle> all)
+    {
+        string[]? Line(Func<System.Drawing.Rectangle, int> from, Func<System.Drawing.Rectangle, int> to, string[] names)
+        {
+            var o = Enumerable.Range(0, all.Count).OrderBy(i => from(all[i])).ToList(); for (int i = 1; i < o.Count; i++) if (from(all[o[i]]) < to(all[o[i - 1]])) return null;
+            var r = new string[all.Count]; for (int i = 0; i < o.Count; i++) r[o[i]] = names[i == 0 ? 0 : i == o.Count - 1 ? 2 : 1] + " Monitor"; return r;
+        }
+        var said = all.Count is 2 or 3 ? Line(r => r.Left, r => r.Right, new[] { "Left", "Middle", "Right" }) ?? Line(r => r.Top, r => r.Bottom, new[] { "Top", "Middle", "Bottom" }) : null;
+        if (said != null) return said.ToList();
+        // Any other arrangement: which third of the whole each one's middle is in.
+        string Third(Func<System.Drawing.Rectangle, double> mid, double least, string low, string high, System.Drawing.Rectangle r)
+        {
+            double a = all.Min(mid), b = all.Max(mid); if (b - a < least) return ""; double x = (mid(r) - a) / (b - a); return x < 1 / 3.0 ? low : x > 2 / 3.0 ? high : "Middle";
+        }
+        var at = all.Select(r => (Third(q => q.Top + q.Height / 2.0, all.Count == 0 ? 0 : all.Min(q => q.Height) / 2.0, "Top", "Bottom", r) + " " + Third(q => q.Left + q.Width / 2.0, all.Min(q => q.Width) / 2.0, "Left", "Right", r)).Trim().Replace("Middle Middle", "Middle") + " Monitor").ToList();
+        if (all.Count > 1 && at.Distinct().Count() == at.Count) return at;
+        var order = Enumerable.Range(0, all.Count).OrderBy(i => all[i].Left).ThenBy(i => all[i].Top).ToList(); return all.Select((_, i) => $"Monitor {order.IndexOf(i) + 1} from Left").ToList();
+    }
+
+    /// The order to list them in: the top row first, each row from the left.
+    public static List<int> MonitorOrder(IReadOnlyList<System.Drawing.Rectangle> all)
+    {
+        var names = MonitorNames(all); return Enumerable.Range(0, all.Count).OrderBy(i => names[i].StartsWith("Top") ? 0 : names[i].StartsWith("Bottom") ? 2 : 1).ThenBy(i => all[i].Left).ThenBy(i => all[i].Top).ToList();
+    }
+
     /// Whether the numbers stay while something full screen covers the taskbar. The user's own choice counts first.
     /// Without one they stay over games when there is no second monitor to see them on. Hidden numbers never show there.
     public static bool StaysOver(bool? chosen, int monitors, bool game, bool hidden) => !hidden && (chosen ?? (monitors == 1 && game));
+    /// Whether a drag has ended without the strip hearing of it. A game can take the mouse and keep the release to itself, and the strip would wait for it forever.
+    public static bool DragOver(long quietMs, bool held) => !held && quietMs > 1000;
     public static (string, Level) PingWord(double? ms, double? lost) => ms == null ? ("No Answer", Level.High) : lost >= 3 ? ("Dropping Out", Level.High) : ms < 40 ? ("Fast", Level.Good) : ms < 90 ? ("Fine", Level.Good) : ("Slow", Level.Warn);
 
     /// A chart scale with round numbers that fits lo to hi closely. It never covers less than `least`, so a small wobble can't look like a big jump.

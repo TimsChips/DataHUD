@@ -8,9 +8,9 @@ Install
 -------
 1. Right-click the zip and choose Extract All.
 2. Open the new folder and double-click DataHUD Setup.
-3. Choose Install. If you don't have HWiNFO64 yet, Setup opens its download page and waits while you install it.
-   Take the installer, not the portable version, and keep the choices it suggests.
-4. Choose Finish Setup if it asks, then Yes when Windows asks for permission.
+3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
+   To get it yourself instead, take the installer, not the portable version, and keep the choices it suggests.
+4. Choose Yes when Windows asks for permission: once to install HWiNFO64 and once to set it up.
 
 Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
 If you trust the person who sent it, choose More info, then Run anyway.
@@ -29,7 +29,8 @@ You need 64-bit Windows 10 or 11 and an internet connection.
 What Setup Does
 ---------------
 - Installs DataHUD and starts it with Windows.
-- Opens the download page of HWiNFO64 if you don't have it. DataHUD gets CPU temperature and FPS from it.
+- Offers to install HWiNFO64 with Windows' own installer (winget) if you don't have it. It does so only when you choose
+  Install HWiNFO64, or you can get it yourself from its maker. DataHUD gets CPU temperature and FPS from it.
 - Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized.
   Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
   HWiNFO64 runs as administrator, which it needs to read the sensors.
@@ -45,18 +46,19 @@ Using It
   second monitor. Open up to eight. Drag a window to move it, drag its bottom right corner to resize it, and click the
   pin to keep it in front. Always Open windows stay until you close them and come back the next time DataHUD starts.
   Only in Games windows open by themselves about ten seconds into a game and close when the game does. Put one where
-  you want it, then click Done. You can change the choice at the top of the window. Windows in the right-click menu
+  you want it, then click Done. You can change the choice at the top of the window. Extra Windows in the right-click menu
   lists them all, also the ones waiting for a game.
 - Click the small arrow at the right end of the strip: hide or show the numbers.
 - With one monitor, the numbers stay on top of full-screen games, unless you hide them. To turn that off,
-  right-click them and choose Taskbar Numbers, then Show over Full-Screen Games. A few games cover them anyway; borderless full screen in the game helps.
+  right-click them and choose Taskbar Settings, then Show over Full-Screen Games. A few games cover them anyway; borderless full screen in the game helps.
 - With several monitors, the strip shows on every one that has a taskbar. It hides only where a game is
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
-  To choose which monitors show the numbers, right-click them and choose Taskbar Numbers, then Show on Monitors.
+  To choose which monitors show the numbers, or to hide them, right-click them, choose Taskbar Settings and tick them there.
 - Drag the numbers to move them: along the taskbar, or anywhere on the screen.
   By the Clock puts them back. The pencil has the same spots under Taskbar.
-- Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Numbers and Settings.
+- Can't find the numbers? Right-click the DataHUD icon by the clock, then Taskbar Settings, Bring Numbers Back.
+- Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
   Turn off Show Warning Colors to keep the strip white even when something overheats.
 - Click the pencil at the top of the panel to customize. Cards moves and hides cards, Theme changes the colors,
   and Taskbar picks which numbers show and where. Reset Layout, next to the pencil, puts cards and numbers back.
@@ -91,10 +93,10 @@ Using It
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
 - Hover over anything in the panel for an explanation.
-- G-PING on the strip is the ping to your game's own server, when DataHUD can find it, for example in Rocket League,
-  Fortnite and Old School RuneScape. PING is the trip to 1.1.1.1, a server near you, which is lower than the ping a
-  game shows. Many shooters, such as Valorant and Marvel Rivals, hide their server. The strip then says NET PING, and the ping the
-  game itself shows is the one to trust. Point at the number to see which server it is.
+- In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite and Old
+  School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
+  such as Valorant and Marvel Rivals, hide their server. The strip then shows no ping, because it would be the wrong
+  one; use the ping the game itself shows. Point at the number to see which server it is.
 - Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click
   a process to open its folder, or to search for its name on Google in your browser.
@@ -120,14 +122,14 @@ your PC's name, and it is never sent anywhere by itself.
 
 If You Closed Setup Before HWiNFO64 Was Ready
 ---------------------------------------------
-Install it from https://www.hwinfo.com/download/ and run DataHUD Setup again, or open the panel and follow the message there.
+Open the panel and choose Install HWiNFO64. Or get it from https://www.hwinfo.com/download/ and the panel offers to set it up.
 
 
 Privacy
 -------
 DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
-sets up, starts or restarts HWiNFO64 only when you click that button.
+installs, sets up, starts or restarts HWiNFO64 only when you click that button.
 
 Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which

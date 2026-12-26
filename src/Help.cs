@@ -36,6 +36,18 @@ public static class Hwinfo
 
     public static State Check(bool sharing, bool cpuTemp) => sharing ? cpuTemp ? State.Fine : State.NoCpuTemp : Running ? State.NotSharing : Find() != null ? State.Closed : State.Missing;
 
+    /// Installs it with Windows' own installer (winget), in a window people can follow and close. Only ever after a click. Null when this PC has no winget.
+    public static async Task<bool?> Install(string job = "install --silent")
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("winget.exe", job + " --id REALiX.HWiNFO --exact --source winget --accept-source-agreements") { UseShellExecute = true });
+            if (p != null) await p.WaitForExitAsync();
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+        return Find() != null;
+    }
+
     /// Uses the task that starts it with Windows, which needs no permission prompt; otherwise opens it the normal way.
     public static async Task<bool> Start()
     {
@@ -57,7 +69,7 @@ public sealed partial class Panel
     // ---- when readings are missing ----
 
     readonly TextBlock _helpTitle = T("", 13, Text, true), _helpWords = T("", 12.5, Theme.Words);
-    readonly Button _helpGo = SmallButton("");
+    readonly Button _helpGo = SmallButton(""), _helpPage = SmallButton("Open Download Page");
     Border _help = null!;
     Hwinfo.State _helpFor = Hwinfo.State.Fine;
     bool _fresh; // HWiNFO64 was missing earlier, so it has just been installed
@@ -67,12 +79,12 @@ public sealed partial class Panel
 
     Border BuildHelp()
     {
-        _helpGo.Background = Theme.Button; _helpGo.Margin = new Thickness(0, 9, 0, 0); _helpGo.HorizontalAlignment = HorizontalAlignment.Left;
+        _helpGo.Background = Theme.Button; _helpGo.Margin = new Thickness(0); _helpPage.Click += (_, _) => OpenPage();
         _helpWords.Margin = new Thickness(0, 4, 0, 0); _helpWords.LineHeight = 18;
         _helpGo.Click += async (_, _) =>
         {
             if (_helpFor == Hwinfo.State.NoCpuTemp) { _ = CheckUpdates(true, null); return; }
-            if (_helpFor == Hwinfo.State.Missing) { OpenPage(); return; }
+            if (_helpFor == Hwinfo.State.Missing) { _ = InstallHwinfo(); return; }
             if (_helpFor is Hwinfo.State.NotSharing or Hwinfo.State.New)
             {
                 // Restarting only ever happens on a click: its maker wants sharing turned back on by hand in the free version.
@@ -97,7 +109,7 @@ public sealed partial class Panel
         return _help = new Border
         {
             Visibility = Visibility.Collapsed, BorderBrush = Colors[Level.Warn], BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 10, 13, 11), Margin = new Thickness(0, 12, 0, 0),
-            Child = new StackPanel { Children = { _helpTitle, _helpWords, _helpGo } }
+            Child = new StackPanel { Children = { _helpTitle, _helpWords, new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0), Children = { _helpGo, _helpPage } } } }
         };
     }
 
@@ -121,12 +133,12 @@ public sealed partial class Panel
         (string title, string words, string go) = now switch
         {
             Hwinfo.State.Closed => ("HWiNFO64 isn't Running", "CPU temperature, FPS and most sensors come from it. Start it and they'll be back in a few seconds.", "Start HWiNFO64"),
-            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. Get the installer, not the portable version, from its maker's page. DataHUD then offers to set it up.", "Open Download Page"),
+            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission twice. It's free for personal use.", "Install HWiNFO64"),
             Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
             Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
             _ => ("", "", "")
         };
-        _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible;
+        _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _helpPage.Visibility = now == Hwinfo.State.Missing ? Visibility.Visible : Visibility.Collapsed;
     }
 }

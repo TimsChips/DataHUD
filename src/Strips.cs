@@ -84,6 +84,9 @@ public sealed class Strips
         return l;
     }
 
+    /// Starts over with new strips, whatever state the old ones were in.
+    public void Renew() { foreach (var s in _all) s.Close(); _all.Clear(); Sync(); }
+
     public void Arrange(Layout l) { _layout = l; foreach (var s in _all) { s.Arrange(l); if (_last is { } x) s.Update(x.s, x.v, x.raw); } }
     public void Toggle() => ToggleClicked?.Invoke();
     public void SetHidden(bool on) { _hidden = on; foreach (var s in _all) s.SetHidden(on); }
