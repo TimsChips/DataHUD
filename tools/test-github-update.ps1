@@ -9,7 +9,7 @@ Start-Process (Get-ChildItem "$Work\old" -Recurse -Filter "*Setup.exe").FullName
 "installed: $((Get-Item $exe).VersionInfo.ProductVersion)"
 [IO.File]::WriteAllText("$Work\data\settings.json", '{"Strip":false,"Ping":false,"CheckUpdates":false,"StripText":"#FF8AD8"}')
 $p = Start-Process $exe "--data `"$Work\data`" --feed github --test-root `"$root`" --test-key $key --update-now" -PassThru; $t = Get-Date
-for ($i = 0; $i -lt 120; $i++) { Start-Sleep -Milliseconds 500; if ((Test-Path "$Work\data\update.txt") -or ($p.HasExited -and (Mine | Where-Object { $_.Path -eq $exe }))) { break } }
+for ($i = 0; $i -lt 120; $i++) { Start-Sleep -Milliseconds 500; if ((Test-Path "$Work\data\update.txt") -or ($p.HasExited -and (Mine | Where-Object { $_.Path -eq $exe -and $_.Id -ne $p.Id }))) { break } }
 "now: $((Get-Item $exe).VersionInfo.ProductVersion) after $([int]((Get-Date) - $t).TotalSeconds)s; old copy closed $($p.HasExited); new copy running $(@(Mine | Where-Object { $_.Path -eq $exe }).Count -eq 1); problem: $(Get-Content "$Work\data\update.txt" -ea 0)"
 "program sha256: $((Get-FileHash $exe).Hash.ToLower())"
 Start-Sleep 5; "settings kept: $((Get-Content "$Work\data\settings.json" -Raw) -match 'FF8AD8'); download removed: $(-not (Test-Path "$env:TEMP\DataHUD Update"))"

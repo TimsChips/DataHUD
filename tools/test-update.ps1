@@ -15,7 +15,7 @@ for ($i = 0; $i -lt 40 -and -not (Test-Path "$Work\data\update.txt"); $i++) { St
 "wrong fingerprint: $(Get-Content "$Work\data\update.txt" -ea 0); still $((Get-Item $exe).VersionInfo.ProductVersion), still running $(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force; Start-Sleep 1
 Feed (Get-FileHash $New).Hash.ToLower(); $p = Start-Process $exe "$run --update-now" -PassThru; $t = Get-Date
-for ($i = 0; $i -lt 90; $i++) { Start-Sleep -Milliseconds 500; if ($p.HasExited -and (Mine | Where-Object { $_.Path -eq $exe })) { break } }
+for ($i = 0; $i -lt 90; $i++) { Start-Sleep -Milliseconds 500; if ($p.HasExited -and (Mine | Where-Object { $_.Path -eq $exe -and $_.Id -ne $p.Id })) { break } }
 "updated: $((Get-Item $exe).VersionInfo.ProductVersion) after $([int]((Get-Date) - $t).TotalSeconds)s; old copy closed $($p.HasExited); new copy running $(@(Mine | Where-Object { $_.Path -eq $exe }).Count -eq 1)"
 Start-Sleep 5; "settings kept: $((Get-Content "$Work\data\settings.json" -Raw) -match 'FF8AD8'); apps list says $((Get-ItemProperty "HKCU:\$key\Uninstall\DataHUD").DisplayVersion); download removed: $(-not (Test-Path "$env:TEMP\DataHUD Update"))"
 Mine | ForEach-Object { Stop-Process -Id $_.Id -Force }; Remove-Item "HKCU:\$key" -Recurse; Start-Sleep 1; Remove-Item $Work -Recurse -Force
