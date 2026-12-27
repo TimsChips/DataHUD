@@ -459,7 +459,7 @@ public sealed partial class Panel : Window
             else if (a[0] == "fun") FunChosen?.Invoke(a[1].Replace('_', ' ')); else if (a[0] == "send") Critters.Send(a[1].Replace('_', ' ')); else if (a[0] == "poke") Critters.PokeFirst(); else if (a[0] == "play") Critters.Play(a[1], new[] { "Hamster" }); else if (a[0] == "gallery") Critters.Gallery(); else if (a[0] == "play" && _sessionsView.Tag is SessionLog plays) OpenPlay(plays.Past[^int.Parse(a[1])].Start, plays);
             else if (a[0] == "bubble") All.Press(a[1]);
             else if (a[0] == "newstats") ShowStats(new(a[1], "", 0, ""));
-            else if (a[0] == "updated") SayUpdated("1.0.0");
+            else if (a[0] == "updated") SayUpdated("1.0.0"); else if (a[0] == "offerlite") OfferLite(true); else if (a[0] == "switched") SaySwitched();
             else if (a[0] == "reopened") SayReopened(Environment.ProcessPath!);
             else if (a[0] == "realcheck") _ = CheckUpdates(true, null);
             else if (a[0] == "update") _ = CheckUpdates(a[1] != "quiet", a.Length > 4 ? a[4] : null, null, new(a[2] == "none" ? null : a[2], a[3] == "none" ? null : a[3]));

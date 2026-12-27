@@ -25,7 +25,8 @@ The newest version is always at https://github.com/TimsChips/DataHUD/releases
 
 You need 64-bit Windows 10 or 11 and an internet connection.
 
-Want only the numbers, with less memory? DataHUD Lite is a separate, much smaller download on the same page.
+Want only the numbers, with less memory? Right-click the numbers and choose
+Switch to DataHUD Lite. It takes the place of this one. Your settings and game history stay, and its menu switches back.
 
 
 What Setup Does

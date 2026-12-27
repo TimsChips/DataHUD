@@ -23,15 +23,16 @@ static class LiteTests
         C("HWiNFO64 stopped", Program.Cells(S(null), none, true, false, true)[0].Label == Strip.Broken); C("restarting", Program.Cells(S(null), none, true, true, true)[0].Label == "RESTARTING…");
         C("turned off", Ids(Program.Cells(S(), new() { "CPU %", "GPU %", "VRAM", "PING" }, false, false, true)) == "CPU GPU RAM");
         var game = S(); game.Fps = 141; game.InGame = true; C("FPS in games", Program.Cells(game, none, false, false, true).Any(c => c.Id == "FPS" && c.Value == "141")); C("no FPS after a game", Program.Cells(game, none, false, false, false).All(c => c.Id != "FPS"));
+        Look.Theme = "Light"; bool light = Look.AppsLight; Look.Theme = "Dark"; C("light and dark can be chosen", light && !Look.AppsLight); Look.Theme = "";
         var ping = S(); ping.PingOn = false; C("ping off", Program.Cells(ping, none, false, false, true).All(c => c.Id != "PING"));
         Degrees.F = true; C("Fahrenheit", Program.Cells(S(100), none, false, false, true)[0].Value == "212"); Degrees.F = false;
 
         C("fine", J(S()) is { Title: "Running Smoothly", Detail: "Temperatures are fine." }); C("says only what it knows", J(S(null)).Detail == "The GPU temperature is fine." && J(S(null, null)).Detail == "Nothing is holding your PC back.");
         C("too hot", J(S(99)).Title == "CPU is Overheating" && J(S(null, 95)).Level >= Level.High); C("no HWiNFO64 is no problem", J(S(null)).Level == Level.Good);
 
-        var set = new Settings(dir) { Hidden = true, F = true, OverGames = true, Skipped = "1.2.3" }; set.Off.Add("RAM"); set.OffMonitors.Add(@"\\?\DISPLAY#A=B"); set.Spots[@"\\?\DISPLAY#C"] = 0.25; set.Save(); set.Save();
-        var got = new Settings(dir); C("settings come back", got is { Hidden: true, F: true, OverGames: true, Skipped: "1.2.3", CheckUpdates: true } && got.Off.SetEquals(new[] { "VRAM", "RAM" }) && got.OffMonitors.Contains(@"\\?\DISPLAY#A=B") && got.Spots[@"\\?\DISPLAY#C"] == 0.25);
-        File.WriteAllText(Path.Combine(dir, "settings.txt"), "Hidden\n=\nSpot x=9\nSpot y=NaN\nNumbersOff=,,what\n\0\0\u0001=1\nPing=0"); got = new Settings(dir); C("broken settings are skipped", !got.Hidden && got.Spots.Count == 0 && got.Off.Count == 0 && !got.Ping); File.Delete(Path.Combine(dir, "settings.txt"));
+        var set = new Settings(dir) { Hidden = true, F = true, OverGames = true, Skipped = "1.2.3", Theme = "Dark" }; set.Off.Add("RAM"); set.OffMonitors.Add(@"\\?\DISPLAY#A=B"); set.Spots[@"\\?\DISPLAY#C"] = 0.25; set.Save(); set.Save();
+        var got = new Settings(dir); C("settings come back", got is { Hidden: true, F: true, OverGames: true, Skipped: "1.2.3", Theme: "Dark", CheckUpdates: true } && got.Off.SetEquals(new[] { "VRAM", "RAM" }) && got.OffMonitors.Contains(@"\\?\DISPLAY#A=B") && got.Spots[@"\\?\DISPLAY#C"] == 0.25);
+        File.WriteAllText(Path.Combine(dir, "settings.txt"), "Hidden\n=\nTheme=Pink\nSpot x=9\nSpot y=NaN\nNumbersOff=,,what\n\0\0\u0001=1\nPing=0"); got = new Settings(dir); C("broken settings are skipped", !got.Hidden && got.Spots.Count == 0 && got.Off.Count == 0 && got.Theme == "" && !got.Ping); File.Delete(Path.Combine(dir, "settings.txt"));
 
         string sha = new string('a', 64); byte[] Feed(string url, string digest, string sig = "https://github.com/TimsChips/DataHUD/releases/download/v9.0.0/DataHUD-Lite.zip.sig", string name = "DataHUD-Lite.zip") => Encoding.UTF8.GetBytes($$"""{"tag_name":"v9.0.0","assets":[{"name":"DataHUD-Setup.zip","browser_download_url":"x","digest":"y"},{"name":"{{name}}","browser_download_url":"{{url}}","digest":"{{digest}}"},{"name":"DataHUD-Lite.zip.sig","browser_download_url":"{{sig}}"}]}""");
         const string Good = "https://github.com/TimsChips/DataHUD/releases/download/v9.0.0/DataHUD-Lite.zip";

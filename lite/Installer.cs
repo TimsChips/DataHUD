@@ -10,11 +10,11 @@ namespace DataHUD;
 /// Puts DataHUD Lite in the user's own programs folder and takes it out again. Needs no administrator rights. Tests pass a folder and a registry key of their own.
 sealed class Installer
 {
-    public const string Name = "DataHUD Lite"; public readonly string Folder, Exe; readonly string _menu, _run, _apps; readonly bool _test;
+    public const string Name = "DataHUD Lite"; public readonly string Folder, Exe; public readonly OtherOne Full; readonly string _menu, _run, _apps; readonly bool _test;
     public Installer(string? root = null, string? key = null)
     {
         _test = root != null; Folder = _test ? Path.Combine(root!, Name) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name); Exe = Path.Combine(Folder, Name + ".exe");
-        _menu = _test ? Path.Combine(root!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); string at = _test ? key + "\\" : @"Software\Microsoft\Windows\CurrentVersion\"; _run = at + "Run"; _apps = at + @"Uninstall\" + Name;
+        _menu = _test ? Path.Combine(root!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); string at = _test ? key + "\\" : @"Software\Microsoft\Windows\CurrentVersion\"; _run = at + "Run"; _apps = at + @"Uninstall\" + Name; Full = new OtherOne("DataHUD", root, key);
     }
     public bool Installed => File.Exists(Exe);
     public bool Here => string.Equals(Environment.ProcessPath, Exe, StringComparison.OrdinalIgnoreCase);
@@ -25,13 +25,13 @@ sealed class Installer
         set { using var k = Registry.CurrentUser.CreateSubKey(_run); if (value) k.SetValue(Name, $"\"{Exe}\" --startup"); else k.DeleteValue(Name, false); }
     }
 
-    /// start: whether it starts with Windows. Null leaves that as it is, for an update.
+    /// start: whether it starts with Windows. Null leaves that as it is, for an update. Without an update it was chosen in Setup, so it takes the place of the full DataHUD.
     public void Install(bool? start)
     {
         CloseRunning(); try { if (Directory.Exists(Leftover)) Directory.Delete(Leftover, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Directory.CreateDirectory(Folder); Directory.CreateDirectory(_menu);
         if (!Here) { using (var a = File.OpenRead(Environment.ProcessPath!)) using (var b = File.Create(Exe + ".new")) a.CopyTo(b); File.Move(Exe + ".new", Exe, true); } // next to the old one first, so a full disk can't leave half a program behind
-        if (start is { } s) Starts = s;
+        if (start is { } s) { Starts = s; Full.Remove(); }
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); dynamic link = shell.CreateShortcut(Path.Combine(_menu, Name + ".lnk")); link.TargetPath = Exe; link.Save();
         using var u = Registry.CurrentUser.CreateSubKey(_apps);
         foreach (var (name, value) in new[] { ("DisplayName", Name), ("DisplayIcon", Exe), ("InstallLocation", Folder), ("Publisher", "DataHUD"), ("DisplayVersion", Updater.Mine), ("UninstallString", $"\"{Exe}\" --uninstall") }) u.SetValue(name, value);

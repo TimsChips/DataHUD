@@ -13,7 +13,7 @@ namespace DataHUD;
 /// Tests pass a folder and a registry key of their own, so they never touch the real install.
 public sealed class Installer
 {
-    public readonly string Folder, Exe;
+    public readonly string Folder, Exe; public readonly OtherOne Lite;
     readonly string _menu, _run, _apps; readonly bool _test;
 
     public Installer(string? testRoot = null, string? testKey = null)
@@ -23,12 +23,18 @@ public sealed class Installer
         _menu = _test ? Path.Combine(testRoot!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         string root = _test ? $@"{testKey}\" : @"Software\Microsoft\Windows\CurrentVersion\";
         _run = root + "Run"; _apps = root + "Uninstall";
-        Exe = Path.Combine(Folder, "DataHUD.exe");
+        Exe = Path.Combine(Folder, "DataHUD.exe"); Lite = new OtherOne("DataHUD Lite", testRoot, testKey);
     }
 
     public bool Installed => File.Exists(Exe);
+    public bool Starts
+    {
+        get { using var k = Registry.CurrentUser.OpenSubKey(_run); return k?.GetValue("DataHUD") != null; }
+        set { using var k = Registry.CurrentUser.CreateSubKey(_run); if (value) k.SetValue("DataHUD", $"\"{Exe}\""); else k.DeleteValue("DataHUD", false); }
+    }
 
-    public void Install()
+    /// instead: chosen in Setup, so this one takes the place of DataHUD Lite. An update only turns Lite off, so the two never run together.
+    public void Install(bool instead)
     {
         bool again = Installed; CloseRunning();
         try { if (Directory.Exists(Leftover)) Directory.Delete(Leftover, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -41,7 +47,7 @@ public sealed class Installer
             File.Move(part, Exe, true);
         }
         using (var k = Registry.CurrentUser.CreateSubKey(_run)) if (!again || k.GetValue("DataHUD") != null) k.SetValue("DataHUD", $"\"{Exe}\""); // an update leaves "Start with Windows" off if the user turned it off
-        Link(Path.Combine(_menu, "DataHUD.lnk"));
+        Link(Path.Combine(_menu, "DataHUD.lnk")); if (instead) Lite.Remove(); else Lite.TurnOff();
         using var u = Registry.CurrentUser.CreateSubKey(_apps + @"\DataHUD");
         foreach (var (name, value) in new[] { ("DisplayName", "DataHUD"), ("DisplayIcon", Exe), ("InstallLocation", Folder), ("Publisher", "DataHUD"), ("DisplayVersion", SelfUpdate.Mine), ("UninstallString", $"\"{Exe}\" --uninstall") }) u.SetValue(name, value);
         u.SetValue("EstimatedSize", (int)(new FileInfo(Exe).Length / 1024)); u.SetValue("NoModify", 1); u.SetValue("NoRepair", 1);

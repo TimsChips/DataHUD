@@ -37,7 +37,9 @@ Using It
 - When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many.
 - With one monitor the numbers stay on top of full-screen games. Show over Full-Screen Games changes that.
 - If the taskbar says CLICK TO RESTART HWINFO64, click it. The free HWiNFO64 stops sharing after 12 hours.
-- If the full DataHUD is open too, DataHUD Lite hides until you close it.
+- Right-click, then Theme: Light, Dark or Windows Theme.
+- Want charts, apps and game history? Right-click the numbers and choose Switch to the Full DataHUD.
+  It takes the place of Lite. Your settings stay, and its menu switches back.
 
 
 Want More?

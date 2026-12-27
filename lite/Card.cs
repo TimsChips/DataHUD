@@ -67,7 +67,7 @@ sealed class Card : Form
 
     void Line(Graphics g, float y, string text, string right, Action? go)
     {
-        float k = _k; var r = new RectangleF(12 * k, y * k, 348 * k, 36 * k); int n = _buttons.Count; Look.Fill(g, r, 7 * k, go != null && _over == n ? _l.Lit : _l.Tile); Look.Say(g, Cut(g, text, Look.Type(12.5 * k), 270 * k), Look.Type(12.5 * k), _l.Ink, 24 * k, (y + 9.5) * k);
+        float k = _k; var r = new RectangleF(12 * k, y * k, 348 * k, 36 * k); int n = _buttons.Count; Look.Fill(g, r, 7 * k, go != null && _over == n ? _l.Lit : _l.Tile); Look.Say(g, Cut(g, text, Look.Type(12.5 * k), (right == "" ? 326 : 270) * k), Look.Type(12.5 * k), _l.Ink, 24 * k, (y + 9.5) * k);
         if (right != "") Look.Say(g, right, Look.Type(12.5 * k, true), Look.Of(Level.Info, _l.Light), 348 * k, (y + 9.5) * k, 1); if (go != null) _buttons.Add((r, go));
     }
 

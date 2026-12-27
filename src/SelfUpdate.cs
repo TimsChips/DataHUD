@@ -14,12 +14,12 @@ namespace DataHUD;
 /// Finds, downloads and installs a newer DataHUD from its GitHub releases. Only ever installs after a click.
 public static class SelfUpdate
 {
-    const string Repo = "TimsChips/DataHUD", Asset = "DataHUD-Setup.zip", Program = "DataHUD Setup.exe";
+    const string Repo = "TimsChips/DataHUD", Asset = "DataHUD-Setup.zip", Program = "DataHUD Setup.exe", Small = "DataHUD-Lite.zip", SmallProgram = "DataHUD Lite.exe";
     public const string Page = "https://github.com/" + Repo + "/releases/latest";
     /// The project's number on GitHub. Unlike the owner's name it never changes, and nobody else can take it.
     static string _feed = "https://api.github.com/repositories/1512116384/releases/latest", _from = "";
     static string[] _test = Array.Empty<string>(); static bool _local;
-    static string Temp => Path.Combine(Path.GetTempPath(), "DataHUD Update");
+    static string Temp => Path.Combine(Path.GetTempPath(), "DataHUD Update"); static string SmallTemp => Path.Combine(Path.GetTempPath(), "DataHUD Lite Update"); // the names both versions use, so whichever is left tidies up
     public static string Note = "";
 
     /// The public half of the key that signs releases. The private half never leaves its maker's PC, so a stolen GitHub account can't send anyone an update.
@@ -28,42 +28,43 @@ public static class SelfUpdate
     public sealed record Release(string Version, string Url, long Size, string Sha256, string? Signature = null);
     public static string Mine { get; } = typeof(SelfUpdate).Assembly.GetName().Version!.ToString(3);
 
-    /// Null when GitHub can't be reached or its answer makes no sense.
-    public static async Task<Release?> Check()
+    /// Null when GitHub can't be reached or its answer makes no sense. lite: looks for DataHUD Lite, to switch to it.
+    public static async Task<Release?> Check(bool lite = false)
     {
         try
         {
             string json;
             if (_local) json = File.ReadAllText(_feed);
             else { using var web = Web(); web.Timeout = TimeSpan.FromSeconds(20); json = await web.GetStringAsync(_feed); }
-            return Read(json, _from);
+            return Read(json, _from, lite);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     /// The answer already comes from this project's number, so any owner name is fine, but only on GitHub and only a DataHUD release.
-    static bool Ours(string url, string from) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-Setup\.zip\z");
+    static bool Ours(string url, string from, bool lite) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-" + (lite ? "Lite" : "Setup") + @"\.zip\z");
 
     /// The version is signed too, so an older release can't be passed off as a new one.
-    public static bool Signed(string version, string sha256, string? signature, string key = Key)
+    public static bool Signed(string version, string sha256, string? signature, string key = Key, bool lite = false)
     {
         try
         {
             using var k = ECDsa.Create(); k.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
-            return k.VerifyData(System.Text.Encoding.UTF8.GetBytes($"DataHUD {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()), HashAlgorithmName.SHA256);
+            return k.VerifyData(System.Text.Encoding.UTF8.GetBytes($"DataHUD{(lite ? " Lite" : "")} {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()), HashAlgorithmName.SHA256);
         }
         catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
     }
 
     /// Only accepts a file from this project's own releases, with a fingerprint to check it against.
-    public static Release? Read(string json, string from)
+    public static Release? Read(string json, string from, bool lite = false)
     {
+        string name = lite ? Small : Asset;
         using var d = JsonDocument.Parse(json); var r = d.RootElement;
         string S(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         string version = S(r, "tag_name").TrimStart('v'); if (!System.Version.TryParse(version, out _) || !r.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
-        string? sig = null; foreach (var a in assets.EnumerateArray()) if (S(a, "name") == Asset + ".sig" && S(a, "browser_download_url") is var at && at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at[..^4], from)) sig = at;
+        string? sig = null; foreach (var a in assets.EnumerateArray()) if (S(a, "name") == name + ".sig" && S(a, "browser_download_url") is var at && at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at[..^4], from, lite)) sig = at;
         foreach (var a in assets.EnumerateArray())
-            if (S(a, "name") == Asset && S(a, "browser_download_url") is var url && Ours(url, from) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
+            if (S(a, "name") == name && S(a, "browser_download_url") is var url && Ours(url, from, lite) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
                 return new(version, url, a.TryGetProperty("size", out var n) && n.TryGetInt64(out long size) ? size : 0, sha[7..], sig);
         return null;
     }
@@ -73,16 +74,17 @@ public static class SelfUpdate
     const string Unsigned = "This update isn't signed by DataHUD, so it was not installed.";
     const long Most = 500L << 20; // a real one is a fraction of this
     /// Downloads and checks the new version and starts it. It closes this copy itself. Returns what went wrong, or null.
-    public static async Task<string?> Get(Release r, IProgress<double> progress)
+    /// lite: it is DataHUD Lite, which then takes this one's place. starts: whether it should start with Windows, as this one did.
+    public static async Task<string?> Get(Release r, IProgress<double> progress, bool lite = false, bool starts = true)
     {
-        string folder = Path.Combine(Temp, Guid.NewGuid().ToString("N")), zip = Path.Combine(folder, Asset), exe = Path.Combine(folder, Program);
+        string program = lite ? SmallProgram : Program, folder = Path.Combine(lite ? SmallTemp : Temp, Guid.NewGuid().ToString("N")), zip = Path.Combine(folder, lite ? Small : Asset), exe = Path.Combine(folder, program);
         try
         {
             if (r.Signature == null) return Unsigned;
             string sign;
             if (_local) sign = File.ReadAllText(r.Signature);
             else { using var web = Web(); web.Timeout = TimeSpan.FromSeconds(20); web.MaxResponseContentBufferSize = 4096; sign = await web.GetStringAsync(r.Signature); }
-            if (!Signed(r.Version, r.Sha256, sign)) return Unsigned; // before the big download; the file has to match this fingerprint below
+            if (!Signed(r.Version, r.Sha256, sign, lite: lite)) return Unsigned; // before the big download; the file has to match this fingerprint below
             Directory.CreateDirectory(folder);
             using (var to = File.Create(zip))
             {
@@ -105,12 +107,12 @@ public static class SelfUpdate
             if (!sha.Equals(r.Sha256, StringComparison.OrdinalIgnoreCase)) { Tidy(); return "The download arrived damaged."; }
             using (var z = ZipFile.OpenRead(zip))
             {
-                if (z.Entries.FirstOrDefault(e => e.Name == Program) is not { } found) { Tidy(); return "The download has no installer in it."; }
+                if (z.Entries.FirstOrDefault(e => e.Name == program) is not { } found) { Tidy(); return "The download has no installer in it."; }
                 await Task.Run(() => found.ExtractToFile(exe));
             }
             progress.Report(1);
             var go = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
-            foreach (var a in new[] { "--apply", Mine }.Concat(_test)) go.ArgumentList.Add(a);
+            foreach (var a in (lite ? new[] { "--switch", starts ? "1" : "0" } : new[] { "--apply", Mine }).Concat(_test)) go.ArgumentList.Add(a);
             using var p = Process.Start(go);
             if (p == null) return "The new version couldn't be started.";
             await p.WaitForExitAsync(); // normally this copy is closed long before that
@@ -124,9 +126,19 @@ public static class SelfUpdate
     public static void Apply(string old, string? root, string? key, string? data)
     {
         var it = new Installer(root, key); string said = old;
-        try { it.Install(); } catch (Exception) { said = "failed"; }
+        try { it.Install(false); } catch (Exception) { said = "failed"; }
         if (!File.Exists(it.Exe)) return;
         var go = new ProcessStartInfo(it.Exe) { UseShellExecute = false, WorkingDirectory = it.Folder }; go.ArgumentList.Add("--updated"); go.ArgumentList.Add(said);
+        if (root != null && data != null) { go.ArgumentList.Add("--data"); go.ArgumentList.Add(data); }
+        Process.Start(go)?.Dispose();
+    }
+
+    /// Runs in a fresh download that DataHUD Lite started: takes Lite's place, then opens. If it can't be copied, Lite is still there.
+    public static void Switch(bool starts, string? root, string? key, string? data)
+    {
+        var it = new Installer(root, key);
+        try { it.Install(true); it.Starts = starts; } catch (Exception) { if (!it.Installed) { Environment.ExitCode = 1; return; } }
+        var go = new ProcessStartInfo(it.Exe) { UseShellExecute = false, WorkingDirectory = it.Folder }; go.ArgumentList.Add("--switched");
         if (root != null && data != null) { go.ArgumentList.Add("--data"); go.ArgumentList.Add(data); }
         Process.Start(go)?.Dispose();
     }
@@ -134,7 +146,7 @@ public static class SelfUpdate
     /// Deletes the downloads. The installer may still be closing, so it tries for a little while.
     public static void Tidy() => Task.Run(() =>
     {
-        for (int i = 0; i < 10 && Directory.Exists(Temp); i++) try { Directory.Delete(Temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(1000); }
+        foreach (var temp in new[] { Temp, SmallTemp }) for (int i = 0; i < 10 && Directory.Exists(temp); i++) try { Directory.Delete(temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(1000); }
     });
 
     /// Developer check: installs into a test folder, and takes updates from a file on this PC unless the feed is "github".

@@ -14,8 +14,6 @@ namespace DataHUD;
 static class Program
 {
     public static readonly (string Id, string Name)[] Numbers = { ("CPU", "CPU Temperature"), ("CPU %", "CPU Load"), ("GPU", "GPU Temperature"), ("GPU %", "GPU Load"), ("RAM", "RAM"), ("VRAM", "Video Memory"), ("FPS", "FPS in Games"), ("PING", "Internet Ping") };
-    /// The full DataHUD is open, so this one stays out of its way.
-    public static bool FullOne;
     static Settings _set = null!; static Strips _strips = null!; static Card _card = null!; static Reader _read = null!; static Pinger _ping = null!; static Installer _place = null!; static NotifyIcon _tray = null!; static Control _ui = null!;
     static readonly List<Sample> History = new(); static Verdict _v = new(Level.Good, "Starting Up", "Collecting the first readings."); static bool _hadHeat, _fixing, _normal; static int _gone, _noFps = 99; static long _triedAt = -600_000; static Updater.Release? _new; static DateTime _started = DateTime.Now;
 
@@ -30,32 +28,39 @@ static class Program
         if (Arg("--shot") is { } pics) { Shots.Save(pics); return 0; }
         _place = new(Arg("--test-root"), Arg("--test-key")); string data = Arg("--data") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD Lite"); _normal = Arg("--data") == null;
         if (Has("--uninstall")) { if (!Has("--quiet") && MessageBox.Show("Remove DataHUD Lite and its settings from this PC?", "DataHUD Lite", MessageBoxButtons.YesNo) != DialogResult.Yes) return 0; _place.Uninstall(data); _place.RemoveSelf(); return 0; }
-        if (Has("--apply")) { try { _place.Install(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } if (_place.Installed) Process.Start(new ProcessStartInfo(_place.Exe, "--updated" + (_normal ? "" : $" --data \"{data}\"")) { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0; }
+        string more = _normal ? "" : $" --data \"{data}\" --test-root \"{Arg("--test-root")}\" --test-key {Arg("--test-key")}"; bool one = _normal || Has("--test-root"); // a copy opened for a test doesn't mind the real full one
+        if (Has("--apply")) { try { _place.Install(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } if (_place.Installed) Process.Start(new ProcessStartInfo(_place.Exe, "--updated" + more) { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0; }
+        if (Arg("--switch") is { } starts) { try { _place.Install(starts == "1"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (!_place.Installed) return 1; } Process.Start(new ProcessStartInfo(_place.Exe, "--switched" + more) { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0; } // the full DataHUD started this download
         if (Has("--setup") || _normal && !_place.Here && !Has("--run"))
         {
             bool start = true, heat = false;
-            if (!Has("--quiet")) { using var w = new SetupWindow(_place.Installed, !HwinfoSetup.Ready(), GetDpiForSystem() / 96f, !_place.Installed || _place.Starts); Application.Run(w); if (!w.Go) return 0; start = w.Start; heat = w.Heat; }
+            if (!Has("--quiet")) { using var w = new SetupWindow(_place.Installed, !HwinfoSetup.Ready(), GetDpiForSystem() / 96f, !_place.Installed || _place.Starts, _place.Full.Installed); Application.Run(w); if (!w.Go) return 0; start = w.Start; heat = w.Heat; }
             try { _place.Install(start); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (!Has("--quiet")) MessageBox.Show("Windows wouldn't let DataHUD Lite be copied:\n" + e.Message, "DataHUD Lite Setup"); return 1; }
             if (!Has("--quiet")) Process.Start(new ProcessStartInfo(_place.Exe, heat ? "--heat" : "--first") { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0;
+        }
+        if (one && Has("--startup") && _place.Full.Starts) return 0; // that one starts with Windows too
+        if (one && _place.Full.Open)
+        {
+            if (!_normal || Has("--startup") || Has("--updated") || MessageBox.Show("The full DataHUD is open, and only one of the two runs at a time.\n\nSwitch to DataHUD Lite? It replaces the full version. Your settings and game history stay, so you can switch back.", "DataHUD Lite", MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
+            _place.Starts = _place.Full.Starts; _place.Full.Remove();
         }
         string inst = _normal ? Installer.Name : Installer.Name + Environment.ProcessId; using var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Toggle", out bool first); if (!first) { toggle.Set(); return 0; }
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit");
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); Application.ThreadException += (_, e) => Broke(e.Exception, data); AppDomain.CurrentDomain.UnhandledException += (_, e) => Broke(e.ExceptionObject as Exception, data);
-        _set = new(data); Degrees.F = _set.F; _ui = new Control(); _ = _ui.Handle; _card = new(); _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
+        _set = new(data); Degrees.F = _set.F; DataHUD.Look.Theme = _set.Theme; _ui = new Control(); _ = _ui.Handle; _card = new(); _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
         _strips = new(_set); _strips.Opened += s => Open(s.Bar, s.Pixels); _strips.MenuWanted += s => Menu(s.Pixels); _strips.Toggled += () => { _set.Hidden = !_set.Hidden; _set.Save(); Show(); }; _strips.Fixed += () => _ = Fix();
         _tray = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath), Text = "DataHUD Lite", Visible = _normal }; _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) OpenFirst(); else if (e.Button == MouseButtons.Right) Menu(null); };
-        string map = Arg("--map") ?? "Global\\HWiNFO_SENS_SM2"; if (Has("--full-one")) _seeFull = true; if (Arg("--feed") is { } feed) Updater.Test(feed, new[] { "--test-root", Arg("--test-root")!, "--test-key", Arg("--test-key")!, "--data", data });
+        string map = Arg("--map") ?? "Global\\HWiNFO_SENS_SM2"; if (Arg("--feed") is { } feed) Updater.Test(feed, new[] { "--test-root", Arg("--test-root")!, "--test-key", Arg("--test-key")!, "--data", data });
         var loop = new Thread(() => { _read = new(map); int turn = 0; while (true) { var t = Stopwatch.StartNew(); Thread.Sleep(1000); try { var s = _read.Read(); _ping.Fill(s); if (++turn % 30 == 5) GC.Collect(); // on processors with a big cache .NET would otherwise let leftovers pile up to many times what is in use
                 bool sharing = _read.Sharing; _ui.BeginInvoke(new Action(() => Take(s, sharing))); } catch (InvalidOperationException) { return; } } }, 512 * 1024) { IsBackground = true, Name = "Readings" }; loop.Start();
         new Thread(() => { while (true) { int w = WaitHandle.WaitAny(new WaitHandle[] { quit, toggle }); try { _ui.BeginInvoke(new Action(() => { if (w == 0) Quit(); else OpenFirst(); })); } catch (InvalidOperationException) { return; } if (w == 0) return; } }, 256 * 1024) { IsBackground = true }.Start();
-        var sync = new System.Windows.Forms.Timer { Interval = 2000 }; sync.Tick += (_, _) => { FullOne = (_normal || _seeFull) && Strips.Full() != IntPtr.Zero; _strips.Sync(); }; sync.Start(); FullOne = (_normal || _seeFull) && Strips.Full() != IntPtr.Zero; _strips.Sync();
+        var sync = new System.Windows.Forms.Timer { Interval = 2000 }; sync.Tick += (_, _) => { if (one && _place.Full.Open) Quit(); else _strips.Sync(); /* only one of the two is used at a time */ }; sync.Start(); _strips.Sync();
         var day = new System.Windows.Forms.Timer { Interval = 30_000 }; day.Tick += (_, _) => { day.Interval = 24 * 3600 * 1000; Updater.Tidy(); if (_set.CheckUpdates) _ = Look(false); }; if (_normal) day.Start();
         if (Has("--heat")) _ui.BeginInvoke(new Action(() => _ = GetHeat(true))); if (Has("--update-now")) _ui.BeginInvoke(new Action(async () => { await Look(false); await Update(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note + "|" + _new?.Version); }));
-        if (FullOne && Has("--first")) MessageBox.Show("DataHUD Lite is installed, but the full DataHUD is open. To see Lite, close the full one: right-click its numbers and choose Exit.", "DataHUD Lite");
+        if (Has("--switched")) { Updater.Tidy(); _ui.BeginInvoke(new Action(() => { Say("You now have DataHUD Lite."); if (_normal) OpenFirst(); })); } if (Has("--switch-now")) _ui.BeginInvoke(new Action(async () => { await Switch(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note); }));
         Application.Run(); _tray.Visible = false; return 0;
     }
-    static bool _seeFull;
 
     static void Quit() { _tray.Visible = false; Application.Exit(); }
 
@@ -116,8 +121,9 @@ static class Program
         var all = Strips.Monitors(); if (all.Count > 1) { var on = Item("Show on Monitors", null); var names = Logic.MonitorNames(all.Select(a => a.Screen.Bounds).ToList()); for (int i = 0; i < all.Count; i++) { string id = all[i].Id; Item(names[i], () => Keep(() => { if (!_set.OffMonitors.Remove(id) && all.Count(a => !_set.OffMonitors.Contains(a.Id)) > 1) _set.OffMonitors.Add(id); }), !_set.OffMonitors.Contains(id), on); } }
         if (_set.Spots.Count > 0) Item("Put Numbers by the Clock", () => Keep(() => _set.Spots.Clear()));
         bool over = _set.OverGames ?? Screen.AllScreens.Length == 1; Item("Show over Full-Screen Games", () => Keep(() => _set.OverGames = !over), over); Item("Use Fahrenheit", () => Keep(() => Degrees.F = _set.F = !_set.F), _set.F);
+        var theme = Item("Theme", null); foreach (var (id, name) in new[] { ("Light", "Light"), ("Dark", "Dark"), ("", "Windows Theme") }) Item(name, () => Keep(() => DataHUD.Look.Theme = _set.Theme = id), _set.Theme == id, theme);
         if (_place.Installed) Item("Start with Windows", () => _place.Starts = !_place.Starts, _place.Starts); Line();
-        if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Get the Full DataHUD", () => Site(Updater.Page)); Line(); Item("Exit", Quit);
+        if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD…", () => { if (MessageBox.Show("Switch to the full DataHUD? It adds a panel with charts, apps and game history, and uses about 100 MB of memory instead of 20.\n\nIt downloads 61 MB and replaces Lite. Your settings stay, and its menu switches back.", "DataHUD Lite", MessageBoxButtons.YesNo) == DialogResult.Yes) { OpenFirst(); _ = Switch(); } }); Line(); Item("Exit", Quit);
         foreach (var i in m.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) ((ToolStripDropDownMenu)i.DropDown).Renderer = m.Renderer; m.HandleCreated += (_, _) => { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); };
         return m;
     }
@@ -158,10 +164,19 @@ static class Program
 
     static async Task Look(bool asked)
     {
-        if (asked) Say("Checking for updates…"); var r = await Task.Run(Updater.Check); if (r != null && Logic.Newer(r.Version, Updater.Mine)) { _new = r; _card.Update_ = $"DataHUD Lite {r.Version} is available"; Say(""); }
+        if (asked) Say("Checking for updates…"); var r = await Task.Run(() => Updater.Check()); if (r != null && Logic.Newer(r.Version, Updater.Mine)) { _new = r; _card.Update_ = $"DataHUD Lite {r.Version} is available"; Say(""); }
         else if (asked) Say(r == null ? "Couldn't check. Is your internet working?" : $"You have the newest version, {Updater.Mine}.");
     }
     static async Task Update() { if (_new is not { } r) return; _card.Update_ = ""; Say($"Updating to {r.Version}…"); string? wrong = await Task.Run(() => Updater.Apply(r)); if (wrong != null) { _card.Update_ = $"Try {r.Version} again"; Say(wrong); } }
+
+    static bool _switching;
+    static async Task Switch()
+    {
+        if (_switching) return; _switching = true; Say("Looking up the full DataHUD…"); string? wrong; var r = await Task.Run(() => Updater.Check(true)); bool starts = _place.Starts;
+        if (r == null) wrong = "Couldn't reach the DataHUD page. Try again later."; else if (Logic.Newer(Updater.Mine, r.Version)) wrong = "There is no full version of this one yet.";
+        else wrong = await Task.Run(() => Updater.Apply(r, true, starts, p => _ui.BeginInvoke(new Action(() => Say(p < 100 ? $"Downloading the full DataHUD, {p}%" : "Installing. It opens in a few seconds.")))));
+        _switching = false; if (wrong != null) Say(wrong);
+    }
 
     [DllImport("user32.dll")] static extern int GetDpiForSystem();
     [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr h);

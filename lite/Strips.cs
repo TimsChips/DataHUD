@@ -33,6 +33,4 @@ public sealed partial class Strips
         return (bar, s is { Shown_: true } ? s.Pixels : BarBounds(bar));
     }
     static Rectangle BarBounds(IntPtr bar) { if (!GetWindowRect(bar, out var r)) return default; var all = Rectangle.FromLTRB(r.L, r.T, r.R, r.B); return Logic.Tall(all.Width, all.Height) ? new(all.X, all.Bottom - 10, all.Width, 10) : new(all.Right - 10, all.Y, 10, all.Height); }
-    internal static IntPtr Full() => FindWindowByName(null, "DataHUD strip");
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowByName(string? c, string n);
 }

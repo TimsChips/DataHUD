@@ -71,7 +71,7 @@ sealed class Strip : Form
         if (!GetWindowRect(Bar, out var b) || b.R - b.L < 12 || b.B - b.T < 12 || _cells.Count == 0) { Put(false); return; } // while monitors change, Windows can say a taskbar has no size
         var screen = Strips.ScreenOf(Bar).Bounds; bool away = Logic.Tucked(Rectangle.FromLTRB(b.L, b.T, b.R, b.B), screen); if (away) _tuckedAt = Environment.TickCount64;
         else if (Environment.TickCount64 - _tuckedAt > 1000 && !b.Equals(_barAt)) { bool first = _barAt.Equals(default(RECT)); _barAt = b; if (!first) Strips.Changed(Bar); }
-        if (away || Program.FullOne || (cover = Covered(b, screen)) != IntPtr.Zero && (!OverGames || _hidden || !GameNames.IsGame(ProgramOf(cover)))) { Put(false); return; }
+        if (away || (cover = Covered(b, screen)) != IntPtr.Zero && (!OverGames || _hidden || !GameNames.IsGame(ProgramOf(cover)))) { Put(false); return; }
         _dpi = GetDpiForWindow(Bar) is > 0 and var d ? d : 96; _tall = IsTall(b); double k = K, thick = (_tall ? b.R - b.L : b.B - b.T) / k; _big = Math.Min(1, _tall ? thick / 38 : Math.Max(0.8, thick / 31));
         var (lo, hi) = Along(b, 0); double far = hi; // for the end of the strip
         var now = new HashSet<string>();

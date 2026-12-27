@@ -63,13 +63,16 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 | **CPU and GPU load, RAM, GPU temperature, ping** | Yes | Yes |
 | **CPU temperature and FPS** | With HWiNFO64, which Setup offers | With HWiNFO64, only if you want them |
 | **Warning colors, hidden glow, light and dark** | Yes | Yes |
+| **Themes** | 40 | Light, Dark or Windows Theme |
 | **Any taskbar: bottom, top, side, small, self-hiding, several monitors** | Yes | Yes |
 | **Updates itself after a click, signed** | Yes | Yes |
 | **Game history, heavy apps, game ping, every sensor, apps, Inspect, themes, alerts, extra windows** | Yes | No |
 
 \* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 75 to 80% less for Lite, counted the way Task Manager does. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there.
 
-To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), extract it, open **DataHUD Lite** and choose Install. If you have both, Lite steps aside while the full one is open.
+To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), extract it, open **DataHUD Lite** and choose Install.
+
+**Switching:** right-click the numbers and choose **Switch to DataHUD Lite** or **Switch to the Full DataHUD**. It downloads the other one, which takes the place of the one you have. Your settings and game history stay, so you can switch back any time. Installing the other one by hand does the same.
 
 ## Three Ways to Look
 

@@ -19,7 +19,9 @@ sealed class Look
     static Color C(string s) => ColorTranslator.FromHtml(s);
     static readonly Look OnDark = new(false), OnLight = new(true);
     public static Look For(bool light) => light ? OnLight : OnDark;
-    public static bool AppsLight => Setting("AppsUseLightTheme"); public static bool TaskbarLight => Setting("SystemUsesLightTheme");
+    /// Light or Dark, chosen in the menu. Empty follows Windows. The numbers always match the taskbar they lie on.
+    public static string Theme = "";
+    public static bool AppsLight => Theme == "" ? Setting("AppsUseLightTheme") : Theme == "Light"; public static bool TaskbarLight => Setting("SystemUsesLightTheme");
     static bool Setting(string n) => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", n, 0) is 1;
 
     public static Color Of(Level l, bool light) => light ? C(l switch { Level.Info => "#0B66B0", Level.Warn => "#8A6100", Level.High => "#B84A00", Level.Hot => "#C42222", _ => "#1B7A36" }) : C(l switch { Level.Info => "#62B5E5", Level.Warn => "#F7C948", Level.High => "#FF9447", Level.Hot => "#FF6B6B", _ => "#6CCB7F" });
