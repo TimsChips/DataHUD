@@ -27,7 +27,7 @@
     <NoWarn>$(NoWarn);MSB3270;MSB3644;CS8632;CS0436;CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\src\Logic.cs;..\..\src\Bars.cs;..\..\src\Hwinfo.cs;..\..\src\HwinfoSetup.cs;..\..\src\PingStats.cs;..\..\src\GameNames.cs;..\..\src\Gpu.cs;..\..\src\OtherOne.cs;..\..\lite\*.cs" />
+    <Compile Include="..\..\src\Logic.cs;..\..\src\Bars.cs;..\..\src\Hwinfo.cs;..\..\src\HwinfoSetup.cs;..\..\src\PingStats.cs;..\..\src\GameNames.cs;..\..\src\Gpu.cs;..\..\src\OtherOne.cs;..\..\src\WarnColors.cs;..\..\lite\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="$(Net)\System.dll;$(Net)\System.Core.dll;$(Net)\System.Drawing.dll;$(Net)\System.Windows.Forms.dll;$(Net)\System.Xml.dll;$(Net)\System.Xml.Linq.dll;$(Net)\System.Runtime.Serialization.dll;$(Net)\System.IO.Compression.dll;$(Net)\System.IO.Compression.FileSystem.dll;$(Net)\Microsoft.CSharp.dll;$(Net)\WPF\UIAutomationClient.dll;$(Net)\WPF\UIAutomationTypes.dll;$(Net)\WPF\WindowsBase.dll">

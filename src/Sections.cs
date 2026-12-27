@@ -29,7 +29,7 @@ public sealed partial class Panel
             var b = _sections[s] = new Button { Content = s.ToString(), FontSize = 12, Padding = new Thickness(4, 4, 4, 5), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = SectionTips[s] };
             b.Click += (_, _) => ChooseSection(s); g.Children.Add(b);
         }
-        return new Border { Child = g, Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left };
+        return new Rounded { Child = g, Background = CardBack, Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left };
     }
 
     /// Under the pencil and on All Data.

@@ -49,7 +49,7 @@ public sealed partial class Panel
         if (key != null) head.Children.Add(Swatch(key));
         head.Children.Add(T(title, 13, Text, true)); if (right != null) { DockPanel.SetDock(right, Dock.Right); head.Children.Add(right); }
         body.Children.Add(head); _tipCards.Add((title, body));
-        return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = body };
+        return new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = body };
     }
     void Whole(UIElement card) { DockPanel.SetDock(card, Dock.Top); _deepPages[_making].Children.Add(card); }
     /// A card whose list fills the rest of the page. "least" is how many rows always fit.

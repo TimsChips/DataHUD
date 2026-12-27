@@ -8,6 +8,7 @@ using System.Windows.Shapes;
 using Color = System.Windows.Media.Color;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using Point = System.Windows.Point;
+using Path = System.Windows.Shapes.Path;
 
 namespace DataHUD;
 
@@ -19,10 +20,10 @@ public sealed record Motion(string Kind, double Glass, Color[] Sky, Color[] Shap
 public sealed class Scene : Canvas
 {
     /// Soft, slow shapes look the same with half the pictures, at about half the work.
-    int Fps => _built?.Motion?.Kind switch { "ribbons" or "blobs" or "fireflies" or "stars" => 12, "gem" => 16, _ => 24 };
+    int Fps => _built?.Motion?.Kind switch { "ribbons" or "blobs" or "fireflies" or "stars" => 12, _ => 24 };
     static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew(); // so a rebuilt scene carries on where it was
     Random _r = new(7);
-    Theme? _built; Size _size; bool _moves, _paused;
+    Theme? _built; Size _size; bool _moves, _paused, _cute;
 
     public bool Moving { get; private set; }
     public Scene() { _tick.Tick += (_, _) => Step(); ClipToBounds = true; IsHitTestVisible = false; IsVisibleChanged += (_, _) => Refresh(); SizeChanged += (_, _) => Refresh(); }
@@ -32,10 +33,10 @@ public sealed class Scene : Canvas
 
     public void Refresh()
     {
-        var t = IsVisible && ActualHeight > 20 && Theme.Now.Motion != null ? Theme.Now : null; bool moves = !_paused && SystemParameters.ClientAreaAnimation && t?.Group != 0; var size = RenderSize;
+        var t = IsVisible && ActualHeight > 20 && Theme.Now.Motion != null ? Theme.Now : null; bool moves = !_paused && SystemParameters.ClientAreaAnimation && t?.Group == 1; var size = RenderSize;
         if (Moving != (moves && t != null)) { Moving = moves && t != null; Memory.Draw(); }
-        if (t == _built && moves == _moves && (t == null || (Math.Abs(size.Height - _size.Height) < 1 && Math.Abs(size.Width - _size.Width) < 1))) return;
-        (_built, _moves, _size) = (t, moves, size); _tick.Stop(); _parts.Clear(); Children.Clear(); Background = null; Clip = null; _r = new(7);
+        if (t == _built && moves == _moves && _cute == Theme.Cute && (t == null || (Math.Abs(size.Height - _size.Height) < 1 && Math.Abs(size.Width - _size.Width) < 1))) return;
+        (_built, _moves, _size) = (t, moves, size); _cute = Theme.Cute; _tick.Stop(); _parts.Clear(); Children.Clear(); Background = null; Clip = null; _r = new(7);
         if (t?.Motion is not { } m) return;
         Clip = new RectangleGeometry(new Rect(size), 9, 9); Background = SkyOf(m);
         double w = size.Width, h = size.Height;
@@ -49,7 +50,7 @@ public sealed class Scene : Canvas
             case "confetti": Confetti(m, w, h); break;
             case "still": Blobs(m, w, h); break;
             case "lanterns": Lanterns(m, w, h); Sparks(m with { Sparks = new[] { Colors.White } }, w, h * 0.4, 22, 1.1, false); break;
-            case "gem": Gem(m, w, h); break;
+            case "gem": if (_cute) Gem(m, w, h); break;
             case "chaos": Wheel(m, w, h); Blobs(m, w, h); Confetti(m, w, h); Rain(w, h); break;
         }
         if (_parts.Count > 0) { _tick.Interval = TimeSpan.FromSeconds(1.0 / Fps); _tick.Start(); }
@@ -75,7 +76,7 @@ public sealed class Scene : Canvas
     /// Moves one value back and forth, or round and round. Standing still, it stays wherever it would have been.
     void Run(IAnimatable what, DependencyProperty p, double from, double to, double seconds, bool back, double at)
     {
-        double whole = back ? seconds * 2 : seconds, now = (at * whole + (_built?.Group == 0 ? 0 : Clock.Elapsed.TotalSeconds)) % whole;
+        double whole = back ? seconds * 2 : seconds, now = (at * whole + (_built?.Group != 1 ? 0 : Clock.Elapsed.TotalSeconds)) % whole;
         if (!_moves) { double f = now / seconds; if (f > 1) f = 2 - f; ((DependencyObject)what).SetValue(p, from + (to - from) * f); return; }
         _parts.Add(new((DependencyObject)what, p, from, to, seconds, back, at * whole)); ((DependencyObject)what).SetValue(p, Value(_parts[^1]));
     }
@@ -172,34 +173,13 @@ public sealed class Scene : Canvas
         }
     }
 
-    /// Polished stone: soft light inside, a sheen that sweeps across, fine glitter, and sparkles that flare up.
+    /// A few sparkles that stand still, where no words are: along the top, down the sides and at the bottom.
     void Gem(Motion m, double w, double h)
     {
-        for (int i = 0; i < 6; i++) { var c = m.Sky[i % m.Sky.Length]; double d = R(0.6, 1.1) * w; var t = Put(new Ellipse { Fill = Soft(c) }, d, d, R(-0.35, 0.75) * w, (i + 0.5) * h / 6 - d / 2); Run(t, TranslateTransform.XProperty, -0.2 * w, 0.2 * w, R(9, 16), true, R(0, 1)); }
-        var clear = Fade(m.Shapes[0], 0); var band = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0), GradientStops = { new(clear, 0), new(Fade(m.Shapes[0], 0.35), 0.35), new(m.Shapes[0], 0.5), new(Fade(m.Shapes[0], 0.35), 0.65), new(clear, 1) } }; band.Freeze();
-        for (int i = 0; i < 2; i++)
-        {
-            double bw = i == 0 ? 170 : 70, long_ = h * 1.3 + 200; var s = new Rectangle { Fill = band }; var t = Put(s, bw, long_, 0, (h - long_) / 2); s.RenderTransformOrigin = new Point(0.5, 0.5); s.RenderTransform = new TransformGroup { Children = { new RotateTransform(24), t } };
-            double reach = h * 0.25 + bw; Run(t, TranslateTransform.XProperty, -reach - bw, w + reach, i == 0 ? 11 : 7.5, false, i * 0.4 + 0.3);
-        }
-        for (int i = 0; i < 9; i++) // light out of focus, deep in the stone
-        {
-            double d = R(26, 74); var (x, y) = Spot(i, w, h, d); var c = Fade(m.Shapes[0], 0.55); var disc = new RadialGradientBrush { GradientStops = { new(Fade(c, 0.6), 0), new(Fade(c, 0.75), 0.8), new(c, 0.93), new(Fade(c, 0), 1) } }; disc.Freeze();
-            var s = new Ellipse { Fill = disc }; var t = Put(s, d, d, x, y); Run(s, OpacityProperty, 0, 1, R(3, 6), true, R(0, 1)); Run(t, TranslateTransform.YProperty, -9, 9, R(7, 12), true, R(0, 1));
-        }
-        for (int i = 0; i < 44; i++) { double d = R(0.9, 2.1); var s = new Ellipse { Fill = Flat(m.Sparks[i % m.Sparks.Length]) }; var (x, y) = Spot(i, w, h, d); Put(s, d, d, x, y); Run(s, OpacityProperty, -0.7, 0.9, R(0.8, 2.4), true, R(0, 1)); }
-        for (int i = 0; i < 18; i++) { double d = R(26, 58); var (x, y) = Spot(i, w, h, d); Glint(m.Sparks[1 + i % (m.Sparks.Length - 1)], d, x, y); }
-    }
-
-    /// Half of the sparkles go where no card covers them: right of the title, down the sides, along the bottom and between the cards.
-    (double x, double y) Spot(int i, double w, double h, double d) => (i % 4) switch { 0 => _r.Next(5) < 3 ? (R(0.68 * w, 0.92 * w - d), R(2, 56 - d)) : (R(0, w - d), h - R(d, d + 12)), 1 => (_r.Next(2) == 0 ? R(-d / 3, 16 - d / 2) : w - R(16 - d / 2, 16) - d / 3, R(120, h - d)), _ => (R(0, w - d), R(120, h - d)) };
-
-    /// Light catching an edge: a pinpoint, a soft bloom and two hair-thin streaks. It flashes briefly, then rests.
-    void Glint(Color tint, double d, double x, double y)
-    {
-        GeometryDrawing Oval(Color c, double rx, double ry) => new(Soft(c), null, new EllipseGeometry(new Point(50, 50), rx, ry));
-        var white = Colors.White; var all = new DrawingGroup { Children = { new GeometryDrawing(System.Windows.Media.Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 100, 100))), Oval(Fade(tint, 0.4), 24, 24), Oval(Fade(white, 0.8), 50, 1.1), Oval(Fade(white, 0.6), 1.1, 34), Oval(white, 5, 5) } }; all.Freeze();
-        var paint = new DrawingBrush(all); paint.Freeze(); var s = new Rectangle { Fill = paint }; Put(s, d, d, x, y); s.RenderTransformOrigin = new Point(0.5, 0.5); s.RenderTransform = new RotateTransform(R(-32, 12));
-        Run(s, OpacityProperty, -2.2, 1, R(1.3, 2.6), true, R(0, 1));
+        var paint = Flat(Fade(m.Sparks[0], 0.85)); var star = Geometry.Parse("M0-1Q.15-.15 1 0 .15.15 0 1-.15.15-1 0-.15-.15 0-1Z"); star.Freeze();
+        void Star(double x, double y, double r) { var s = new Path { Data = star, Fill = paint, RenderTransform = new TransformGroup { Children = { new ScaleTransform(r, r), new TranslateTransform(x, y) } } }; Children.Add(s); }
+        Star(w - 118, 13, 6); Star(w - 136, 25, 3); Star(w - 100, 27, 2.5); Star(w - 8, 74, 4); Star(8, 100, 3);
+        for (double y = 260; y < h - 60; y += 230) { Star(w - 8, y, R(2.5, 4.5)); Star(8, y + 110, R(2.5, 4.5)); }
+        Star(26, h - 9, 4); Star(w - 40, h - 8, 3);
     }
 }

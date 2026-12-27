@@ -137,7 +137,7 @@ public sealed partial class Panel
         }
         if (_onlyGame != null) { var all = SmallButton("Show All Games"); all.FontSize = 11.5; all.HorizontalAlignment = HorizontalAlignment.Left; all.Margin = new Thickness(0, 5, 0, 0); all.Click += (_, _) => { _onlyGame = null; _sessionsShown = null; ShowSessions(log); }; p.Children.Add(all); }
         else if (games.Count > 6) p.Children.Add(T($"And {games.Count - 6} more", 11, Dim));
-        return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = p };
+        return new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = p };
     }
 
     /// Under a play that is opened up: how it went, what happened, and how it compares with the time before.

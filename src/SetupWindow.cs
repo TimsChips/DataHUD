@@ -60,7 +60,7 @@ public sealed class SetupWindow : Window
     static Border Card(params UIElement[] rows)
     {
         var p = new StackPanel(); foreach (var r in rows) p.Children.Add(r);
-        return new Border { Background = Panel.CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 6, 16, 12), Child = p };
+        return new Rounded { Background = Panel.CardBack, Padding = new Thickness(16, 6, 16, 12), Child = p };
     }
 
     static (UIElement row, TextBlock mark) Row(string mark, string name, string about)

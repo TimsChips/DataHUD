@@ -45,6 +45,30 @@ public static class Tcp
         return false;
     }
 
+    static bool _no = Environment.OSVersion.Version.Build < 22621; // the layout below is the one in Microsoft's headers from this Windows 11 on
+
+    /// UDP sockets tied to one server. Windows 11 lists where those go, as netstat shows. Most games don't tie theirs, so they are not in here.
+    public static List<Link> Tied()
+    {
+        var all = new List<Link>(); if (_no) return all; IntPtr heap = GetProcessHeap(), table = IntPtr.Zero;
+        try
+        {
+            if (InternalGetUdpTable2(out table, heap, 0) != 0 || table == IntPtr.Zero) return all;
+            int n = Marshal.ReadInt32(table); if (n is < 0 or > 20_000) return all;
+            for (int i = 0, at = 8; i < n; i++, at += 168)
+            {
+                var ip = new IPAddress(BitConverter.GetBytes(Marshal.ReadInt32(table, at + 160))); if (ip.Equals(IPAddress.Any)) continue;
+                all.Add(new((uint)Marshal.ReadInt32(table, at + 8), false, ip, Marshal.ReadByte(table, at + 164) << 8 | Marshal.ReadByte(table, at + 165)));
+            }
+        }
+        catch (EntryPointNotFoundException) { _no = true; }
+        finally { if (table != IntPtr.Zero) HeapFree(heap, 0, table); }
+        return all;
+    }
+
+    [DllImport("iphlpapi.dll")] static extern int InternalGetUdpTable2(out IntPtr table, IntPtr heap, uint flags);
+    [DllImport("kernel32.dll")] static extern IntPtr GetProcessHeap();
+    [DllImport("kernel32.dll")] static extern bool HeapFree(IntPtr heap, uint flags, IntPtr what);
     [DllImport("iphlpapi.dll")] static extern int GetExtendedUdpTable(byte[]? table, ref int size, bool order, int family, int cls, int zero);
     [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr table, ref int size, bool order, int family, int cls, int zero);
     [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(byte[] table, ref int size, bool order, int family, int cls, int zero);
@@ -60,7 +84,7 @@ public sealed class GameServer
     IPAddress? _at, _silent; int _missed; uint[] _ids = Array.Empty<uint>(); string _game = ""; long _asked; readonly GameLog _log = new(); Task<string>? _name;
 
     /// Web pages, shops and chat use these; a game's own server hardly ever does.
-    static bool Ordinary(int port) => port is 80 or 443 or 8080 or 8443 or 5222 or 5223;
+    static bool Ordinary(int port) => port is 80 or 443 or 8080 or 8443 or 5222 or 5223 or 1119; // 1119 is the Battle.net app
 
     /// The game's server among everything it is connected to: the one already known if it is still there, otherwise the first that isn't a web page.
     public static IPAddress? Pick(IEnumerable<Tcp.Link> links, ICollection<uint> owners, IPAddress? now, IPAddress? not = null)
@@ -69,10 +93,14 @@ public sealed class GameServer
         return now != null && some.Contains(now) ? now : some.FirstOrDefault();
     }
 
+    /// The room a game made with Photon is in. Photon's own list of ports says which server is the game's: 5056 or 27002. The others are for logging in and finding a room.
+    public static IPAddress? Room(IEnumerable<Tcp.Link> tied, ICollection<uint> owners, IPAddress? now, IPAddress? not = null) => Pick(tied.Where(l => l.Port is 5056 or 27002), owners, now, not);
+
     /// Whether the connections Windows lists can include the game's own server. A game that uses UDP plays over that,
     /// so what is listed is its login, lobby or chat, often far away. Unreal games always use UDP. RuneLite was checked against the ping it shows.
-    public static bool Listed(string game, bool udp) => game.Equals("RuneLite", StringComparison.OrdinalIgnoreCase)
-        || !udp && !System.Text.RegularExpressions.Regex.IsMatch(game, "-(Win64|WinGDK)-Shipping$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    /// EVE Online (exefile) connects to a relay close by, which answers in 5 ms while the game runs in London.
+    public static bool Listed(string game, bool udp) => !game.Equals("exefile", StringComparison.OrdinalIgnoreCase) && (game.Equals("RuneLite", StringComparison.OrdinalIgnoreCase)
+        || !udp && !System.Text.RegularExpressions.Regex.IsMatch(game, "-(Win64|WinGDK)-Shipping$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
 
     public void Look(string game, Func<string, double?> send)
     {
@@ -84,7 +112,7 @@ public sealed class GameServer
         }
         if (_ids.Length == 0) { Forget(); _log.Forget(); return; }
         _log.Look(game); if (_log.Ping is { } own) { Forget(); Ping = own; return; } // no name: the game measured it
-        if ((_log.Server is { } said && !said.Equals(_silent) ? said : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); return; }
+        if ((_log.Server is { } said && !said.Equals(_silent) ? said : Room(Tcp.Tied(), _ids, _at, _silent) is { } room ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); return; }
         if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
         Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
         var got = send(to.ToString()); _health.Add(got); if (got is { } ms) { Ping = ms; _missed = 0; }

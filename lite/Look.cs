@@ -24,7 +24,14 @@ sealed class Look
     public static bool AppsLight => Theme == "" ? Setting("AppsUseLightTheme") : Theme == "Light"; public static bool TaskbarLight => Setting("SystemUsesLightTheme");
     static bool Setting(string n) => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", n, 0) is 1;
 
-    public static Color Of(Level l, bool light) => light ? C(l switch { Level.Info => "#0B66B0", Level.Warn => "#8A6100", Level.High => "#B84A00", Level.Hot => "#C42222", _ => "#1B7A36" }) : C(l switch { Level.Info => "#62B5E5", Level.Warn => "#F7C948", Level.High => "#FF9447", Level.Hot => "#FF6B6B", _ => "#6CCB7F" });
+    public static Color Of(Level l, bool light) => C(WarnColors.Of(l, light));
+
+    /// The dot, in the shape that goes with its color.
+    public static void Sign(Graphics g, Level l, bool light, float x, float y, float d)
+    {
+        using var b = new SolidBrush(Of(l, light)); if (WarnColors.Corners(l) is not { } c) { g.FillEllipse(b, x, y, d, d); return; }
+        var p = Array.ConvertAll(c, q => new PointF(x + (float)q.X * d, y + (float)q.Y * d)); using var soft = new Pen(b, (float)WarnColors.Pen * d) { LineJoin = LineJoin.Round }; g.FillPolygon(b, p); g.DrawPolygon(soft, p);
+    }
 
     static readonly Dictionary<(float, bool), Font> Fonts = new();
     static readonly string Family = Has("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI", Strong = Has("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : "Segoe UI Semibold";

@@ -32,7 +32,7 @@ public sealed partial class Panel
         for (int i = 0; i < 2; i++) _googly.Children.Add(new Grid { Width = 10, Height = 10, Children = { new System.Windows.Shapes.Ellipse { Fill = System.Windows.Media.Brushes.White, Stroke = System.Windows.Media.Brushes.Black, StrokeThickness = 0.8 }, new System.Windows.Shapes.Ellipse { Width = 4.5, Height = 4.5, Fill = System.Windows.Media.Brushes.Black, RenderTransform = new TranslateTransform(1, 1) } } });
         return new Grid { Children = { _dot, _googly } };
     }
-    public bool Googly { set { if (value == (_googly.Visibility == Visibility.Visible)) return; _googly.Visibility = value ? Visibility.Visible : Visibility.Collapsed; if (value) MouseMove += Follow; else MouseMove -= Follow; } }
+    public bool Googly { set { if (value == (_googly.Visibility == Visibility.Visible)) return; _googly.Visibility = value ? Visibility.Visible : Visibility.Collapsed; _dot.Plain = value; if (value) MouseMove += Follow; else MouseMove -= Follow; } }
     void Follow(object sender, System.Windows.Input.MouseEventArgs e)
     {
         foreach (Grid g in _googly.Children) { var m = e.GetPosition(g); double x = m.X - 5, y = m.Y - 5, far = Math.Max(1, Math.Sqrt(x * x + y * y)); var t = (TranslateTransform)((FrameworkElement)g.Children[1]).RenderTransform; t.X = x / far * 2.4; t.Y = y / far * 2.4; }

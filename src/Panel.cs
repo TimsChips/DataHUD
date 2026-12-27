@@ -36,7 +36,7 @@ public sealed partial class Panel : Window
     StackPanel Card(CardFlow parent, string title, Brush? key = null, UIElement? right = null, bool half = false)
     {
         var body = new StackPanel();
-        var card = new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Child = body };
+        var card = new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 12), Child = body };
         {
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 7), LastChildFill = false };
             if (key != null) head.Children.Add(Swatch(key));
@@ -100,7 +100,7 @@ public sealed partial class Panel : Window
 
     // ---- header and tabs ----
 
-    readonly Ellipse _dot = new() { Width = 12, Height = 12, Margin = new Thickness(3, 2, 11, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Sign _dot = new() { Width = 20, Height = 20, Margin = new Thickness(-1, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _title = T("Starting Up", 17, Text, true), _detail = T("Collecting the first readings.", 12.5, Dim);
     readonly Button[] _tabs = new Button[8];
     readonly CardFlow[] _flows = new CardFlow[8];
@@ -174,7 +174,7 @@ public sealed partial class Panel : Window
     public static ControlTemplate Pill()
     {
         var b = new FrameworkElementFactory(typeof(Border));
-        b.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        b.SetResourceReference(Border.CornerRadiusProperty, "Chip");
         b.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
         b.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
         var c = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -329,7 +329,7 @@ public sealed partial class Panel : Window
         var top = new StackPanel { Children = { new Grid { Children = { BuildSections(), done } }, new Grid { Children = { _hint, BuildFresh() } } } }; done.HorizontalAlignment = HorizontalAlignment.Right;
         _names = new NameRows("Names on the Taskbar", "What shows under each number you added, up to 6 characters.", 6, 74, Save);
         _stripBox = EditBox(BuildWays(), T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildInk());
-        _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildOpacity(), BuildTextSize());
+        _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildCute(), BuildOpacity(), BuildAccess()); Theme.Changed.On(_dot, () => { _dot.Gem = Theme.Now; _dot.InvalidateVisual(); });
         _desk.Content = new StackPanel { Children = { _themeBox, _stripBox, BuildFun() } };
         var bar = new Border { BorderBrush = Theme.Button, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 9, 9, 9), Margin = new Thickness(0, 0, 0, 8), Child = top };
         return _editor = new StackPanel { Visibility = Visibility.Collapsed, Children = { bar, _desk, BuildLevels() } };
@@ -760,7 +760,7 @@ public sealed partial class Panel : Window
     {
         _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
         if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
-        _dot.Fill = Colors[v.Level]; _title.Text = Headline(v.Title);
+        _dot.Fill = Colors[v.Level]; _dot.Level = v.Level; _dot.Gem = Theme.Now; _title.Text = Headline(v.Title);
         _detail.Text = v.Detail; // always there, so the panel keeps its height
         if (!again) { CheckHelp(s); ShowFun(); }
 
@@ -797,7 +797,7 @@ public sealed partial class Panel : Window
         StackPanel Box()
         {
             var p = new StackPanel();
-            _sessions.Children.Add(new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p });
+            _sessions.Children.Add(new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p });
             return p;
         }
         var all = log.Past.AsEnumerable().Reverse().ToList();
@@ -861,7 +861,7 @@ public sealed partial class Panel : Window
                 if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));
                 else if (s.Events.Count > 5) p.Children.Add(T($"{s.Events.Count - 5} earlier events are in the game history file.", 11, Dim));
             }
-            var card = new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p, Cursor = System.Windows.Input.Cursors.Hand };
+            var card = new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p, Cursor = System.Windows.Input.Cursors.Hand };
             card.MouseLeftButtonUp += (_, _) => { if (!Customizing) OpenPlay(open ? null : s.Start, log); }; return card;
         }
     }

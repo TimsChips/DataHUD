@@ -69,12 +69,12 @@ public static class Program
         if (double.TryParse(Arg("--height"), out var room)) _panel.Room = room;
         _panel.Deactivated += (_, _) => { if (!_pin.Checked && !_panel.Customizing && !_panel.MenuOpen) Hide(); }; // stays open while things are being moved
         _panel.SizeChanged += (_, _) => _panel.Place();
-        if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars, Logic.TextSize(int.TryParse(Arg("--text"), out var size) ? size : null) / 100.0); return; }
+        WarnColors.Use(Arg("--warn")); if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars, Logic.TextSize(int.TryParse(Arg("--text"), out var size) ? size : null) / 100.0); return; }
         _set = Settings.Load(System.IO.Path.Combine(folder, "settings.json"));
         bool light = Arg("--light") is { } said ? said == "1" : LightTaskbar(); // developer check: --light 1 pretends Windows is in light mode
-        Theme.Use(Arg("--theme") ?? _set.Theme ?? Theme.Standard(light));
+        WarnColors.Use(Arg("--warn") ?? _set.WarningColors); Theme.Cute = _set.CuteFaces || Array.IndexOf(args, "--cute") >= 0; Theme.Use(Arg("--theme") ?? _set.Theme ?? Theme.Standard(light));
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => app.Dispatcher.BeginInvoke(() => { if (_set.Theme == null && Arg("--theme") == null && Arg("--light") == null && Theme.Now.Name != Theme.Standard(LightTaskbar())) Theme.Use(Theme.Standard(LightTaskbar())); });
-        _panel.ThemeChosen += Choose;
+        _panel.ThemeChosen += Choose; _panel.CuteChosen += on => { Theme.Cute = _set.CuteFaces = on; _set.Save(); Theme.Use(Theme.Now.Name); }; _panel.WarnChosen += w => { WarnColors.Use(w); _set.WarningColors = WarnColors.Standard ? null : w; _set.Save(); Theme.Use(Theme.Now.Name); _strip?.TakeColors(); if (_iconLevel is { } l) SetIcon(l); };
         Degrees.Use(Arg("--unit") is { } deg ? deg == "F" : _set.Fahrenheit == true); // developer check: --unit F
         Degrees.Changed.On(app, () => { foreach (var w in Panel.Every) w.LimitChanged(); if (_last is not { } l) return;
             _strip?.Update(l.s, l.v, l.raw); Tell(l.s, l.v); // everything at once, not at the next reading

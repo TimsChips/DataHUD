@@ -238,6 +238,29 @@ public sealed partial class Panel
         }
         SetTextSize(100); var row = Cols(new[] { 70.0, 0 }, T("Text Size", 13, Text, true), _textSizes); row.Margin = new Thickness(0, 8, 0, 4); return row;
     }
+
+    public event Action<string>? WarnChosen;
+    /// What makes DataHUD easier to see. Each warning choice shows its own four signs.
+    UIElement BuildAccess()
+    {
+        var sets = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-2, 6, -4, 0) }; var all = new List<(Border box, string name, List<Sign> signs)>();
+        foreach (var (name, tip) in WarnColors.Sets)
+        {
+            var signs = new[] { Level.Good, Level.Warn, Level.High, Level.Hot }.Select(l => new Sign { Level = l, Width = 10, Height = 10, Margin = new Thickness(l == Level.Good ? 9 : 5, 1, 0, 0) }).ToList();
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Children = { T(name, 11.5, Text) } }; foreach (var s in signs) line.Children.Add(s);
+            var b = new Button { Content = line, Background = Raised, Template = Pill(), Padding = new Thickness(4, 5, 4, 6), ToolTip = tip + " Good, warm, hot and too hot also have their own shapes.", Cursor = System.Windows.Input.Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(b, name + " warning colors"); b.Click += (_, _) => WarnChosen?.Invoke(name);
+            var box = new Border { Child = b, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Margin = new Thickness(0, 0, 6, 6) }; sets.Children.Add(box); all.Add((box, name, signs));
+        }
+        void Mark()
+        {
+            string now = WarnColors.Now;
+            foreach (var (box, name, signs) in all) { box.BorderBrush = name == now ? Theme.Accent : Theme.Track; WarnColors.Use(name); foreach (var s in signs) s.Fill = (Theme.Now.Light ? Theme.OnLight : Theme.OnDark)[s.Level]; }
+            WarnColors.Use(now);
+        }
+        Mark(); Theme.Changed.On(sets, Mark); var head = T("Warning Colors", 13, Text, true); head.Margin = new Thickness(0, 6, 0, 0); var top = T("Accessibility", 13, Dim, true); top.Margin = new Thickness(0, 10, 0, 0);
+        return new StackPanel { Children = { top, BuildTextSize(), head, sets } };
+    }
     public void SetTextSize(int size)
     {
         foreach (Button b in _textSizes.Children) b.Background = (int)b.Tag == size ? Theme.Button : Raised;
@@ -250,11 +273,12 @@ public sealed partial class Panel
         System.Windows.Controls.Primitives.UniformGrid Rows() => new() { Columns = 4, Margin = new Thickness(-2, 8, -4, 0) };
         var still = Rows(); var moving = Rows(); var stones = Rows(); var boxes = new List<(Border box, string name)>();
         SolidColorBrush F(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
-        void Mark() { foreach (var (box, name) in boxes) box.BorderBrush = Theme.Now.Name == name ? Theme.Accent : Theme.Track; }
+        var gems = new List<Sign>();
+        void Mark() { foreach (var g in gems) g.Visibility = Theme.Cute ? Visibility.Visible : Visibility.Collapsed; foreach (var (box, name) in boxes) box.BorderBrush = Theme.Now.Name == name ? Theme.Accent : Theme.Track; }
         foreach (var t in Theme.All)
         {
             var words = T(t.Name, 11.5, F(t["Text"])); var dots = new StackPanel { Orientation = Orientation.Horizontal, Children = { words } };
-            if (t.Group != 2) foreach (var slot in new[] { "Accent", "Cpu", "Gpu" }) dots.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = F(t[slot]), Margin = new Thickness(slot == "Accent" ? 7 : 3, 1, 0, 0) });
+            if (t.Group == 2) { gems.Add(new Sign { Width = 16, Height = 16, Gem = t, Margin = new Thickness(6, 0, 0, 0) }); dots.Children.Add(gems[^1]); } else foreach (var slot in new[] { "Accent", "Cpu", "Gpu" }) dots.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = F(t[slot]), Margin = new Thickness(slot == "Accent" ? 7 : 3, 1, 0, 0) });
             var b = new Button { Content = dots, Background = t.Motion != null ? Scene.SkyOf(t.Motion) : F(t["Back"]), Template = Pill(), Padding = new Thickness(4, 5, 4, 6), ToolTip = t.Tip, Cursor = System.Windows.Input.Cursors.Hand };
             System.Windows.Automation.AutomationProperties.SetName(b, t.Name + " theme");
             var box = new Border { Child = b, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Margin = new Thickness(0, 0, 6, 6) };
@@ -262,6 +286,19 @@ public sealed partial class Panel
         }
         Mark(); Theme.Changed.On(still, Mark);
         return new StackPanel { Children = { still, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Animated", 13, Text, true), moving } }, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Birthstones", 13, Text, true), stones } } } };
+    }
+
+    public event Action<bool>? CuteChosen;
+    UIElement BuildCute()
+    {
+        var both = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (bool on in new[] { false, true })
+        {
+            var b = SmallButton(on ? "On" : "Off"); b.Tag = on; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0); b.Click += (_, _) => CuteChosen?.Invoke(on); both.Children.Add(b);
+            b.ToolTip = "A small face on the dot in this panel. Birthstones also get a little gem, sparkles and rounder cards.";
+        }
+        void Mark() { foreach (Button b in both.Children) b.Background = (bool)b.Tag == Theme.Cute ? Theme.Button : Raised; }
+        Mark(); Theme.Changed.On(both, Mark); var row = Cols(new[] { 78.0, 0 }, T("Cute Faces", 13, Text, true), both); row.Margin = new Thickness(0, 6, 0, 0); return row;
     }
 
     /// Windows' own color wheel.
@@ -440,7 +477,7 @@ public sealed partial class Panel
     static Border EditBox(params UIElement[] parts)
     {
         var s = new StackPanel(); foreach (var p in parts) s.Children.Add(p);
-        return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 6), Margin = new Thickness(0, 0, 0, 10), Child = s };
+        return new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 6), Margin = new Thickness(0, 0, 0, 10), Child = s };
     }
     static TextBlock Words(string s) { var t = T(s, 11.5, Dim); t.Margin = new Thickness(0, 3, 0, 8); return t; }
 

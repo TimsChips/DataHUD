@@ -131,7 +131,7 @@ sealed class Strip : Form
     void Draw(double thick)
     {
         bool veil = _hidden && !_peek; var cells = _cells.Where(c => !_tucked.Contains(c.Id)).ToList();
-        string key = $"{_dpi} {_big:0.00} {_tall} {thick:0} {_light} {veil} {_hidden} {_overToggle} {_tucked.Count} {_v.Level} {(veil ? Math.Round(_heat, 1) : 0)} " + (veil ? SizeOf(cells).ToString() : string.Join("|", cells.Select(c => c.Value + c.Unit + c.Label)));
+        string key = $"{WarnColors.Now} {_dpi} {_big:0.00} {_tall} {thick:0} {_light} {veil} {_hidden} {_overToggle} {_tucked.Count} {_v.Level} {(veil ? Math.Round(_heat, 1) : 0)} " + (veil ? SizeOf(cells).ToString() : string.Join("|", cells.Select(c => c.Value + c.Unit + c.Label)));
         if (key == _drawn) return; _drawn = key;
         using var m = Picture(cells, veil, (float)(K * _big), Math.Max(8, (int)Math.Round(_tall ? thick * K : Math.Min(40, thick) * K))); _size = m.Size; Set(m);
     }
@@ -141,7 +141,7 @@ sealed class Strip : Form
         double along = SizeOf(cells) + (_tucked.Count > 0 ? 18 : 0); int len = (int)Math.Ceiling(along * k); var m = _tall ? new Bitmap(across, len, PixelFormat.Format32bppPArgb) : new Bitmap(len, across, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(m); g.Clear(Color.FromArgb(1, 128, 128, 128)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         var ink = _light ? Color.FromArgb(0x1B, 0x1B, 0x1B) : Color.White; Color Soft(double a) => Color.FromArgb((int)(255 * a), ink); float mid = across / 2f, at = 7 * k;
-        if (!veil) { using var dot = new SolidBrush(Look.Of(_v.Level, _light)); float d = 7 * k; if (_tall) g.FillEllipse(dot, mid - d / 2, at, d, d); else g.FillEllipse(dot, at, mid - d / 2, d, d); }
+        if (!veil || WarnColors.KeepSign(_v.Level)) { float d = 7 * k; if (_tall) Look.Sign(g, _v.Level, _light, mid - d / 2, at, d); else Look.Sign(g, _v.Level, _light, at, mid - d / 2, d); }
         at += (_tall ? 12 : 11) * k; float start = at; _ends = new float[cells.Count];
         for (int i = 0; i < cells.Count; i++)
         {
@@ -163,10 +163,11 @@ sealed class Strip : Form
         return m;
     }
 
-    /// White when cool, then yellow, orange and red as the heat goes from 1 to 3.
+    /// White when cool, then the colors of warm, hot and too hot as the heat goes from 1 to 3.
     void Glow(Graphics g, RectangleF r, Color ink)
     {
         var steps = _light ? new[] { Color.FromArgb(44, ink), Color.FromArgb(120, 214, 150, 0), Color.FromArgb(120, 226, 98, 0), Color.FromArgb(120, 214, 40, 40) } : new[] { Color.FromArgb(50, ink), Color.FromArgb(56, 255, 214, 90), Color.FromArgb(64, 255, 150, 70), Color.FromArgb(74, 255, 84, 84) };
+        if (!WarnColors.Standard) for (int n = 1; n < 4; n++) steps[n] = Color.FromArgb(_light ? 120 : 74, Look.Of(Level.Info + n, _light));
         int i = Math.Clamp((int)_heat, 0, 2); double f = Math.Clamp(_heat - i, 0, 1); int Mix(int x, int y) => (int)Math.Round(x + (y - x) * f); var (a, b) = (steps[i], steps[i + 1]); double[] fade = { 0, 0.13, 0.37, 0.66, 0.9, 1 };
         using var p = new GraphicsPath(); p.AddEllipse(r); using var brush = new PathGradientBrush(p) { InterpolationColors = new ColorBlend { Positions = new[] { 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f }, Colors = fade.Select(x => Color.FromArgb((int)(Mix(a.A, b.A) * x), Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B))).ToArray() } };
         g.FillPath(brush, p);

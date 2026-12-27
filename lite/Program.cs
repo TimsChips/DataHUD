@@ -48,7 +48,7 @@ static class Program
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit");
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); Application.ThreadException += (_, e) => Broke(e.Exception, data); AppDomain.CurrentDomain.UnhandledException += (_, e) => Broke(e.ExceptionObject as Exception, data);
-        _set = new(data); Degrees.F = _set.F; DataHUD.Look.Theme = _set.Theme; _ui = new Control(); _ = _ui.Handle; _card = new() { Opens = _set.Opens }; _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
+        _set = new(data); Degrees.F = _set.F; DataHUD.Look.Theme = _set.Theme; WarnColors.Use(_set.Warn); _ui = new Control(); _ = _ui.Handle; _card = new() { Opens = _set.Opens }; _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
         _strips = new(_set); _strips.Opened += s => Open(s.Bar, s.Pixels); _strips.MenuWanted += s => Menu(s.Pixels); _strips.Toggled += () => { _set.Hidden = !_set.Hidden; _set.Save(); Show(); }; _strips.Fixed += () => _ = Fix();
         _tray = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath), Text = "DataHUD Lite", Visible = _normal }; _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) OpenFirst(); else if (e.Button == MouseButtons.Right) Menu(null); };
         string map = Arg("--map") ?? "Global\\HWiNFO_SENS_SM2"; if (Arg("--feed") is { } feed) Updater.Test(feed, new[] { "--test-root", Arg("--test-root")!, "--test-key", Arg("--test-key")!, "--data", data });
@@ -122,6 +122,7 @@ static class Program
         if (_set.Spots.Count > 0) Item("Put Numbers by the Clock", () => Keep(() => _set.Spots.Clear()));
         bool over = _set.OverGames ?? Screen.AllScreens.Length == 1; Item("Show over Full-Screen Games", () => Keep(() => _set.OverGames = !over), over); Item("Use Fahrenheit", () => Keep(() => Degrees.F = _set.F = !_set.F), _set.F);
         var theme = Item("Theme", null); foreach (var (id, name) in new[] { ("Light", "Light"), ("Dark", "Dark"), ("", "Windows Theme") }) Item(name, () => Keep(() => DataHUD.Look.Theme = _set.Theme = id), _set.Theme == id, theme);
+        var warn = Item("Warning Colors", null); foreach (var (name, tip) in WarnColors.Sets) Item(name, () => Keep(() => { WarnColors.Use(name); _set.Warn = WarnColors.Standard ? "" : name; }), WarnColors.Now == name, warn).ToolTipText = tip;
         var opens = Item("Where the Card Opens", null); foreach (var (id, name) in Logic.Corners) Item(name, () => Keep(() => _card.Opens = _set.Opens = id ?? ""), _set.Opens == (id ?? ""), opens);
         if (_place.Installed) Item("Start with Windows", () => _place.Starts = !_place.Starts, _place.Starts); Line();
         if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD", () => { OpenFirst(); _ = Switch(); }); Line(); Item("Exit", Quit);

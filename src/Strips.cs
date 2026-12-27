@@ -24,6 +24,7 @@ public sealed partial class Strips
     /// Null decides by the number of monitors.
     public bool? OverGames { set { _overGames = value; Sync(); } }
     bool _fpsAlways; public bool FpsAlways { set { _fpsAlways = value; foreach (var s in _all) s.FpsAlways = value; } }
+    public void TakeColors() { foreach (var s in _all) s.TakeColors(); }
     public bool Colors { set { _colors = value; foreach (var s in _all) s.Colors = value; } }
     long? _fixing; /// Says RESTARTING until the numbers are back, or for 45 seconds.
     public bool Fixing { set { _fixing = value ? Environment.TickCount64 : null; foreach (var s in _all) s.Fixing = value; if (value) TriedAt = Environment.TickCount64; } }

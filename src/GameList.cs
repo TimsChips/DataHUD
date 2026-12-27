@@ -62,6 +62,6 @@ public sealed partial class Panel
             var row = new DockPanel { Margin = new Thickness(0, 9, 0, 0) }; Delete(row, "", log.Past.Count, "Deletes everything that was saved. " + Bin);
             row.Children.Add(T(_failed == "" ? "The file is in use. Try again in a moment." : _deleting != null ? Bin : "Unchecked games are never saved. What is already saved stays until you delete it.", 11.5, Dim)); p.Children.Add(row);
         }
-        return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p };
+        return new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p };
     }
 }

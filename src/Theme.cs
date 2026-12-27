@@ -14,12 +14,25 @@ public sealed class Theme
     public string Name { get; }
     public string Tip { get; }
     public bool Light { get; }
-    /// Which part of the list it belongs in: 0 stands still, 1 moves, 2 is a birthstone.
+    /// Which part of the list it belongs in: 0 stands still, 1 moves, 2 is a birthstone, which stands still too.
     public int Group => Motion == null || Motion.Kind == "still" ? 0 : Motion.Kind == "gem" ? 2 : 1;
     readonly Motion? _motion;
     public Motion? Motion { get => _motion; private init { _motion = value; if (Light) _colors["Well"] = Mix(_colors["Card"], _colors["Raised"], 0.7); } } // a graph sits on a card here, not on the vivid sky
     readonly Dictionary<string, Color> _colors = new();
-    public Color this[string slot] => _colors[slot];
+    public Color this[string slot] { get { if (_fitted != WarnColors.Now) Fit(); return _colors[slot]; } }
+
+    string _fitted = "";
+    /// The chosen warning colors, a little lighter or darker where this theme's cards need it to keep them readable.
+    void Fit()
+    {
+        _fitted = WarnColors.Now; var on = Behind().Select(b => b.card).Append(_colors["Card"]).Distinct().ToList();
+        foreach (var level in Enum.GetValues<Level>())
+        {
+            var c = Hex(WarnColors.Of(level, Light)); var best = c;
+            for (double f = 0; f <= 0.8 && on.Min(o => Contrast(best = Mix(c, Light ? Colors.Black : Colors.White, f), o)) < 4.55; f += 0.02) { }
+            _colors[level.ToString()] = best;
+        }
+    }
 
     // Back, Card and Raised are the surfaces, Text and Dim the words. The rest is mixed from them unless a theme says otherwise.
     Theme(string name, string tip, bool light, string back, string card, string raised, string text, string dim, string accent, string button, string danger, string cpu, string gpu, string ram, string game, params (string slot, string hex)[] own)
@@ -30,16 +43,18 @@ public sealed class Theme
         c["Well"] = Mix(c["Back"], c["Card"], 0.15); c["Lit"] = Mix(c["Card"], c["Raised"], 0.45); c["Tip"] = light ? c["Card"] : Mix(c["Card"], c["Raised"], 0.7);
         c["Line"] = Mix(c["Raised"], c["Text"], light ? 0.06 : 0.01); c["Track"] = Mix(c["Raised"], c["Text"], 0.05); c["Edge"] = Mix(c["Raised"], c["Text"], light ? 0.45 : 0.28);
         c["Soft"] = Mix(c["Text"], c["Dim"], 0.2); c["Words"] = Mix(c["Text"], c["Dim"], 0.5); c["AccentSoft"] = Mix(c["Accent"], c["Text"], 0.3); c["Frame"] = Mix(c["Accent"], c["Back"], 0.35);
-        foreach (var (level, brush) in light ? OnLight : OnDark) c[level.ToString()] = brush.Color;
+        foreach (var (level, brush) in light ? OnLight : OnDark) c[level.ToString()] = brush.Color; // Fit follows later, when the rest is known
         foreach (var (slot, hex) in own) c[slot] = Hex(hex);
     }
 
     /// The colors of good, warm and hot, for a dark and for a light background.
-    public static readonly Dictionary<Level, SolidColorBrush> OnDark = Levels("#6CCB7F", "#62B5E5", "#F7C948", "#FF9447", "#FF6B6B"), OnLight = Levels("#1B7A36", "#0B66B0", "#8A6100", "#B84A00", "#C42222");
-    static Dictionary<Level, SolidColorBrush> Levels(string good, string info, string warn, string high, string hot)
+    public static Dictionary<Level, SolidColorBrush> OnDark => Levels(false);
+    public static Dictionary<Level, SolidColorBrush> OnLight => Levels(true);
+    static readonly Dictionary<(string, bool), Dictionary<Level, SolidColorBrush>> Made = new();
+    static Dictionary<Level, SolidColorBrush> Levels(bool light)
     {
-        SolidColorBrush F(string hex) { var b = new SolidColorBrush(Hex(hex)); b.Freeze(); return b; }
-        return new() { [Level.Good] = F(good), [Level.Info] = F(info), [Level.Warn] = F(warn), [Level.High] = F(high), [Level.Hot] = F(hot) };
+        if (Made.TryGetValue((WarnColors.Now, light), out var made)) return made;
+        return Made[(WarnColors.Now, light)] = Enum.GetValues<Level>().ToDictionary(l => l, l => { var b = new SolidColorBrush(Hex(WarnColors.Of(l, light))); b.Freeze(); return b; });
     }
 
     public static readonly Theme[] All =
@@ -73,18 +88,18 @@ public sealed class Theme
         new("Fireflies", "A forest at night, full of fireflies", false, "#0D241B", "#142D23", "#24483A", "#F3F8EA", "#B9CEB7", "#FFD86B", "#3B6B45", "#853A35", "#FFB070", "#7FCBE0", "#C9B3F2", "#A6E088") { Motion = new("fireflies", 0.77, Set("#0A1C16", "#17392C"), Set("#403E8A5C", "#402F6E66"), Set("#FFE98A", "#FFD24D", "#E8FF9A")) },
         new("Lanterns", "Glowing lanterns rising into a violet dusk", false, "#441D4C", "#2B1548", "#4A2670", "#FFF4FA", "#DAC2E2", "#FF9FC4", "#9A3A86", "#97304A", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("lanterns", 0.78, Set("#231046", "#562364", "#753154"), Set("#1DFF8A4D"), Set("#FFB45C", "#FF8F6B", "#FF7FA8")) },
         new("Galaxy", "Stars and drifting nebulas", false, "#150E33", "#1B1440", "#342866", "#F6F2FF", "#CBC3E4", "#A9A0FF", "#54409E", "#8A3357", "#FFB070", "#6CCBF5", "#D0A8FF", "#8FE3A6") { Motion = new("stars", 0.74, Set("#0C0A24", "#2A1450"), Set("#4CC03FA8", "#4C4A5CE8", "#422F9EC0"), Set("#FFFFFF", "#FFE9C9", "#CFE0FF")) },
-        new("Garnet", "January birthstone", false, "#4A0818", "#34060F", "#7A2239", "#FFF0F1", "#EABCC1", "#FF8E98", "#A81E3C", "#8F3A1C", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.78, Set("#3D0612", "#8A1430", "#5E0A20"), Set("#17FFFFFF"), Set("#FFFFFF", "#FFD9DE", "#FF9FB0")) },
-        new("Amethyst", "February birthstone", false, "#2F1159", "#241042", "#5C3594", "#F8F1FF", "#D1BDEC", "#C79BFF", "#7238B8", "#92304E", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.78, Set("#2A0F52", "#572B8A", "#371464"), Set("#15FFFFFF"), Set("#FFFFFF", "#EBD6FF", "#C9A0FF")) },
-        new("Aquamarine", "March birthstone", true, "#79DAE3", "#FAFFFF", "#D8F3F4", "#06262B", "#1E474D", "#00666F", "#93DFE4", "#F4BDB6", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#6AD3DE", "#C4F5F2", "#8FE4EA"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#21B5C4")) },
-        new("Diamond", "April birthstone", true, "#CAD9EA", "#FFFFFF", "#E6ECF3", "#161B22", "#465260", "#3B5F8A", "#C3D5EA", "#F1C0BC", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#C3D3E6", "#F4F9FF", "#D5E1F0"), Set("#66FFFFFF"), Set("#FFFFFF", "#6FB6F5", "#F08CC8", "#F2B632", "#8C8CF0")) },
-        new("Emerald", "May birthstone", false, "#022B1C", "#042C1E", "#0F5A40", "#EDFFF6", "#A2D8BF", "#52E6A4", "#0C7F54", "#85363A", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.78, Set("#022216", "#075135", "#033826"), Set("#17FFFFFF"), Set("#FFFFFF", "#D2FFE9", "#8CF5C4")) },
-        new("Pearl", "June birthstone", true, "#E8D7DF", "#FFFEFC", "#F1E9E6", "#241D22", "#564A52", "#8A4A6A", "#E8CFDA", "#F3BDB4", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#F0D9D8", "#FFF6EC", "#DCD3EA"), Set("#66FFFFFF"), Set("#FFFFFF", "#E59BC0", "#C4A2E8", "#F0B56A")) },
-        new("Ruby", "July birthstone", false, "#510423", "#43041E", "#8E1C4C", "#FFF0F5", "#F2B6C9", "#FF92B4", "#C41A56", "#8F3A1C", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.78, Set("#44021D", "#8C0B3A", "#64062B"), Set("#19FFFFFF"), Set("#FFFFFF", "#FFD6E4", "#FF9CC0")) },
-        new("Peridot", "August birthstone", true, "#B1DD4A", "#FDFFF4", "#EAF5C6", "#1C260A", "#41511C", "#4A6A00", "#C6E670", "#F4BFAC", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#A6D63C", "#E2F88F", "#C2E860"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#7FB010")) },
-        new("Sapphire", "September birthstone", false, "#081B59", "#081A4C", "#24479E", "#EFF4FF", "#B6C7EF", "#86B0FF", "#2557CC", "#8A3350", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.78, Set("#06164F", "#183A96", "#0B2269"), Set("#18FFFFFF"), Set("#FFFFFF", "#D6E4FF", "#94BAFF")) },
-        new("Opal", "October birthstone", true, "#B2E5E6", "#FFFEFF", "#F0EAF6", "#221C2C", "#4F4760", "#7A3FA0", "#DCCDF2", "#F6BFC0", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#A9DDF3", "#FBC6DF", "#D6C4FA", "#BFF0D2"), Set("#66FFFFFF"), Set("#FFFFFF", "#F07CB4", "#4CB8E8", "#54C890", "#A67CF0")) },
-        new("Topaz", "November birthstone", true, "#FFBA40", "#FFFDF5", "#FFEFC8", "#2B1A04", "#54390F", "#8A4A00", "#FFD06A", "#F8B8A2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#FFB02E", "#FFE28C", "#FFC95A"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#E88A00")) },
-        new("Turquoise", "December birthstone", true, "#6FDCD1", "#F9FFFD", "#D2F2EC", "#04261F", "#173F3B", "#00665E", "#84DDD3", "#F4BDB2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#5FD6CC", "#B4F2E6", "#86E4D9"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#0FA59A")) },
+        new("Garnet", "January birthstone", false, "#50282B", "#2E181A", "#72393F", "#FFF0F1", "#EABCC1", "#F2979E", "#873E46", "#8F3A1C", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.92, Set("#50282B", "#3A1B24"), Set(), Set("#C8787E", "#EBAAAE", "#E1707C", "#9D3343", "#FEBDC6")) },
+        new("Amethyst", "February birthstone", false, "#3D2D4E", "#231B2D", "#574170", "#F8F1FF", "#D1BDEC", "#C3A1F0", "#654884", "#92304E", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.92, Set("#3D2D4E", "#28213C"), Set(), Set("#A082C3", "#E1CEF8", "#C19FE9", "#8463A8", "#ED93A1")) },
+        new("Aquamarine", "March birthstone", true, "#CDF4F6", "#F2FCFD", "#E0F9FA", "#06262B", "#1E474D", "#26646B", "#98E0E3", "#F4BDB6", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#CDF4F6", "#AFE5F2"), Set(), Set("#FFFFFF", "#D0FBFD", "#89DBDF", "#499B9F", "#ED93A1")) },
+        new("Diamond", "April birthstone", true, "#E3EDF4", "#F8FAFD", "#EEF5FA", "#161B22", "#465260", "#435F81", "#C2D4E1", "#F1C0BC", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#E3EDF4", "#D1DCE9"), Set(), Set("#FFFFFF", "#EDF7FE", "#D3E8F7", "#94A8B6", "#ED93A1")) },
+        new("Emerald", "May birthstone", false, "#133F2B", "#0F2419", "#1B5A3E", "#EDFFF6", "#A2D8BF", "#75E0AB", "#0C6944", "#85363A", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.92, Set("#133F2B", "#132D18"), Set(), Set("#55A57D", "#B9ECCF", "#6BCF9D", "#228F61", "#ED93A1")) },
+        new("Pearl", "June birthstone", true, "#F2E8EC", "#FCF9FA", "#F8F1F4", "#241D22", "#564A52", "#835068", "#DDCBD3", "#F3BDB4", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#F2E8EC", "#E6D6D9"), Set(), Set("#FFFFFF", "#FDF2F6", "#F6E1EA", "#B5A2AA", "#ED93A1")) },
+        new("Ruby", "July birthstone", false, "#4E2733", "#2D181E", "#70394A", "#FFF0F5", "#F2B6C9", "#F39BB5", "#843D54", "#8F3A1C", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.92, Set("#4E2733", "#391C2A"), Set(), Set("#C5788D", "#F9B4C6", "#EF799D", "#AA3A62", "#FEBDC6")) },
+        new("Peridot", "August birthstone", true, "#E6F1D0", "#F9FCF3", "#F0F7E1", "#1C260A", "#41511C", "#4E6824", "#C8DA9F", "#F4BFAC", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#E6F1D0", "#C8E5BB"), Set(), Set("#FFFFFF", "#EDFEC8", "#C3DF7B", "#859E3A", "#ED93A1")) },
+        new("Sapphire", "September birthstone", false, "#243554", "#161F30", "#344C79", "#EFF4FF", "#B6C7EF", "#8FB1F0", "#385790", "#8A3350", "#FFB070", "#6CCBF5", "#C9B0FF", "#8FE39A") { Motion = new("gem", 0.92, Set("#243554", "#12283E"), Set(), Set("#7092D0", "#BCD2FA", "#85ABF0", "#4A6DAE", "#ED93A1")) },
+        new("Opal", "October birthstone", true, "#DFF1FA", "#FDF8FE", "#FAEFFC", "#221C2C", "#4F4760", "#754894", "#E1C6E7", "#F6BFC0", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#DFF1FA", "#FAE1EC", "#E9DFFB", "#DDF5E6"), Set(), Set("#FFFFFF", "#FCF1FE", "#EACBF1", "#A98DB0", "#ED93A1")) },
+        new("Topaz", "November birthstone", true, "#FDE8CB", "#FEF9F3", "#FFF1DF", "#2B1A04", "#54390F", "#824F22", "#F0CA96", "#F8B8A2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#FDE8CB", "#ECD9AA"), Set(), Set("#FFFFFF", "#FEF3E5", "#FBC77C", "#B9883C", "#ED93A1")) },
+        new("Turquoise", "December birthstone", true, "#CBF6EF", "#F2FDFB", "#DEFBF6", "#04261F", "#173F3B", "#25635D", "#93E3D8", "#F4BDB2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.92, Set("#CBF6EF", "#A8E8EB"), Set(), Set("#FFFFFF", "#CAFAF3", "#7FDBCF", "#3C9B90", "#ED93A1")) },
     };
     /// Not in the list: it shows up in Fun. Words still have to be readable on it, which is all it has going for it.
     public static readonly Theme Secret = new(Fun.Chaos, "You asked for this", false, "#3A0050", "#1A0A2E", "#4A2470", "#FFFFFF", "#EADDF8", "#FFE14D", "#B0207A", "#97304A", "#FFB070", "#6CCBF5", "#D0B0FF", "#8FE39A")
@@ -99,6 +114,9 @@ public sealed class Theme
         AccentSoft = Live["AccentSoft"], Frame = Live["Frame"];
     public static readonly Dictionary<Level, Brush> Status = Enum.GetValues<Level>().Where(l => Live.ContainsKey(l.ToString())).ToDictionary(l => l, l => (Brush)Live[l.ToString()]);
     public static Theme Now { get; private set; } = All[0];
+    /// Small faces, and gems, sparkles and rounder cards with the birthstones. Off until someone turns it on.
+    public static bool Cute { get; set; }
+    public static bool Gems => Cute && Now.Group == 2;
 
     /// Until someone picks a theme, DataHUD goes with Windows: Graphite in dark mode, Light in light mode.
     public static string Standard(bool lightWindows) => lightWindows ? "Light" : All[0].Name;
@@ -111,7 +129,11 @@ public sealed class Theme
         Now = Find(name);
         foreach (var (slot, brush) in Live) brush.Color = slot == "Card" && Now.Motion is { } m ? Color.FromArgb((byte)(255 * m.Glass), Now[slot].R, Now[slot].G, Now[slot].B) : Now[slot];
         // Templates written as text look their colors up here by name. Windows freezes what is put in, so they get their own.
-        if (System.Windows.Application.Current is { } app) foreach (var slot in Live.Keys) { var b = new SolidColorBrush(Now[slot]); b.Freeze(); app.Resources[slot] = b; }
+        if (System.Windows.Application.Current is { } app)
+        {
+            foreach (var slot in Live.Keys) { var b = new SolidColorBrush(Now[slot]); b.Freeze(); app.Resources[slot] = b; }
+            app.Resources["Corner"] = new System.Windows.CornerRadius(Gems ? 13 : 8); app.Resources["Chip"] = new System.Windows.CornerRadius(Gems ? 12 : 6);
+        }
         Changed.Fire();
     }
     public static readonly Signal Changed = new();

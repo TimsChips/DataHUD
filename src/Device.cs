@@ -231,7 +231,7 @@ public sealed partial class Panel
             {
                 var row = Cols(new[] { 104.0, 0 }, T(label, 12.5, Dim), T(value, 12.5, label == "" ? Dim : Text)); row.Margin = new Thickness(0, label == "" ? 0 : 2, 0, 2); s.Children.Add(row);
             }
-            _device.Children.Add(new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 14, 9), Margin = new Thickness(0, 0, 0, 8), Child = s });
+            _device.Children.Add(new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 9), Margin = new Thickness(0, 0, 0, 8), Child = s });
         }
     }
 

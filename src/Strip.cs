@@ -23,7 +23,7 @@ public sealed class Strip : Window
 {
     static readonly Brush Clear = new SolidColorBrush(Color.FromArgb(1, 128, 128, 128)); // invisible, but still clickable
     readonly Border _box; readonly StackPanel _all = new();
-    readonly Ellipse _dot = new() { Width = 7, Height = 7, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Sign _dot = new() { Width = 7, Height = 7, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     const double Pitch = 32;
     readonly Dictionary<string, (StackPanel box, Num value, TextBlock label)> _items = new();
@@ -368,7 +368,7 @@ public sealed class Strip : Window
 
     void Paint()
     {
-        _dot.Fill = !_colors ? Ink : (Light ? Theme.OnLight : Theme.OnDark)[_level];
+        _dot.Fill = !_colors ? Ink : (Light ? Theme.OnLight : Theme.OnDark)[_level]; _dot.Level = _level; ShowDot();
         // Follows the heat a little at a time, so the color drifts instead of jumping.
         _heat = _colors ? _heat + (_target - _heat) * 0.2 : 0;
         if (Math.Abs(_heat - _shown) < 0.03 && _shown >= 0) return;
@@ -386,11 +386,15 @@ public sealed class Strip : Window
     static readonly double[] Fade = { 1, 0.9, 0.66, 0.37, 0.13, 0 };
     readonly RadialGradientBrush _glow = new();
 
-    /// White when cool, then yellow, orange and red as the heat goes from 1 to 3.
+    /// Other warning colors were chosen.
+    public void TakeColors() { _shown = -1; Paint(); }
+
+    /// White when cool, then the colors of warm, hot and too hot as the heat goes from 1 to 3.
     Color GlowColor(double heat, double fade)
     {
         var ink = InkColor;
         var steps = Light ? new[] { Color.FromArgb(44, ink.R, ink.G, ink.B), Color.FromArgb(120, 214, 150, 0), Color.FromArgb(120, 226, 98, 0), Color.FromArgb(120, 214, 40, 40) } : new[] { Color.FromArgb(50, ink.R, ink.G, ink.B), Color.FromArgb(56, 255, 214, 90), Color.FromArgb(64, 255, 150, 70), Color.FromArgb(74, 255, 84, 84) };
+        if (!WarnColors.Standard) for (int k = 1; k < 4; k++) { var c = (Light ? Theme.OnLight : Theme.OnDark)[Level.Info + k].Color; steps[k] = Color.FromArgb((byte)(Light ? 120 : 74), c.R, c.G, c.B); }
         int i = Math.Clamp((int)heat, 0, 2); double f = Math.Clamp(heat - i, 0, 1); var (a, b) = (steps[i], steps[i + 1]);
         byte Mix(byte x, byte y) => (byte)Math.Round(x + (y - x) * f);
         return Color.FromArgb((byte)(Mix(a.A, b.A) * fade), Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
@@ -407,10 +411,12 @@ public sealed class Strip : Window
     /// Quiet until the mouse is on the strip.
     void Mark() => _mark.Opacity = _toggle.IsMouseOver ? 1 : IsMouseOver ? 0.8 : 0.5;
 
+    void ShowDot() => _dot.Opacity = _hidden && !_stats.IsMouseOver && !(_colors && WarnColors.KeepSign(_level)) ? 0 : 1;
+
     void Veil()
     {
         bool hide = _hidden && !_stats.IsMouseOver;
-        _row.Opacity = _dot.Opacity = hide ? 0 : 1; _more.Opacity = hide ? 0 : 0.65;
+        _row.Opacity = hide ? 0 : 1; ShowDot(); _more.Opacity = hide ? 0 : 0.65;
         _oval.Visibility = hide ? Visibility.Visible : Visibility.Hidden;
     }
 

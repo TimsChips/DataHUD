@@ -26,6 +26,8 @@ public sealed class Settings
     public string? Theme { get; set; } // null is the first one
     public string? View { get; set; } // how much the panel shows; null is Look
     public int? Seconds { get; set; } // how far back the charts go; null is 5 minutes
+    public bool CuteFaces { get; set; }
+    public string? WarningColors { get; set; } // null is the standard ones
     public int? TextSize { get; set; } // in percent; null is standard
     public int? Opacity { get; set; } // of the panel, in percent; null is solid
     public bool? Fahrenheit { get; set; } // Celsius until someone picks

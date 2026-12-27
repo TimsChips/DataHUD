@@ -94,7 +94,7 @@ public sealed partial class Panel
         {
             var n = N(27); n.TextAlignment = TextAlignment.Left; var word = T("", 13, Dim, true); var label = T(name, 12.5, Dim); word.TextWrapping = n.TextWrapping = TextWrapping.NoWrap; n.TextTrimming = word.TextTrimming = TextTrimming.CharacterEllipsis;
             var tile = new StackPanel { Children = { label, n, word } };
-            g.Children.Add(new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 14, 12), Margin = new Thickness(4, 0, 4, 8), Child = tile });
+            g.Children.Add(new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 12), Margin = new Thickness(4, 0, 4, 8), Child = tile });
             Hover.Add(tile, label, Tips.For("Glance", name), "Glance/" + name); _plainTiles[name] = (n, word);
         }
         _glance.Children.Add(g); return _glance;

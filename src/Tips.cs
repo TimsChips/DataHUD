@@ -18,7 +18,7 @@ public static class Tips
         ["Glance/Busiest App"] = "The app making your processor work hardest right now.",
         // inspect
         ["Event Lanes/Event Lanes"] = "A timeline of what went wrong and when. Point at it to see the readings at that moment.",
-        ["Event Lanes/Heat"] = "The CPU, graphics card or video memory was warm (yellow), hot (orange) or too hot (red).",
+        ["Event Lanes/Heat"] = "The CPU, graphics card or video memory was warm, hot or too hot, in the colors chosen under Theme, Warning Colors.",
         ["Event Lanes/CPU Limit"] = "The CPU was nearly full, or its busiest thread was above 90% while the graphics card was working.",
         ["Event Lanes/GPU Limit"] = "The graphics card was doing all it can. Normal in games with high settings.",
         ["Event Lanes/Memory Full"] = "RAM was above 92% or video memory above 95%. Windows starts moving things to the drive, which causes hitches.",

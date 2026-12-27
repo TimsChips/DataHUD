@@ -44,7 +44,7 @@ sealed class Card : Form
     void Paint_(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.Clear(_l.Back); float k = _k; _buttons.Clear();
-        using (var dot = new SolidBrush(Look.Of(_v.Level, _l.Light))) g.FillEllipse(dot, 18 * k, 22 * k, 9 * k, 9 * k);
+        Look.Sign(g, _v.Level, _l.Light, 17 * k, 21 * k, 11 * k);
         Look.Say(g, _v.Title, Look.Type(16 * k, true), _l.Ink, 36 * k, 14 * k); Look.Say(g, Cut(g, _v.Detail, Look.Type(12 * k), 318 * k), Look.Type(12 * k), _l.Dim, 36 * k, 37 * k);
         const float A = 12, B = 190, W = 170, H = 92; string D(double? t) => t is { } x ? $"{Degrees.Show(x):0}" : "–"; string deg = Degrees.F ? "°F" : "°C";
         string P(double? v) => v is { } x ? $"{x:0}%" : "–"; string Ghz(double? v) => v is > 0 and var x ? $"{x:0.00} GHz" : "";

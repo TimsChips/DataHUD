@@ -100,6 +100,9 @@ Using It
   the pencil, next to a slider that makes the panel see-through.
 - Hard to read? Click the pencil, then Theme, and choose Large or Extra Large next to Text Size. It changes the panel
   and the numbers on the taskbar.
+- Hard to tell the warning colors apart? In the same place, Warning Colors has sets for color-blind people. Good, warm,
+  hot and too hot also have their own shapes: a circle, a triangle, a diamond and a square.
+- Cute Faces, also there, adds small faces, and gems with the birthstone themes. It is off until you turn it on.
 - On a small screen the panel scrolls. Esc goes one step back and closes it.
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
 - DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
@@ -129,7 +132,7 @@ Using It
   around the panel, up the sides and over the top, and now and then across the numbers on your taskbar. Shenanigans are
   odd things that happen for a few seconds. It all happens only while the panel is open, and never over a game.
 - Hover over anything in the panel for an explanation.
-- In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite and Old
+- In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite, Tarkov and Old
   School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
   such as Valorant and Marvel Rivals, hide their server. The strip then says INTERNET and how that is doing: STABLE,
   SLOW, SPIKES, DROPS or DOWN, compared with what is usual on your PC. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings

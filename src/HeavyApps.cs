@@ -126,7 +126,7 @@ public sealed partial class Panel
         // Rebuilding closes an open tooltip, so what runs now is only drawn again twice a minute.
         string key = $"heavy|{_openWork:s}|{_deletingWork}|{Degrees.Unit}|{log.Keep}|{log.Never.Count}|{work.Past.Count}|{_sessionsMost}|{string.Join(",", now.Select(w => w.App + w.Seconds / 30))}"; if (key == _sessionsShown) return;
         _sessionsShown = key; _playing = null; _sessions.Children.Clear(); _sessions.Children.Add(Halves(log)); void Again() { _sessionsShown = null; ShowSessions(log); }
-        StackPanel Card(StackPanel p, Action? click = null) { var c = new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p }; if (click != null) { c.Cursor = System.Windows.Input.Cursors.Hand; c.MouseLeftButtonUp += (_, _) => { if (!Customizing) click(); }; } _sessions.Children.Add(c); return p; }
+        StackPanel Card(StackPanel p, Action? click = null) { var c = new Rounded { Background = CardBack, Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p }; if (click != null) { c.Cursor = System.Windows.Input.Cursors.Hand; c.MouseLeftButtonUp += (_, _) => { if (!Customizing) click(); }; } _sessions.Children.Add(c); return p; }
         System.Windows.Controls.Button Small(string s, Action go, string? tip = null, bool danger = false) { var b = SmallButton(s); b.FontSize = 11.5; b.Padding = new Thickness(10, 3, 10, 4); b.VerticalAlignment = VerticalAlignment.Center; b.ToolTip = tip; if (danger) b.Background = Theme.Danger; b.Click += (_, _) => go(); return b; }
 
         if (all.Count == 0)
