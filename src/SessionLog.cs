@@ -18,7 +18,9 @@ public sealed class Session
     public double? MaxGpu { get; set; }
     public string MainLimit { get; set; } = "";
     public string? Background { get; set; }
-    public List<string> Events { get; set; } = new();
+    public List<string> Events { get; set => field = value ?? new(); } = new();
+    public Dictionary<string, int>? Limits { get; set; } // seconds spent under each headline; missing in games saved before 1.0.6
+    public Trail? Trail { get; set; } // how it went; missing in games saved before 1.0.6
 }
 
 /// Follows a game while it is in front, and saves one line of numbers per session. No video, sound or pictures.
@@ -32,7 +34,6 @@ public sealed class SessionLog
       "obs64", "Spotify", "mpv", "mpc-hc64", "vivaldi", "librewolf", "zen", "Taskmgr", "SystemSettings", "ApplicationFrameHost", "Photos", "DataHUD Setup",
       "SnippingTool", "ScreenClippingHost", "ScreenSketch", "TextInputHost", "Notepad", "mspaint", "CalculatorApp", "winword", "excel", "powerpnt", "outlook", "olk", "ms-teams", "slack" };
     readonly string _file;
-    readonly Dictionary<string, int> _limits = new();
     readonly Dictionary<string, double> _others = new();
     int _seconds;
     int _warm, _drop, _fpsCount;
@@ -53,6 +54,31 @@ public sealed class SessionLog
         get => _keep;
         set { if (value && !_keep && Current is { } c) { Current = null; Begin(c.App, c.End); } _keep = value; }
     }
+    readonly HashSet<string> _never = new(StringComparer.OrdinalIgnoreCase);
+    /// Games that are never saved. Like with Keep, they are still followed.
+    public IReadOnlyCollection<string> Never => _never;
+    public bool IsNever(string app) => _never.Contains(app);
+    /// Whether what is being played right now will be saved.
+    public bool Saving => Current is { } c && _keep && !IsNever(c.App);
+    /// Raised when Never changed, and when someone wants Keep on or off.
+    public event Action? NeverChanged; public event Action<bool>? KeepAsked;
+    public void AskKeep(bool on) => KeepAsked?.Invoke(on);
+    public void TakeNever(IEnumerable<string>? apps) { foreach (var a in apps ?? Array.Empty<string>()) if (!string.IsNullOrEmpty(a)) _never.Add(a); }
+    /// Allowed again during a game, it counts from that moment.
+    public void SetNever(string app, bool never)
+    {
+        if (app == "" || !(never ? _never.Add(app) : _never.Remove(app))) return;
+        if (!never && Current is { } c && string.Equals(c.App, app, StringComparison.OrdinalIgnoreCase)) { Current = null; Begin(c.App, c.End); }
+        NeverChanged?.Invoke();
+    }
+    /// Every game that was saved, is being played or is never saved, by name.
+    public List<(string App, int Times, double Minutes)> Games()
+    {
+        var saved = Past.Where(s => !string.IsNullOrEmpty(s.App)).GroupBy(s => s.App, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => (g.Count(), g.Sum(s => Math.Max(1, (s.End - s.Start).TotalMinutes))), StringComparer.OrdinalIgnoreCase);
+        return saved.Keys.Concat(_never).Concat(Current is { } c ? new[] { c.App } : Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(a => a, StringComparer.CurrentCultureIgnoreCase)
+            .Select(a => saved.TryGetValue(a, out var x) ? (a, x.Item1, x.Item2) : (a, 0, 0.0)).ToList();
+    }
+
     /// The game the user doesn't want saved this time. Cleared when it closes.
     public string Skipped { get; private set; } = "";
     public void Skip() { if (Current != null) { Skipped = Current.App; Current = null; _warm = 0; } }
@@ -61,6 +87,7 @@ public sealed class SessionLog
     public SessionLog(string folder)
     {
         _file = Path.Combine(folder, "sessions.jsonl");
+        try { if (!File.Exists(_file) && File.Exists(_file + ".new")) File.Move(_file + ".new", _file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stopped halfway through Delete
         if (!File.Exists(_file)) return;
         foreach (var line in File.ReadLines(_file))
             try { if (JsonSerializer.Deserialize<Session>(line) is { } s) Past.Add(s); } catch (JsonException) { }
@@ -79,7 +106,7 @@ public sealed class SessionLog
             Begin(app, now);
         }
         if (app != Current!.App) return; // alt-tabbed: do not mix in desktop readings
-        Record(s, v, now);
+        Record(s, v, now, apps);
         Others(apps);
     }
 
@@ -99,17 +126,17 @@ public sealed class SessionLog
     {
         Finish(); Skipped = "";
         Current = new Session { App = app, Start = now, End = now };
-        _limits.Clear(); _others.Clear(); _lows.Clear(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
+        _others.Clear(); _lows.Clear(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
     }
 
-    void Record(Sample s, Verdict v, DateTime now)
+    void Record(Sample s, Verdict v, DateTime now, IReadOnlyList<AppUse>? apps)
     {
         var c = Current!;
-        c.End = now;
+        c.End = now; (c.Trail ??= new()).Add(s.Fps, s.FpsLow, s.CpuTemp, s.GpuTemp);
         if (s.CpuTemp is { } ct) c.MaxCpu = Math.Max(c.MaxCpu ?? 0, ct);
         if (s.GpuTemp is { } gt) c.MaxGpu = Math.Max(c.MaxGpu ?? 0, gt);
-        _limits[v.Title] = _limits.GetValueOrDefault(v.Title) + 1;
-        c.MainLimit = _limits.MaxBy(x => x.Value).Key;
+        var limits = c.Limits ??= new(); if (limits.Count < 40 || limits.ContainsKey(v.Title)) limits[v.Title] = limits.GetValueOrDefault(v.Title) + 1;
+        c.MainLimit = limits.MaxBy(x => x.Value).Key;
 
         if (v.Level == Level.Hot && now - _lastHot > TimeSpan.FromMinutes(1))
         {
@@ -122,7 +149,7 @@ public sealed class SessionLog
             _drop = fps < c.AvgFps * 0.6 ? _drop + 1 : 0;
             if (_drop == 3 && now - _lastDrop > TimeSpan.FromSeconds(30))
             {
-                _lastDrop = now; Note(now, $"FPS Fell to {fps:0} (Average {c.AvgFps:0})");
+                _lastDrop = now; Note(now, $"FPS Fell to {fps:0} (Average {c.AvgFps:0}){Plays.Meanwhile(v, apps, c.App)}");
             }
         }
         _fpsSum += fps; _fpsCount++; c.AvgFps = _fpsSum / _fpsCount;
@@ -145,12 +172,29 @@ public sealed class SessionLog
         Past.Clear(); return true;
     }
 
+    /// Deletes what was saved of one game. The file is written again without it, and the old one goes to the Recycle Bin.
+    public bool Delete(string app, bool recycle = true)
+    {
+        bool Its(string? a) => string.Equals(a, app, StringComparison.OrdinalIgnoreCase); string next = _file + ".new";
+        try
+        {
+            if (File.Exists(_file))
+            {
+                File.WriteAllLines(next, File.ReadLines(_file).Where(line => { try { return !Its(JsonSerializer.Deserialize<Session>(line)?.App); } catch (JsonException) { return true; } }));
+                if (recycle) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(_file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); else File.Delete(_file);
+                File.Move(next, _file);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { try { if (File.Exists(_file)) File.Delete(next); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } return false; }
+        Past.RemoveAll(s => Its(s.App)); return true;
+    }
+
     void Note(DateTime now, string text) { if (Current!.Events.Count < 100) Current.Events.Add($"{now:h:mm tt}  {text}"); }
 
     public void Finish()
     {
         var c = Current; Current = null; _warm = 0;
-        if (c == null || !_keep || c.End - c.Start < TimeSpan.FromMinutes(1)) return;
+        if (c == null || !_keep || IsNever(c.App) || c.End - c.Start < TimeSpan.FromMinutes(1)) return;
         Past.Add(c);
         try
         {

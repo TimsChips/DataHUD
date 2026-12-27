@@ -74,6 +74,7 @@ public sealed partial class Panel
     {
         if (_card != null) EditCard(null);
         if (v == View.Inspect && Showing != v) { _lookTab = Tab; _deepTab = DeepFrom[Tab]; if (_deepTab != DeepAll) Tab = _lookTab; } else if (Showing == View.Inspect && v != Showing) Tab = _lookTab;
+        if (v != Showing) _editor.MinHeight = 0;
         Showing = v; CameFrom(-1); MoveAll(v == View.Inspect); Wake(); LightViews(v);
         ShowSection();
         foreach (var f in Flows) f.Editing = f.Editing; // shows and hides the cards

@@ -80,12 +80,17 @@ public sealed partial class Panel
         if (_still == null)
         {
             _still = new Window { Title = "DataHUD frame", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, Topmost = true, Focusable = false, IsHitTestVisible = false, Content = _photo };
-            var h = new WindowInteropHelper(_still).EnsureHandle(); SetWindowLongPtr(h, -20, GetWindowLongPtr(h, -20) | 0x08000000 | 0x80 | 0x20); // no focus, no Alt+Tab, clicks go through
+            PassThrough(new WindowInteropHelper(_still).EnsureHandle());
         }
         _photo.BeginAnimation(OpacityProperty, null); _photo.Opacity = 1; _photo.Source = p; _still.Opacity = Opacity;
         _still.Left = Left; _still.Top = Top; _still.Width = ActualWidth; _still.Height = ActualHeight; _still.Show();
         SetWindowPos(new WindowInteropHelper(_still).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // in front, not moved, not active
     }
+
+    /// No focus, no Alt+Tab, and clicks go through.
+    internal static void PassThrough(IntPtr h) => SetWindowLongPtr(h, -20, GetWindowLongPtr(h, -20) | 0x08000000 | 0x80 | 0x20);
+    /// In front of everything at this spot in screen pixels, without becoming active.
+    internal static void PutOver(IntPtr h, System.Drawing.Rectangle r) => SetWindowPos(h, new IntPtr(-1), r.X, r.Y, r.Width, r.Height, 0x10);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);

@@ -20,19 +20,29 @@ public sealed class Strips
     (Sample s, Verdict v, IReadOnlyList<Raw> raw)? _last;
     Layout _layout = new();
 
-    public event Action<Strip>? Clicked, RightClicked;
+    public event Action<Strip>? Clicked, RightClicked, FixClicked;
     public event Action? ToggleClicked;
     public bool Wanted { set { _wanted = value; Sync(); } }
     /// Null decides by the number of monitors.
     public bool? OverGames { set { _overGames = value; Sync(); } }
+    bool _fpsAlways; public bool FpsAlways { set { _fpsAlways = value; foreach (var s in _all) s.FpsAlways = value; } }
     public bool Colors { set { _colors = value; foreach (var s in _all) s.Colors = value; } }
+    long? _fixing; /// Says RESTARTING until the numbers are back, or for 45 seconds.
+    public bool Fixing { set { _fixing = value ? Environment.TickCount64 : null; foreach (var s in _all) s.Fixing = value; if (value) TriedAt = Environment.TickCount64; } }
+    /// When a restart was last tried without the numbers coming back.
+    public long? TriedAt { get; private set; }
     public string TextColor { set { _ink = value; foreach (var s in _all) s.TextColor = value; } }
+    double _big = 1; public double Big { set { _big = value; foreach (var s in _all) s.Big = value; } }
     public event Action<Spot>? Moved;
     Spot _spot = Spot.Clock;
-    static volatile bool _wantGaps;
+    static volatile bool _wantGaps; int _ticks;
+    /// Taskbars with little room left are looked at every 10 seconds, the others every 30.
+    public static readonly ConcurrentDictionary<IntPtr, bool> Tight = new();
     /// The same spot on every monitor.
     public Spot Spot { set { _spot = value; _wantGaps = value is { OnBar: true, X: 0 }; foreach (var s in _all) s.Spot = value; if (_wantGaps) _edgeTimer.Change(0, -1); } }
     /// The strip on this taskbar's monitor, or the main one, in screen pixels. Null while it is hidden or in its usual spot by the clock.
+    /// Where the numbers show right now, or null.
+    public System.Drawing.Rectangle? Seen(IntPtr bar) => _hidden ? null : (_all.FirstOrDefault(s => s.Bar == bar && s.IsVisible) ?? _all.FirstOrDefault(s => s.IsVisible))?.Pixels;
     public System.Drawing.Rectangle? Where(IntPtr bar) => _spot == Spot.Clock ? null : (_all.FirstOrDefault(s => s.Bar == bar) ?? _all.FirstOrDefault())?.Pixels;
     ICollection<string> _off = Array.Empty<string>();
     /// Every monitor except these, or only the main one.
@@ -56,7 +66,7 @@ public sealed class Strips
         _wanted = wanted; _overGames = overGames; _every = every; _off = off ?? Array.Empty<string>();
         Sync();
         new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sync(), Dispatcher.CurrentDispatcher).Start();
-        _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); if (_wantGaps) foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
+        _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); bool all = _wantGaps || _ticks++ % 3 == 0; foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) if (b != IntPtr.Zero && (all || Tight.ContainsKey(b))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
     }
 
     void Sync()
@@ -70,8 +80,8 @@ public sealed class Strips
         foreach (var b in bars.Where(b => _all.All(s => s.Bar != b)))
         {
             var s = new Strip(b, b == main);
-            s.Clicked += () => Clicked?.Invoke(s); s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(x); s.Spot = _spot;
-            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.TextColor = _ink; if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            s.Clicked += () => Clicked?.Invoke(s); s.FixClicked += () => FixClicked?.Invoke(s); s.Fixing = _fixing != null; s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(x); s.Spot = _spot;
+            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
             _all.Add(s);
         }
         foreach (var s in _all) { s.Wanted = _wanted; s.OverGames = _overGames; s.Place(); }
@@ -90,7 +100,7 @@ public sealed class Strips
     public void Arrange(Layout l) { _layout = l; foreach (var s in _all) { s.Arrange(l); if (_last is { } x) s.Update(x.s, x.v, x.raw); } }
     public void Toggle() => ToggleClicked?.Invoke();
     public void SetHidden(bool on) { _hidden = on; foreach (var s in _all) s.SetHidden(on); }
-    public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); foreach (var x in _all) x.Update(s, v, raw); }
+    public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); if (s.HwinfoOk) TriedAt = null; if (_fixing is { } t && (s.HwinfoOk || Environment.TickCount64 - t > 45_000)) Fixing = false; foreach (var x in _all) x.Update(s, v, raw); }
 
     public static int? Edge(IntPtr bar) => Edges.TryGetValue(bar, out var x) ? x : null;
 

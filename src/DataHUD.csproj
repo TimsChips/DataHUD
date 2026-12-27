@@ -11,7 +11,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>DataHUD</AssemblyTitle>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.0.5</Version>
+    <Version>1.0.6</Version>
     <Company>DataHUD</Company>
     <Product>DataHUD</Product>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

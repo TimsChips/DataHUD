@@ -51,13 +51,17 @@ public sealed class Stat
     public readonly Num Now, Top;
     readonly string _fmt, _unit, _prefix;
     public double? Peak;
+    public string Kind => _fmt + _unit;
     public Stat(double size, string fmt, string unit, string prefix = "")
     {
         Now = new Num(size); Top = new Num(12, Panel.Dim, false); _fmt = fmt; _unit = unit; _prefix = prefix;
     }
+    /// While this is on, only the peaks are kept and nothing is written: for a panel nobody sees.
+    public static bool Quiet;
     public void Set(double? v, Brush? color = null)
     {
         if (v != null && (Peak == null || v > Peak)) Peak = v;
+        if (Quiet) return;
         var (n, u) = v is { } x ? Degrees.Write(x, _fmt, _unit) : ("–", ""); Now.Set(n, u, color);
         (n, u) = Peak is { } p ? Degrees.Write(p, _fmt, _unit) : ("–", ""); Top.Set(Peak == null ? n : _prefix + n, u);
     }

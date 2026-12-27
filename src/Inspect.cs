@@ -29,7 +29,7 @@ public sealed partial class Panel
     readonly Grid _deepBar = new() { Margin = new Thickness(0, 13, 0, 10), Visibility = Visibility.Collapsed };
     readonly Pages _deepBody = new() { Visibility = Visibility.Collapsed };
     readonly Button[] _deepTabs = new Button[DeepNames.Length];
-    readonly DockPanel[] _deepPages = new DockPanel[DeepNames.Length];
+    readonly DockPanel[] _deepPages = new DockPanel[DeepNames.Length]; readonly Roll[] _deepRolls = new Roll[DeepNames.Length];
     readonly List<(int tab, IScrolls list)> _lists = new(); // under other cards; Processes has a page of its own
     readonly List<(int tab, Action<Seen> show)> _deepFills = new();
     readonly ProcList _procList = new();
@@ -159,7 +159,7 @@ public sealed partial class Panel
             int n = i; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DeepNames[i].Length + 5, GridUnitType.Star) });
             var t = _deepTabs[i] = new Button { Content = DeepNames[i], FontSize = 12.5, Padding = new Thickness(2, 6, 2, 7), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand }; t.Click += (_, _) => SelectDeep(n); Grid.SetColumn(t, i); bar.Children.Add(t);
             if (i is DeepAll or DeepProcs) continue;
-            _deepPages[i] = new DockPanel(); _deepBody.Children.Add(_deepPages[i]);
+            _deepPages[i] = new DockPanel(); _deepBody.Children.Add(_deepRolls[i] = new Roll(_deepPages[i], BarStyle));
         }
         _deepBody.Children.Add(_procList);
 
@@ -376,14 +376,14 @@ public sealed partial class Panel
     void MoveAll(bool deep)
     {
         var (from, to) = deep ? (_body, _deepBody) : (_deepBody, _body); if (to.Children.Contains(All)) return;
-        from.Children.Remove(All); to.Children.Add(All); All.MinHeight = deep ? 0 : 758;
+        from.Children.Remove(All); to.Children.Add(All);
     }
 
     void ShowDeepPages()
     {
         for (int i = 0; i < DeepNames.Length; i++)
         {
-            bool on = i == _deepTab; if (_deepPages[i] is { } p) p.Visibility = on ? Visibility.Visible : Visibility.Hidden;
+            bool on = i == _deepTab; if (_deepRolls[i] is { } p) p.Visibility = on ? Visibility.Visible : Visibility.Hidden;
             _deepTabs[i].Foreground = on && _section == Section.Cards ? Text : Dim; _deepTabs[i].Background = on && _section == Section.Cards ? Raised : System.Windows.Media.Brushes.Transparent;
         }
         _procList.Visibility = _deepTab == DeepProcs ? Visibility.Visible : Visibility.Hidden;

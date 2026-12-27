@@ -28,7 +28,7 @@ public sealed partial class Panel
     /// The main panel asks for a window of its own; a window that moved, changed or closed asks to be remembered.
     public event Action<Panel, bool>? PopOut; public event Action? Kept, Shut;
 
-    static Button HeadButton(string glyph, string tip) => new() { Content = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(2, -4, -4, -4), Template = Pill(), ToolTip = tip, Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
+    static Button HeadButton(string glyph, string tip) { var b = new Button { Content = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(2, -4, -4, -4), Template = Pill(), ToolTip = tip, Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(b, tip.Split(new[] { ':', ',' })[0]); return b; }
 
     readonly Button _pop = HeadButton("\uE8A7", "Opens this in a window of its own, always or only in games."),
         _front = HeadButton("\uE718", "Keep on Top: stays in front of other windows.")
@@ -94,7 +94,7 @@ public sealed partial class Panel
     public void SetGames(bool on) { OnlyInGames(on); Kept?.Invoke(); }
     /// Outside a game, a game window asks for its place.
     public void Settle() => _placing.Visibility = InGames && !OwnWindows.InPlay ? Visibility.Visible : Visibility.Collapsed;
-    void Zoom(double z) { if (Math.Abs(z - _zoom) < 0.005) return; _zoom = z; Width = Wide * z; ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(z, z); }
+    void Zoom(double z) { if (Math.Abs(z - _zoom) < 0.005) return; _zoom = z; ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(z, z); Width = Wide * z; } // the size of the contents first: a new width can lay the window out at once
 
     /// Moves with the mouse. Let go near a screen edge or another window, it lines up with it.
     void Carry()
@@ -109,8 +109,8 @@ public sealed partial class Panel
     void PlaceOwn()
     {
         if (_dragging || ActualHeight <= 0) return;
-        var area = Screen.FromPoint(new(_at.right - 20, _at.top + 20)).WorkingArea; double k = Scale, fit = Math.Min(_size, Math.Min(area.Height / (ActualHeight / _zoom * k), area.Width / (Wide * k)));
-        if (Math.Abs(fit - _zoom) > 0.005) { Zoom(Math.Max(0.4, fit)); return; } // resizing calls this again
+        var area = Screen.FromPoint(new(_at.right - 20, _at.top + 20)).WorkingArea; double k = Scale, fit = Fit(area.Height / k, area.Width / k, _size);
+        if (Math.Abs(fit - _zoom) > 0.005) { Zoom(fit); return; } // resizing calls this again
         var p = Pixels; int x = Math.Clamp(_at.right - p.Width, area.Left, Math.Max(area.Left, area.Right - p.Width)), y = Math.Clamp(_at.top, area.Top, Math.Max(area.Top, area.Bottom - p.Height));
         if (x != p.X || y != p.Y) SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, 0x15); // not resized, not raised, not activated
     }

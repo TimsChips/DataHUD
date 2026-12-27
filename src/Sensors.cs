@@ -8,6 +8,9 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 
+// Windows' own folder only, so a file placed next to DataHUD is never loaded in place of a real one.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace DataHUD;
 
 /// Counters of one kind, read together. Windows hands over the whole kind for every single question, so asking once is much cheaper.
@@ -94,8 +97,23 @@ public sealed class Sensors
         return s;
     }
 
+    bool _resting, _sharing, _bare;
+    /// Asking an NVIDIA card can keep it from sleeping, which costs a laptop battery time. HWiNFO64 has its readings anyway, so on battery those will do.
+    void Rest(bool on)
+    {
+        if (on == _resting) return;
+        try
+        {
+            if (on) { if (_gpu == IntPtr.Zero) return; nvmlShutdown(); _gpu = IntPtr.Zero; _vramTotal ??= LargestVram(); }
+            else if (nvmlInit_v2() == 0) nvmlDeviceGetHandleByIndex_v2(MainCard(), out _gpu);
+            _resting = on;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+    }
+
     void ReadGpu(Sample s)
     {
+        Rest(Power.OnBattery && _sharing && !_bare);
         if (_gpu == IntPtr.Zero) return;
         if (nvmlDeviceGetTemperature(_gpu, 0, out var t) == 0) { s.GpuTemp = t; _gpuMisses = 0; }
         else if (++_gpuMisses >= 5)
@@ -198,6 +216,7 @@ public sealed class Sensors
     /// CPU temperature and FPS come from HWiNFO's "Shared Memory Support".
     void ReadHwinfo(Sample s, List<Raw> raw)
     {
+        _sharing = false;
         try
         {
             using var map = MemoryMappedFile.OpenExisting(_map, MemoryMappedFileRights.Read);
@@ -216,15 +235,16 @@ public sealed class Sensors
             var b = new byte[316];
             var names = new string[Math.Min(sCount, 1000)];
             var nb = new byte[136];
-            for (uint i = 0; i < names.Length; i++) { v.ReadArray(sOff + (long)i * sSize, nb, 0, nb.Length); names[i] = Str(nb, 8, 128); }
+            for (uint i = 0; i < names.Length; i++) { v.ReadArray(sOff + (long)i * sSize, nb, 0, nb.Length); names[i] = Name(i, nb); }
             for (uint i = 0; i < count; i++)
             {
                 v.ReadArray(off + (long)i * size, b, 0, b.Length);
-                string label = Str(b, 12, 128), unit = Str(b, 268, 16);
-                double val = BitConverter.ToDouble(b, 284);
+                var (label, unit) = Words(i, b);
+                double val = BitConverter.ToDouble(b, 284); if (!Logic.Believable(val)) continue; // a broken sensor must not end up in the numbers
                 uint type = BitConverter.ToUInt32(b, 0), si = BitConverter.ToUInt32(b, 4);
                 string sensor = si < names.Length ? names[si] : "";
-                if (WantRaw && type != 0) raw.Add(new(type, sensor, label, unit, val, BitConverter.ToDouble(b, 292), BitConverter.ToDouble(b, 300), BitConverter.ToDouble(b, 308)));
+                double Or(int at) => BitConverter.ToDouble(b, at) is var x && Logic.Believable(x) ? x : val;
+                if (WantRaw && type != 0) raw.Add(new(type, sensor, label, unit, val, Or(292), Or(300), Or(308)));
                 if (_gpu == IntPtr.Zero && type != 0 && IsGpu(sensor))
                 {
                     if (!gpus.TryGetValue(si, out var g)) gpus[si] = g = new() { ["real"] = sensor.StartsWith("dGPU") ? 1 : 0 };
@@ -274,11 +294,29 @@ public sealed class Sensors
                 }
             }
             s.GpuHotSpot = Mine(spots, _gpuName); s.GpuMemTemp = Mine(mems, _gpuName);
+            _sharing = true; if (_resting && gpus.Count == 0) _bare = true; // HWiNFO64 knows no card here, so it has to be asked after all
             if (_gpu == IntPtr.Zero) GpuFromHwinfo(s, gpus);
             s.CpuTempLimit = Logic.RealLimit(average, ofLimit, coreTemps, coreRoom);
             if (pptPct > 1) s.CpuPowerLimit = Math.Round(ppt / pptPct * 100); // HWiNFO gives the limit as "% used"
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+    }
+
+    // The names stay the same all day, so the text is made once and only checked after that.
+    (byte[] raw, string label, string unit)[] _words = Array.Empty<(byte[], string, string)>(); (byte[] raw, string name)[] _named = Array.Empty<(byte[], string)>();
+    (string label, string unit) Words(uint i, byte[] b)
+    {
+        if (i >= _words.Length) Array.Resize(ref _words, (int)i + 256);
+        ref var w = ref _words[i]; var name = b.AsSpan(12, 128); var unit = b.AsSpan(268, 16);
+        if (w.raw == null || !w.raw.AsSpan(0, 128).SequenceEqual(name) || !w.raw.AsSpan(128).SequenceEqual(unit)) w = ([.. name, .. unit], Str(b, 12, 128), Str(b, 268, 16));
+        return (w.label, w.unit);
+    }
+    string Name(uint i, byte[] b)
+    {
+        if (i >= _named.Length) Array.Resize(ref _named, (int)i + 64);
+        ref var w = ref _named[i]; var name = b.AsSpan(8, 128);
+        if (w.raw == null || !w.raw.AsSpan().SequenceEqual(name)) w = (name.ToArray(), Str(b, 8, 128));
+        return w.name;
     }
 
     static string Str(byte[] b, int o, int n)

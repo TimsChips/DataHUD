@@ -86,6 +86,9 @@ public sealed class Theme
         new("Topaz", "November birthstone", true, "#FFBA40", "#FFFDF5", "#FFEFC8", "#2B1A04", "#54390F", "#8A4A00", "#FFD06A", "#F8B8A2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#FFB02E", "#FFE28C", "#FFC95A"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#E88A00")) },
         new("Turquoise", "December birthstone", true, "#6FDCD1", "#F9FFFD", "#D2F2EC", "#04261F", "#173F3B", "#00665E", "#84DDD3", "#F4BDB2", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("gem", 0.84, Set("#5FD6CC", "#B4F2E6", "#86E4D9"), Set("#66FFFFFF"), Set("#FFFFFF", "#FFFFFF", "#0FA59A")) },
     };
+    /// Not in the list: it shows up in Fun. Words still have to be readable on it, which is all it has going for it.
+    public static readonly Theme Secret = new(Fun.Chaos, "You asked for this", false, "#3A0050", "#1A0A2E", "#4A2470", "#FFFFFF", "#EADDF8", "#FFE14D", "#B0207A", "#97304A", "#FFB070", "#6CCBF5", "#D0B0FF", "#8FE39A")
+        { Motion = new("chaos", 0.84, Set("#580068", "#003276", "#760032", "#00463C", "#642200", "#383A00"), Set("#1CFF3FC0", "#1830E0FF", "#12FFE14D"), Set("#FF3FA4", "#FFE14D", "#30E0FF", "#6CFF5C", "#FF7A2F", "#B07CFF")) };
     static Color[] Set(params string[] hex) => hex.Select(Hex).ToArray();
 
     // ---- the theme in use ----
@@ -101,7 +104,7 @@ public sealed class Theme
     public static string Standard(bool lightWindows) => lightWindows ? "Light" : All[0].Name;
 
     /// An unknown name, such as one from a newer version, gives the first theme.
-    public static Theme Find(string? name) => All.FirstOrDefault(t => t.Name == name) ?? All[0];
+    public static Theme Find(string? name) => All.FirstOrDefault(t => t.Name == name) ?? (name == Secret.Name ? Secret : All[0]);
 
     public static void Use(string? name)
     {
@@ -109,9 +112,9 @@ public sealed class Theme
         foreach (var (slot, brush) in Live) brush.Color = slot == "Card" && Now.Motion is { } m ? Color.FromArgb((byte)(255 * m.Glass), Now[slot].R, Now[slot].G, Now[slot].B) : Now[slot];
         // Templates written as text look their colors up here by name. Windows freezes what is put in, so they get their own.
         if (System.Windows.Application.Current is { } app) foreach (var slot in Live.Keys) { var b = new SolidColorBrush(Now[slot]); b.Freeze(); app.Resources[slot] = b; }
-        Changed?.Invoke();
+        Changed.Fire();
     }
-    public static event Action? Changed;
+    public static readonly Signal Changed = new();
 
     static Color Hex(string hex) => (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
     static Color Over(Color top, Color under, double solid) => Mix(under, Color.FromRgb(top.R, top.G, top.B), solid);

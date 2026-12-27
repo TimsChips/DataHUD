@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DataHUD;
+
+/// What the user chose, kept in settings.json.
+public sealed class Settings
+{
+    public bool Strip { get; set; } = true;
+    public bool StripOverGames { get; set; } // from older versions, where off was the standard
+    public bool? OverGames { get; set; } // null shows the numbers over games on a PC with one monitor
+    [System.Text.Json.Serialization.JsonIgnore] public bool? Over => Logic.Chosen(OverGames, StripOverGames);
+    public bool EveryMonitor { get; set; } = true; // false is only the main one
+    public List<string>? OffMonitors { get; set; } // these don't show the numbers; null is none
+    public bool StripColors { get; set; } = true;
+    public Dictionary<string, Logic.Levels>? HeatLevels { get; set; } // null leaves them all automatic
+    public Layout? Layout { get; set; } // null is the standard layout
+    public string? StripText { get; set; } // null follows the taskbar
+    public bool TaskbarApp { get; set; } // a taskbar button like other apps have
+    public string? Position { get; set; } // of the numbers; null is by the clock
+    public string? Theme { get; set; } // null is the first one
+    public string? View { get; set; } // how much the panel shows; null is Look
+    public int? Seconds { get; set; } // how far back the charts go; null is 5 minutes
+    public int? TextSize { get; set; } // in percent; null is standard
+    public int? Opacity { get; set; } // of the panel, in percent; null is solid
+    public bool? Fahrenheit { get; set; } // Celsius until someone picks
+    public bool AlertHot { get; set; } = true; // a Windows notification when something overheats
+    public bool FpsAlways { get; set; } // keep FPS on the taskbar while nothing draws frames
+    public bool CheckUpdates { get; set; } = true; // look for newer versions at start and once a day
+    public string? SkipVersion { get; set; } // of HWiNFO64
+    public string? SkipStats { get; set; } // of DataHUD
+    public bool Ping { get; set; } = true;
+    public bool GroupApps { get; set; } = true; // one row per app in the process lists
+    public bool Links { get; set; } = true; // shortcuts to Windows' own settings
+    public bool GameHistory { get; set; } = true; // save the numbers of each game
+    public List<string>? NeverSave { get; set; } // games left out of it; null is none
+    public bool Blur { get; set; }
+    public List<Pinned>? Windows { get; set; } // left open; null is none
+    /// What a newer version added stays in the file when an older one is run for a while.
+    [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Other { get; set; }
+    string _file = "";
+
+    public static Settings Load(string file)
+    {
+        var s = Read(file);
+        if (s != null) try { System.IO.File.Copy(file, file + ".bak", true); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+        s ??= Read(file + ".bak") ?? new(); s._file = file; // a damaged file falls back to the one from the last good start
+        s.Layout?.Mend(); s.Windows?.RemoveAll(w => w is not { View: not null }); if (s.HeatLevels != null) foreach (var k in s.HeatLevels.Where(l => l.Value == null).Select(l => l.Key).ToList()) s.HeatLevels.Remove(k);
+        return s;
+    }
+    static Settings? Read(string file)
+    {
+        try
+        {
+            string text = System.IO.File.ReadAllText(file);
+            try { return System.Text.Json.JsonSerializer.Deserialize<Settings>(text); } catch (System.Text.Json.JsonException) { return OneByOne(text); }
+        }
+        catch (Exception e) when (e is System.IO.IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }
+    }
+    /// One setting that can't be read, such as one that changed its kind between versions, costs only itself and not all the others.
+    static Settings OneByOne(string text)
+    {
+        using var all = System.Text.Json.JsonDocument.Parse(text); if (all.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) throw new System.Text.Json.JsonException();
+        var s = new Settings(); var known = typeof(Settings).GetProperties().Where(p => p.CanWrite && p.Name != nameof(Other)).ToDictionary(p => p.Name);
+        foreach (var one in all.RootElement.EnumerateObject())
+            if (known.TryGetValue(one.Name, out var p)) try { p.SetValue(s, System.Text.Json.JsonSerializer.Deserialize(one.Value.GetRawText(), p.PropertyType)); } catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException) { }
+            else (s.Other ??= new())[one.Name] = one.Value.Clone();
+        return s;
+    }
+    public void Save()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_file)!);
+            // Written next to it first, so losing power halfway can't wipe the settings.
+            System.IO.File.WriteAllText(_file + ".new", System.Text.Json.JsonSerializer.Serialize(this)); System.IO.File.Move(_file + ".new", _file, true);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+}

@@ -146,7 +146,7 @@ public sealed class AllData : DockPanel
     public AllData()
     {
         Resources = (ResourceDictionary)XamlReader.Parse(Look);
-        MinHeight = 758; Margin = new Thickness(0, 0, 0, 8);
+        Margin = new Thickness(0, 0, 0, 8);
         _find = new() { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), Background = Panel.CardBack, Foreground = Panel.Text, CaretBrush = Panel.Text, BorderBrush = Theme.Edge, BorderThickness = new Thickness(1) };
         System.Windows.Automation.AutomationProperties.SetName(_find, "Search readings");
         var hint = new TextBlock { Text = "Search, for example fan or voltage", FontSize = 13, Foreground = Panel.Dim, Margin = new Thickness(12, 7, 0, 0), IsHitTestVisible = false };

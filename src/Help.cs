@@ -54,7 +54,7 @@ public static class Hwinfo
         if (Running) return true;
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/Run /TN HWiNFO") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), "/Run /TN HWiNFO") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
             if (p != null) { await p.WaitForExitAsync(); if (p.ExitCode == 0) for (int i = 0; i < 16; i++) { if (Running) return true; await Task.Delay(500); } }
         }
         catch (System.ComponentModel.Win32Exception) { }
@@ -81,36 +81,41 @@ public sealed partial class Panel
     {
         _helpGo.Background = Theme.Button; _helpGo.Margin = new Thickness(0); _helpPage.Click += (_, _) => OpenPage();
         _helpWords.Margin = new Thickness(0, 4, 0, 0); _helpWords.LineHeight = 18;
-        _helpGo.Click += async (_, _) =>
+        _helpGo.Click += (_, _) =>
         {
-            if (_helpFor == Hwinfo.State.NoCpuTemp) { _ = CheckUpdates(true, null); return; }
-            if (_helpFor == Hwinfo.State.Missing) { _ = InstallHwinfo(); return; }
-            if (_helpFor is Hwinfo.State.NotSharing or Hwinfo.State.New)
-            {
-                // Restarting only ever happens on a click: its maker wants sharing turned back on by hand in the free version.
-                var was = _helpFor; string label = (string)_helpGo.Content;
-                _helpGo.IsEnabled = false; _helpGo.Content = was == Hwinfo.State.New ? "Setting Up…" : "Restarting…"; _updating = true;
-                int code = await HwinfoSetup.Ask(was == Hwinfo.State.New);
-                _updating = false; _helpGo.IsEnabled = true; _helpGo.Content = label;
-                if (code == HwinfoSetup.Done) { _fresh = false; _startedAt = DateTime.Now; ShowHelp(Hwinfo.State.Fine); return; }
-                _missing = 5; ShowHelp(was);
-                _helpWords.Text = code switch
-                {
-                    HwinfoSetup.NoPermission => "Windows needs your permission first. Choose Yes when it asks.",
-                    HwinfoSetup.NotInstalled => "HWiNFO64 isn't installed anymore.",
-                    _ => was == Hwinfo.State.New ? "Something went wrong while setting it up. Try again." : "It couldn't be restarted. Right-click the HWiNFO64 icon by the clock, choose Settings, tick Shared Memory Support and choose OK."
-                };
-                return;
-            }
-            _helpGo.IsEnabled = false; _helpGo.Content = "Starting…"; _startedAt = DateTime.Now;
-            if (!await Hwinfo.Start()) { _startedAt = default; _helpWords.Text = "It didn't start. If Windows asked for permission, choose Yes; HWiNFO64 needs it to read your sensors."; }
-            _helpGo.IsEnabled = true; _helpGo.Content = "Start HWiNFO64";
+            if (_helpFor == Hwinfo.State.NoCpuTemp) _ = CheckUpdates(true, null); else if (_helpFor == Hwinfo.State.Missing) _ = InstallHwinfo(); else _ = Fix(_helpFor);
         };
         return _help = new Border
         {
             Visibility = Visibility.Collapsed, BorderBrush = Colors[Level.Warn], BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 10, 13, 11), Margin = new Thickness(0, 12, 0, 0),
             Child = new StackPanel { Children = { _helpTitle, _helpWords, new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0), Children = { _helpGo, _helpPage } } } }
         };
+    }
+
+    /// Starts, restarts or sets up HWiNFO64, minimized. False when it didn't work; the panel then says why.
+    /// Only ever on a click, here or on the strip: its maker wants sharing turned back on by hand in the free version.
+    public async Task<bool> Fix(Hwinfo.State was)
+    {
+        if (_updating || !_helpGo.IsEnabled) return true; // busy with it already
+        ShowHelp(was); string label = (string)_helpGo.Content; _helpGo.IsEnabled = false;
+        if (was is Hwinfo.State.NotSharing or Hwinfo.State.New)
+        {
+            _helpGo.Content = was == Hwinfo.State.New ? "Setting Up…" : "Restarting…"; _updating = true;
+            int code = await HwinfoSetup.Ask(was == Hwinfo.State.New, was == Hwinfo.State.NotSharing);
+            _updating = false; _helpGo.IsEnabled = true; _helpGo.Content = label;
+            if (code == HwinfoSetup.Done) { _fresh = false; _startedAt = DateTime.Now; ShowHelp(Hwinfo.State.Fine); return true; }
+            _missing = 5; ShowHelp(was);
+            _helpWords.Text = code switch
+            {
+                HwinfoSetup.NoPermission => "Windows needs your permission first. Choose Yes when it asks.",
+                HwinfoSetup.NotInstalled => "HWiNFO64 isn't installed anymore.",
+                _ => was == Hwinfo.State.New ? "Something went wrong while setting it up. Try again." : "It couldn't be restarted. Right-click the HWiNFO64 icon by the clock, choose Settings, tick Shared Memory Support and choose OK."
+            };
+            return false;
+        }
+        _helpGo.Content = "Starting…"; _startedAt = DateTime.Now; bool ok = await Hwinfo.Start();
+        if (!ok) { _startedAt = default; _helpWords.Text = "It didn't start. If Windows asked for permission, choose Yes; HWiNFO64 needs it to read your sensors."; }
+        _helpGo.IsEnabled = true; _helpGo.Content = label; return ok;
     }
 
     /// Waits a few seconds before saying anything, so a short gap in the readings doesn't flash a message.
@@ -136,7 +141,7 @@ public sealed partial class Panel
             Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission twice. It's free for personal use.", "Install HWiNFO64"),
             Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
-            Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
+            Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it, minimized, gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
             _ => ("", "", "")
         };
         _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _helpPage.Visibility = now == Hwinfo.State.Missing ? Visibility.Visible : Visibility.Collapsed;

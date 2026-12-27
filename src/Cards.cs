@@ -226,6 +226,24 @@ public sealed partial class Panel
         var row = Cols(new[] { 62.0, 0, 44 }, T("Opacity", 13, Text, true), _solid, shown); row.Margin = new Thickness(0, 8, 0, 2); return row;
     }
 
+    public event Action<int>? TextSizeChosen;
+    readonly StackPanel _textSizes = new() { Orientation = Orientation.Horizontal };
+    /// Bigger words and numbers, here and on the taskbar, in percent.
+    UIElement BuildTextSize()
+    {
+        foreach (var (name, size) in Logic.TextSizes)
+        {
+            var b = SmallButton(name); b.Tag = size; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0); b.ToolTip = "Changes this panel and the numbers on the taskbar.";
+            b.Click += (_, _) => TextSizeChosen?.Invoke(size); _textSizes.Children.Add(b);
+        }
+        SetTextSize(100); var row = Cols(new[] { 70.0, 0 }, T("Text Size", 13, Text, true), _textSizes); row.Margin = new Thickness(0, 8, 0, 4); return row;
+    }
+    public void SetTextSize(int size)
+    {
+        foreach (Button b in _textSizes.Children) b.Background = (int)b.Tag == size ? Theme.Button : Raised;
+        Big = size / 100.0;
+    }
+
     /// Each button wears its own theme.
     UIElement BuildThemes()
     {
@@ -242,7 +260,7 @@ public sealed partial class Panel
             var box = new Border { Child = b, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Margin = new Thickness(0, 0, 6, 6) };
             b.Click += (_, _) => ThemeChosen?.Invoke(t.Name); boxes.Add((box, t.Name)); (t.Group switch { 0 => still, 1 => moving, _ => stones }).Children.Add(box);
         }
-        Mark(); ((SolidColorBrush)Theme.Accent).Changed += (_, _) => Mark();
+        Mark(); Theme.Changed.On(still, Mark);
         return new StackPanel { Children = { still, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Animated", 13, Text, true), moving } }, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Birthstones", 13, Text, true), stones } } } };
     }
 
@@ -388,7 +406,7 @@ public sealed partial class Panel
     /// Shows the levels in use, here and on the Heat tab. The row being typed in is left alone.
     void FillLevels(string? typing = null)
     {
-        _levelWords.Text = $"Where colors and warnings change, in {Degrees.Unit}. Hot is always halfway. For a pop-up at Too Hot, right-click the strip and turn on Overheating Alert.";
+        _levelWords.Text = $"Where colors and warnings change, in {Degrees.Unit}. Hot is always halfway. The pop-up at Too Hot is Overheating Alert, under Settings when you right-click the strip.";
         foreach (var (name, (w, h)) in _levels)
         {
             var l = Logic.LevelsFor(name); _between[name].Text = Degrees.Level(Logic.Halfway(l.Warm, l.Hot));

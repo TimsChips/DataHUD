@@ -240,6 +240,21 @@ public static class Logic
         return to - from >= width ? from : null;
     }
 
+    /// Which numbers make room first when the taskbar is full. The user's own come after these, and the two temperatures always stay.
+    static readonly string[] Spare = { "DOWN", "DRIVE", "VRAM", "LOW", "RAM", "CPU %", "GPU %", "PING" };
+
+    /// The numbers to tuck away so the rest fits. "more" is what the small "+2" takes.
+    public static HashSet<string> Tuck(IReadOnlyList<(string Id, double W)> items, double room, double more)
+    {
+        var gone = new HashSet<string>(); double all = items.Sum(i => i.W); if (all <= room) return gone;
+        all += more; int Rank(string id) => id is "CPU" or "GPU" ? 99 : id == "FPS" ? 50 : Array.IndexOf(Spare, id) is >= 0 and var n ? n : 20;
+        foreach (var (id, w) in items.Where(i => Rank(i.Id) < 99).OrderBy(i => Rank(i.Id))) { if (all <= room) break; gone.Add(id); all -= w; }
+        return gone;
+    }
+
+    /// Room on the taskbar left of "right", up to the last button there.
+    public static double Room(double from, double right, IEnumerable<(double L, double R)> taken) => right - taken.Where(t => t.L < right && t.R <= right + 12).Select(t => t.R).Append(from).Max();
+
     /// Where the panel opens so it doesn't cover the strip: above or below it, or next to it when there is no room.
     public static (double X, double Y) Beside((double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)
     {
@@ -320,6 +335,16 @@ public static class Logic
         CpuLimit = l; LimitRead = true; return true;
     }
     public sealed record Levels(double Warm, double Hot);
+
+    /// A real reading. Broken sensors can report endless or absurd values.
+    public static bool Believable(double v) => double.IsFinite(v) && Math.Abs(v) < 1e13;
+
+    /// The sizes to choose from, in percent, and the one a saved number stands for.
+    public static readonly (string name, int size)[] TextSizes = { ("Standard", 100), ("Large", 115), ("Extra Large", 130) };
+    public static int TextSize(int? saved) => TextSizes.MinBy(t => Math.Abs((long)t.size - (saved ?? 100))).size;
+
+    /// Windows refuses longer texts on a tray icon.
+    public static string TrayText(string s) => s.Length <= 127 ? s : s[..126] + "…";
 
     /// Parts whose levels can be set, in the order of the Heat tab.
     public static readonly string[] LevelNames = { "CPU", "GPU", "GPU Hot Spot", "Video Memory", "RAM", "Motherboard", "Drives" };

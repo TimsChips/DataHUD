@@ -162,6 +162,8 @@ public sealed class SetupWindow : Window
             Page("All Set", "DataHUD is running.");
             _body.Children.Add(Card(Row("\uE8B0", "Click the Numbers", "They're on your taskbar, next to the clock. Clicking them opens the full panel.").row, Row("\uE713", "Right-Click for Options", "Hide the numbers, set heat levels, check for updates and more.").row,
                 Row(Chip, "Leave HWiNFO64 Running", "It sits by the clock and reads your sensors.").row));
+            var icon = new CheckBox { Content = Panel.T("Put a shortcut on my desktop", 13, Panel.Text), IsChecked = _it.Desktop, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 10, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            icon.Click += (_, _) => _it.Desktop = icon.IsChecked == true; _body.Children.Add(icon);
             Add("Done", Close, true); return;
         }
         Page("Almost There", "DataHUD is installed, but HWiNFO64 isn't set up. CPU temperature and FPS stay blank until it is.");

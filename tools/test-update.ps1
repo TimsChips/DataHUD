@@ -1,11 +1,11 @@
-# Installs an older build into a throwaway folder and lets it update itself to a newer one. Usage: test-update.ps1 -Old zip -New zip -Version 1.1.0
-param([string]$Old, [string]$New, [string]$Version, [string]$Work = "$env:TEMP\datahud-updatetest-work")
+# Installs an older build into a throwaway folder and lets it update itself to a newer one. Usage: test-update.ps1 -Old zip -New zip -Version 1.1.0 -Sig signature (without one, a build from 1.0.6 on has to refuse)
+param([string]$Old, [string]$New, [string]$Version, [string]$Sig, [string]$Work = "$env:TEMP\datahud-updatetest-work")
 $ErrorActionPreference = 'Stop'; $key = 'Software\DataHUDUpdateTest'
 if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }; New-Item -ItemType Directory "$Work\data", "$Work\feed" | Out-Null
-Expand-Archive $Old "$Work\old"; $asset = Split-Path $New -Leaf; Copy-Item $New "$Work\feed\$asset"
+Expand-Archive $Old "$Work\old"; $asset = Split-Path $New -Leaf; Copy-Item $New "$Work\feed\$asset"; if ($Sig) { Copy-Item $Sig "$Work\feed\$asset.sig" }
 $setup = (Get-ChildItem "$Work\old" -Recurse -Filter "*Setup.exe").FullName; $root = "$Work\installed"; $exe = "$root\DataHUD\DataHUD.exe"
 function Settings { [IO.File]::WriteAllText("$Work\data\settings.json", '{"Strip":false,"Ping":false,"CheckUpdates":false,"StripText":"#FF8AD8"}') }
-function Feed($sha) { [IO.File]::WriteAllText("$Work\feed\latest.json", (@{ tag_name = "v$Version"; assets = @(@{ name = $asset; browser_download_url = "$Work\feed\$asset"; size = (Get-Item $New).Length; digest = "sha256:$sha" }) } | ConvertTo-Json -Depth 4)) }
+function Feed($sha) { [IO.File]::WriteAllText("$Work\feed\latest.json", (@{ tag_name = "v$Version"; assets = @(@{ name = $asset; browser_download_url = "$Work\feed\$asset"; size = (Get-Item $New).Length; digest = "sha256:$sha" }; if ($Sig) { @{ name = "$asset.sig"; browser_download_url = "$Work\feed\$asset.sig" } }) } | ConvertTo-Json -Depth 4)) }
 function Mine { @(Get-Process DataHUD, 'DataHUD Setup' -ea 0 | Where-Object { $_.Path -like "$Work\*" -or $_.Path -like "$env:TEMP\DataHUD Update\*" }) }
 $run = "--data `"$Work\data`" --feed `"$Work\feed\latest.json`" --test-root `"$root`" --test-key $key"
 Start-Process $setup "--setup --quiet --test-root `"$root`" --test-key $key" -Wait

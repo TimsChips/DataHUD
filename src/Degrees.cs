@@ -14,8 +14,8 @@ namespace DataHUD;
 public static class Degrees
 {
     public static bool F { get; private set; }
-    public static event Action? Changed;
-    public static void Use(bool fahrenheit) { if (F == fahrenheit) return; F = fahrenheit; Changed?.Invoke(); }
+    public static readonly Signal Changed = new();
+    public static void Use(bool fahrenheit) { if (F == fahrenheit) return; F = fahrenheit; Changed.Fire(); }
 
     /// Raised when the user picks one, in any of the places that offer it.
     public static event Action<bool>? Picked;
@@ -74,7 +74,7 @@ public sealed class DegreePick : StackPanel
                 Content = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Children = { new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { ring, dot } }, words } } };
             System.Windows.Automation.AutomationProperties.SetName(b, f ? "Fahrenheit" : "Celsius");
             void Paint() { bool on = Degrees.F == f; dot.Visibility = on ? Visibility.Visible : Visibility.Hidden; ring.Stroke = on ? Theme.Accent : Panel.Dim; words.Foreground = on ? Panel.Text : Panel.Dim; System.Windows.Automation.AutomationProperties.SetItemStatus(b, on ? "Selected" : ""); }
-            b.Click += (_, _) => Degrees.Pick(f); Degrees.Changed += Paint; Paint(); Children.Add(b);
+            b.Click += (_, _) => Degrees.Pick(f); Degrees.Changed.On(this, Paint); Paint(); Children.Add(b);
         }
     }
 }

@@ -8,26 +8,37 @@ namespace DataHUD;
 public sealed class CardEdit
 {
     public List<string>? Order { get; set; } // null is the standard order
-    public List<string> Off { get; set; } = new();
-    public List<Layout.StripReading> Added { get; set; } = new();
+    public List<string> Off { get; set => field = value ?? new(); } = new();
+    public List<Layout.StripReading> Added { get; set => field = value ?? new(); } = new();
     [System.Text.Json.Serialization.JsonIgnore] public bool Empty => Order == null && Off.Count == 0 && Added.Count == 0;
 }
 
 /// What the user moved or hid. Ids look like "Overview/CPU" and "Strip/FPS".
 public sealed class Layout
 {
-    public Dictionary<string, List<string>> Order { get; set; } = new();
-    public List<string> Off { get; set; } = StripItems.Where(i => !i.on).Select(i => "Strip/" + i.id).ToList();
+    public Dictionary<string, List<string>> Order { get; set => field = value ?? new(); } = new(); // a damaged settings file can hold null anywhere
+    public List<string> Off { get; set => field = value ?? new(); } = StripItems.Where(i => !i.on).Select(i => "Strip/" + i.id).ToList();
 
     /// Readings the user added to Highlights, as made by ReadingId.
-    public List<string> Added { get; set; } = new();
+    public List<string> Added { get; set => field = value ?? new(); } = new();
 
     /// Readings the user added to the taskbar strip, with the short names they gave them.
-    public List<StripReading> StripAdded { get; set; } = new();
+    public List<StripReading> StripAdded { get; set => field = value ?? new(); } = new();
     public sealed record StripReading(string Id, string Name);
 
     /// Cards whose contents the user changed, by ids such as "Overview/CPU".
-    public Dictionary<string, CardEdit> CardEdits { get; set; } = new();
+    public Dictionary<string, CardEdit> CardEdits { get; set => field = value ?? new(); } = new();
+
+    /// Takes out what a damaged settings file can leave behind.
+    public void Mend()
+    {
+        static bool Bad(StripReading? a) => a is not { Id.Length: > 0, Name: not null } || a.Id.Count(c => c == '|') < 2;
+        foreach (var k in Order.Where(o => o.Value == null).Select(o => o.Key).ToList()) Order.Remove(k);
+        foreach (var k in CardEdits.Where(o => o.Value == null).Select(o => o.Key).ToList()) CardEdits.Remove(k);
+        foreach (var l in Order.Values.Append(Off).Append(Added).Concat(CardEdits.Values.Select(c => c.Off))) l.RemoveAll(x => x == null);
+        StripAdded.RemoveAll(Bad); StripAdded = StripAdded.DistinctBy(a => a.Id).ToList();
+        foreach (var c in CardEdits.Values) c.Added.RemoveAll(Bad);
+    }
 
     /// Whether raw readings are needed even while the panel is closed.
     [System.Text.Json.Serialization.JsonIgnore] public bool NeedsRaw => StripAdded.Count > 0 || CardEdits.Values.Any(c => c.Added.Count > 0);

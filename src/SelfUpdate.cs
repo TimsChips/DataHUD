@@ -22,7 +22,10 @@ public static class SelfUpdate
     static string Temp => Path.Combine(Path.GetTempPath(), "DataHUD Update");
     public static string Note = "";
 
-    public sealed record Release(string Version, string Url, long Size, string Sha256);
+    /// The public half of the key that signs releases. The private half never leaves its maker's PC, so a stolen GitHub account can't send anyone an update.
+    const string Key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAER95z5Vtmt8vVyzaUq3cik4cjX2XxmjG8WPivZpB45pU+/JZ4F1J3BXnfSkGRJg4cFijZyeaFRfzLetHQ/C/huA==";
+
+    public sealed record Release(string Version, string Url, long Size, string Sha256, string? Signature = null);
     public static string Mine { get; } = typeof(SelfUpdate).Assembly.GetName().Version!.ToString(3);
 
     /// Null when GitHub can't be reached or its answer makes no sense.
@@ -41,26 +44,45 @@ public static class SelfUpdate
     /// The answer already comes from this project's number, so any owner name is fine, but only on GitHub and only a DataHUD release.
     static bool Ours(string url, string from) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-Setup\.zip\z");
 
+    /// The version is signed too, so an older release can't be passed off as a new one.
+    public static bool Signed(string version, string sha256, string? signature, string key = Key)
+    {
+        try
+        {
+            using var k = ECDsa.Create(); k.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+            return k.VerifyData(System.Text.Encoding.UTF8.GetBytes($"DataHUD {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()), HashAlgorithmName.SHA256);
+        }
+        catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
+    }
+
     /// Only accepts a file from this project's own releases, with a fingerprint to check it against.
     public static Release? Read(string json, string from)
     {
         using var d = JsonDocument.Parse(json); var r = d.RootElement;
         string S(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         string version = S(r, "tag_name").TrimStart('v'); if (!System.Version.TryParse(version, out _) || !r.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+        string? sig = null; foreach (var a in assets.EnumerateArray()) if (S(a, "name") == Asset + ".sig" && S(a, "browser_download_url") is var at && at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at[..^4], from)) sig = at;
         foreach (var a in assets.EnumerateArray())
             if (S(a, "name") == Asset && S(a, "browser_download_url") is var url && Ours(url, from) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
-                return new(version, url, a.TryGetProperty("size", out var n) && n.TryGetInt64(out long size) ? size : 0, sha[7..]);
+                return new(version, url, a.TryGetProperty("size", out var n) && n.TryGetInt64(out long size) ? size : 0, sha[7..], sig);
         return null;
     }
 
     static HttpClient Web() { var w = new HttpClient(); w.DefaultRequestHeaders.UserAgent.ParseAdd("DataHUD/" + Mine); return w; }
 
+    const string Unsigned = "This update isn't signed by DataHUD, so it was not installed.";
+    const long Most = 500L << 20; // a real one is a fraction of this
     /// Downloads and checks the new version and starts it. It closes this copy itself. Returns what went wrong, or null.
     public static async Task<string?> Get(Release r, IProgress<double> progress)
     {
         string folder = Path.Combine(Temp, Guid.NewGuid().ToString("N")), zip = Path.Combine(folder, Asset), exe = Path.Combine(folder, Program);
         try
         {
+            if (r.Signature == null) return Unsigned;
+            string sign;
+            if (_local) sign = File.ReadAllText(r.Signature);
+            else { using var web = Web(); web.Timeout = TimeSpan.FromSeconds(20); web.MaxResponseContentBufferSize = 4096; sign = await web.GetStringAsync(r.Signature); }
+            if (!Signed(r.Version, r.Sha256, sign)) return Unsigned; // before the big download; the file has to match this fingerprint below
             Directory.CreateDirectory(folder);
             using (var to = File.Create(zip))
             {
@@ -74,7 +96,7 @@ public static class SelfUpdate
                     {
                         using var stuck = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                         int n = await body.ReadAsync(b, stuck.Token); if (n == 0) break;
-                        await to.WriteAsync(b.AsMemory(0, n)); done += n;
+                        await to.WriteAsync(b.AsMemory(0, n)); done += n; if (done > Most) return "The download is much too big.";
                         if (r.Size > 0 && (int)(done * 100 / r.Size) is var now && now != shown && now < 100) progress.Report((shown = now) / 100.0);
                     }
                 }

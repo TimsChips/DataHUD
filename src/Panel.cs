@@ -105,21 +105,26 @@ public sealed partial class Panel : Window
     readonly Button[] _tabs = new Button[8];
     readonly CardFlow[] _flows = new CardFlow[8];
     readonly UIElement[] _pages = new UIElement[8];
-    readonly Pages _body = new();
+    readonly Pages _body = new() { AllLeast = 758 };
 
     /// Holds the tabs on top of each other. All Data and Device scroll, so they take the height of the tallest other tab instead of asking for their own.
+    /// On a screen too short for that height there is a cap, and then the cards scroll too.
     sealed class Pages : Grid
     {
+        double _cap = double.PositiveInfinity;
+        public double Cap { get => _cap; set { if (value == _cap || Math.Abs(value - _cap) < 1) return; _cap = value; InvalidateMeasure(); } }
+        public double AllLeast; // what All Data needs when it sets the height
+        /// The height without a cap.
+        public double Full { get; private set; }
+
         protected override System.Windows.Size MeasureOverride(System.Windows.Size room)
         {
-            double w = 0, h = 0;
-            foreach (UIElement e in Children) if (e is not (AllData or ScrollViewer or IScrolls)) { e.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); w = Math.Max(w, e.DesiredSize.Width); h = Math.Max(h, e.DesiredSize.Height); }
-            h = Math.Max(h, Children.OfType<AllData>().Where(e => e.Visibility != Visibility.Collapsed).Select(e => e.MinHeight + e.Margin.Bottom).DefaultIfEmpty(0).Max());
-            foreach (var e in Children.OfType<FrameworkElement>().Where(e => e is AllData or ScrollViewer or IScrolls))
-            {
-                e.Measure(new System.Windows.Size(room.Width, h)); w = Math.Max(w, e.DesiredSize.Width);
-            }
-            foreach (var e in Children.OfType<DockPanel>().Where(e => e is not IScrolls && e.Visibility == Visibility.Visible)) e.Measure(new System.Windows.Size(room.Width, h)); // its list takes the room that is left
+            double w = 0, h = 0; var rolls = Children.OfType<Roll>().ToList();
+            foreach (var e in rolls) { e.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); w = Math.Max(w, e.DesiredSize.Width); if (e.Visibility != Visibility.Collapsed) h = Math.Max(h, e.Tall.Own); }
+            if (Children.OfType<AllData>().FirstOrDefault() is { } all && all.Visibility != Visibility.Collapsed) h = Math.Max(h, AllLeast + all.Margin.Bottom);
+            Full = h; h = Math.Min(h, Cap);
+            foreach (var e in rolls) { e.Tall.Room = h; e.Measure(new System.Windows.Size(room.Width, h)); }
+            foreach (var e in Children.OfType<FrameworkElement>().Where(e => e is not Roll)) { e.Measure(new System.Windows.Size(room.Width, h)); w = Math.Max(w, e.DesiredSize.Width); }
             return new System.Windows.Size(w, h);
         }
         protected override System.Windows.Size ArrangeOverride(System.Windows.Size size)
@@ -128,6 +133,41 @@ public sealed partial class Panel : Window
             return size;
         }
     }
+
+    /// Scrolls one tab of cards when the panel is shorter than they are. The bar lies in the margin beside them, so nothing gets narrower.
+    sealed class Roll : ScrollViewer
+    {
+        public readonly Fill Tall;
+        static readonly ControlTemplate Look = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollViewer">
+              <Grid><ScrollContentPresenter x:Name="PART_ScrollContentPresenter"/>
+                <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Margin="0,0,-13,8" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                  Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/></Grid>
+            </ControlTemplate>
+            """);
+        public Roll(FrameworkElement page, Style? bar)
+        {
+            Tall = new Fill(page); Content = Tall; Focusable = false; VerticalScrollBarVisibility = ScrollBarVisibility.Auto; Template = Look;
+            if (bar != null) Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar;
+        }
+        /// Lets the wheel through when there is nothing to scroll.
+        protected override void OnMouseWheel(System.Windows.Input.MouseWheelEventArgs e) { if (ScrollableHeight > 0) base.OnMouseWheel(e); }
+    }
+
+    /// As tall as its page wants to be, but at least as tall as the room there is, so a list at the end of it fills the rest.
+    sealed class Fill : Decorator
+    {
+        double _room; public Fill(UIElement page) => Child = page;
+        public double Room { set { if (Math.Abs(value - _room) < 0.5) return; _room = value; InvalidateMeasure(); } }
+        public double Own { get; private set; }
+        protected override System.Windows.Size MeasureOverride(System.Windows.Size room)
+        {
+            Child.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); Own = Child.DesiredSize.Height; double w = Child.DesiredSize.Width, h = Math.Max(Own, _room);
+            Child.Measure(new System.Windows.Size(room.Width, h)); return new System.Windows.Size(w, h);
+        }
+        protected override System.Windows.Size ArrangeOverride(System.Windows.Size size) { Child.Arrange(new Rect(size)); return size; }
+    }
+    Style? BarStyle => All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) as Style;
     public int Tab { get; private set; }
     public readonly AllData All = new();
 
@@ -152,7 +192,7 @@ public sealed partial class Panel : Window
     CardFlow Page(int i)
     {
         var f = _flows[i] = new CardFlow(); var p = new StackPanel { Children = { f } };
-        _pages[i] = p; _body.Children.Add(p); f.Changed += Save; string tab = TabNames[i] + "/";
+        _pages[i] = new Roll(p, BarStyle); _body.Children.Add(_pages[i]); f.Changed += Save; string tab = TabNames[i] + "/";
         f.CanEdit = t => _points.ContainsKey(tab + t); f.IsChanged = t => _points.TryGetValue(tab + t, out var e) && !e.Edit.Empty;
         f.Edit = t => EditCard(tab + t); f.Reset = t => { if (_undoCard == tab + t) UndoCard(); else ResetCard(tab + t); }; f.CanUndo = t => _undoCard == tab + t; return f;
     }
@@ -164,12 +204,21 @@ public sealed partial class Panel : Window
         if (_section != Section.Cards) ChooseSection(Section.Cards);
         All.Leave();
         CameFrom(-1);
+        if (n != 4 && _managing) { _managing = false; _sessionsShown = null; }
         Tab = n; ShowPages(); if (n == 7) Dispatcher.BeginInvoke(ShowDevice); Redraw();
         LightTabs();
         ShowLevels();
         Hint(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
     }
     public event Action? TabChosen;
+
+    /// Escape goes one step back: out of a text box, a card's editor or Customize, and at last it closes the panel.
+    public event Action? Escaped;
+    void StepBack()
+    {
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox) System.Windows.Input.Keyboard.ClearFocus();
+        else if (_card != null) EditCard(null); else if (Customizing) Customize(false); else Escaped?.Invoke();
+    }
 
     void LightTabs()
     {
@@ -186,7 +235,7 @@ public sealed partial class Panel : Window
     public Panel(bool own = false)
     {
         Own = own; Every.Add(this);
-        Theme.Changed += Scene.Refresh;
+        Theme.Changed.On(Scene, Scene.Refresh);
         Title = "DataHUD"; Width = W; SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true;
         Background = System.Windows.Media.Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
@@ -196,9 +245,10 @@ public sealed partial class Panel : Window
         var head = new DockPanel();
         DockPanel.SetDock(_customize, Dock.Right); head.Children.Add(_customize); var inside = new Grid(); var frame = new Border(); BuildOwn(head, frame, inside); _customize.Click += (_, _) => Customize(!Customizing);
         DockPanel.SetDock(_reset, Dock.Right); head.Children.Add(_reset); IsVisibleChanged += (_, _) => { if (!IsVisible && !Customizing) { _offerUndo = false; Hint(); } if (!IsVisible) CameFrom(-1); else { Redraw(); if (Showing == View.Inspect) AskWindows(); } Wake(); };
-        head.Children.Add(_dot); DockPanel.SetDock(_title, Dock.Left); head.Children.Add(_title);
+        head.Children.Add(BuildGoogly()); DockPanel.SetDock(_title, Dock.Left); head.Children.Add(_title);
         _title.TextWrapping = _detail.TextWrapping = TextWrapping.NoWrap; _detail.TextTrimming = TextTrimming.CharacterEllipsis; _detail.Margin = new Thickness(_dot.Margin.Left + _dot.Width + _dot.Margin.Right, 1, 0, 0); // its own line, under the title
 
+        System.Windows.Automation.AutomationProperties.SetName(_customize, "Customize"); if (!own) KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; StepBack(); } };
         var bar = _tabBar = new Grid { Margin = new Thickness(0, 13, 0, 10) };
         foreach (int i in TabOrder) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TabRoom[i], GridUnitType.Star) });
         for (int i = 0; i < 8; i++)
@@ -209,12 +259,12 @@ public sealed partial class Panel : Window
             Grid.SetColumn(t, Array.IndexOf(TabOrder, i)); bar.Children.Add(t);
         }
         Content = frame; frame.Background = Back; frame.BorderBrush = Line; frame.BorderThickness = new Thickness(1); frame.CornerRadius = new CornerRadius(10); frame.Child = inside;
-        inside.Children.Insert(0, Scene); inside.Children.Insert(1, new StackPanel { Margin = new Thickness(16, 15, 16, 4), Children = { head, _detail, _placing, BuildHelp(), BuildUpdates(), bar, _deepBar, BuildGlance(), BuildEditor(), _deepBody, new Grid { Children = { _body, BuildBack() } }, BuildCardEditor(), BuildViews() } });
+        inside.Children.Insert(0, Scene); inside.Children.Insert(1, new StackPanel { Margin = new Thickness(16, 15, 16, 4), Children = { head, _detail, _placing, BuildHelp(), BuildUpdates(), bar, _deepBar, BuildGlance(), BuildEditor(), _deepBody, new Grid { Children = { _body, BuildBack() } }, BuildCardEditor(), BuildViews() } }); if (!own) { inside.Children.Add(Critters); Critters.Earth = (FrameworkElement)inside.Children[1]; }
         BuildOverview(Page(0)); BuildGaming(Page(1)); BuildHeat(Page(2)); BuildApps(Page(3)); BuildGraphs(Page(6));
         _pages[4] = _sessionsView = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _sessions, Focusable = false }; _body.Children.Add(_sessionsView);
         _pages[5] = All; _body.Children.Add(All); var fresh = BuildFresh(); fresh.Margin = default; fresh.VerticalAlignment = VerticalAlignment.Stretch; All.Side = fresh;
         _deviceView = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _device, Focusable = false };
-        if (All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) is Style bars) _deviceView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = _sessionsView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bars;
+        if (All.TryFindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)) is Style bars) _desk.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = _deviceView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = _sessionsView.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bars;
         _pages[7] = _deviceView; _body.Children.Add(_deviceView);
         foreach (int i in CardTabs) _standard[i] = _flows[i].Pieces.Select(p => p.Id).ToList();
         BuildInspect(); _procList.Dress(All.Resources); foreach (var (_, l) in _lists) l.Dress(All.Resources); Select(0);
@@ -252,6 +302,7 @@ public sealed partial class Panel : Window
     readonly TextBlock _hint = T("", 12, Dim);
     readonly Button _reset = new() { FontSize = 12, Padding = new Thickness(11, 4, 11, 5), Margin = new Thickness(10, -3, 0, -3), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Puts the cards, taskbar numbers and heat levels back to how they came. Your theme, readings and game history stay.", Background = Raised, Foreground = Text, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
     StackPanel _editor = null!;
+    readonly ScrollViewer _desk = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; // what the pencil shows; it scrolls on a short screen
     Picker _picker = null!; // for the taskbar numbers; it takes the place of the page while open
     Button _open = null!;
     NameRows _names = null!;
@@ -277,10 +328,11 @@ public sealed partial class Panel : Window
         _hint.Margin = new Thickness(2, 8, 0, 0);
         var top = new StackPanel { Children = { new Grid { Children = { BuildSections(), done } }, new Grid { Children = { _hint, BuildFresh() } } } }; done.HorizontalAlignment = HorizontalAlignment.Right;
         _names = new NameRows("Names on the Taskbar", "What shows under each number you added, up to 6 characters.", 6, 74, Save);
-        _stripBox = EditBox(T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildInk());
-        _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildOpacity());
+        _stripBox = EditBox(BuildWays(), T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildInk());
+        _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildOpacity(), BuildTextSize());
+        _desk.Content = new StackPanel { Children = { _themeBox, _stripBox, BuildFun() } };
         var bar = new Border { BorderBrush = Theme.Button, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 9, 9, 9), Margin = new Thickness(0, 0, 0, 8), Child = top };
-        return _editor = new StackPanel { Visibility = Visibility.Collapsed, Children = { bar, _themeBox, _stripBox, BuildLevels() } };
+        return _editor = new StackPanel { Visibility = Visibility.Collapsed, Children = { bar, _desk, BuildLevels() } };
     }
 
     bool Picking => _picker.Visibility == Visibility.Visible;
@@ -327,7 +379,7 @@ public sealed partial class Panel : Window
 
     void Hint()
     {
-        _hint.Text = Picking ? "Pick a reading, then type a short name." : _section == Section.Theme ? "Click a theme to use it." : _section == Section.Taskbar ? "Changes show on your taskbar right away." : Showing == View.Glance || Showing == View.Inspect && Shown != 5 ? "Cards can be arranged in Look." : _card != null ? "Changes save as you make them." : Tab is 4 or 7 ? "This tab can't be rearranged." : Tab == 5 ? "Click to show or hide, drag to move." : "Drag to move, Edit to change a card.";
+        _hint.Text = Picking ? "Pick a reading, then type a short name." : _section == Section.Fun ? "" : _section == Section.Theme ? "Click a theme to use it." : _section == Section.Taskbar ? "Changes show on your taskbar right away." : Showing == View.Glance || Showing == View.Inspect && Shown != 5 ? "Cards can be arranged in Look." : _card != null ? "Changes save as you make them." : Tab is 4 or 7 ? "This tab can't be rearranged." : Tab == 5 ? "Click to show or hide, drag to move." : "Drag to move, Edit to change a card.";
         ShowLevels();
         // While customizing the button is always there; otherwise only when there is something to put back.
         bool undo = CanUndoAll && (Customizing || _offerUndo);
@@ -400,9 +452,10 @@ public sealed partial class Panel : Window
             else if (a[0] == "autolevels") AutoLevels(); else if (a[0] == "unit") Degrees.Pick(a[1] == "F");
             else if (a[0] == "jump") Jump(a[1]);
             else if (a[0] == "raw") Raws(a[1]);
-            else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "ask") _askReset?.Invoke(); else if (a[0] == "yes") _yesReset?.Invoke();
+            else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "manage" && _sessionsView.Tag is SessionLog known) { ManageGames(known, a[1] == "1"); if (a.Length > 2) { _deleting = a[2]; _sessionsShown = null; ShowSessions(known); } }
             else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
             else if (a[0] == "goback") GoBack();
+            else if (a[0] == "fun") FunChosen?.Invoke(a[1].Replace('_', ' ')); else if (a[0] == "send") Critters.Send(a[1].Replace('_', ' ')); else if (a[0] == "poke") Critters.PokeFirst(); else if (a[0] == "play") Critters.Play(a[1], new[] { "Hamster" }); else if (a[0] == "gallery") Critters.Gallery(); else if (a[0] == "play" && _sessionsView.Tag is SessionLog plays) OpenPlay(plays.Past[^int.Parse(a[1])].Start, plays);
             else if (a[0] == "bubble") All.Press(a[1]);
             else if (a[0] == "newstats") ShowStats(new(a[1], "", 0, ""));
             else if (a[0] == "updated") SayUpdated("1.0.0");
@@ -552,10 +605,15 @@ public sealed partial class Panel : Window
 
     static Brush Heat(double? t, double warm, double hot) => Logic.HeatLevel(t, warm, hot) is var l && l == Level.Good ? Text : Colors[l];
 
-    void UpdateHeat(Sample s, IReadOnlyList<Sample> h)
+    void SeeDrives(Sample s)
     {
         foreach (var d in s.Drives.Keys)
             if (_seen.Add(d)) { AddDriveGraph(d); Temp("Drive " + d, x => x.Drives.TryGetValue(d, out var t) ? t : null); }
+    }
+
+    void UpdateHeat(Sample s, IReadOnlyList<Sample> h)
+    {
+        SeeDrives(s);
         foreach (var p in _parts)
         {
             var v = p.Get(s);
@@ -591,7 +649,7 @@ public sealed partial class Panel : Window
     {
         (_byCpu, _sumCpu) = AppList(page, "CPU", CpuC); (_byRam, _sumRam) = AppList(page, "RAM", RamC); (_byGpu, _sumGpu) = AppList(page, "GPU", GpuC);
         BuildTraffic(page);
-        ((StackPanel)_pages[3]).Children.Add(Caption("Bars compare the apps within each list. ×3 means the app has three processes running."));
+        ((StackPanel)((Roll)_pages[3]).Tall.Child).Children.Add(Caption("Bars compare the apps within each list. ×3 means the app has three processes running."));
     }
 
     readonly List<(AppRow row, Num up)> _byNet = new(); readonly TextBlock _netNote = T("", 11, Dim);
@@ -673,34 +731,50 @@ public sealed partial class Panel : Window
         _frames.Update(h, 0, Math.Clamp(Math.Ceiling(top / 10) * 10, 10, 100)); _pings.Fit(h, 10, true);
     }
 
-    public void Update(Sample s, Verdict v, IReadOnlyList<Sample> history, IReadOnlyList<Raw> raw, bool again = false)
+    /// Every number that has a peak.
+    double? SetStats(Sample s)
     {
-        _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
-        if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
-        _dot.Fill = Colors[v.Level]; _title.Text = v.Title;
-        _detail.Text = v.Detail; // always there, so the panel keeps its height
-        if (!again) CheckHelp(s);
-
         _fps.Set(s.Fps); _low.Set(s.FpsLow); _ms.Set(s.FrameMs);
         _ct.Set(s.CpuTemp, Heat(s.CpuTemp, Logic.CpuWarm, Logic.CpuHot)); _cl.Set(s.CpuLoad); _cm.Set(s.CpuCoreMax); _cc.Set(s.CpuClock); _cp.Set(s.CpuPower);
         _gt.Set(s.GpuTemp, Heat(s.GpuTemp, Logic.GpuWarm, Logic.GpuHot)); _gl.Set(s.GpuLoad); _gh.Set(s.GpuHotSpot); _gc.Set(s.GpuClock); _gp.Set(s.GpuPower);
-        DrawCharts(history);
-        _ram.Set(s.RamUsed?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB"); _ramBar.Set(s.RamUsed / s.RamTotal, s.RamUsed / s.RamTotal > 0.92 ? Colors[Level.Warn] : RamC);
-        _vram.Set(s.VramUsed?.ToString("0.0") ?? "–", $"of {s.VramTotal:0} GB"); _vramBar.Set(s.VramUsed / s.VramTotal, s.VramUsed / s.VramTotal > 0.95 ? Colors[Level.Warn] : GpuC);
         _dA.Set(s.DiskActive); _dR.Set(s.DiskRate); _dT.Set(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Heat(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Logic.DriveWarm, Logic.DriveHot));
-        Put(_nD, s.NetDown, "Mbps", "0.0"); Put(_nU, s.NetUp, "Mbps", "0.0");
-        Put(_oP, s.Ping, "ms"); Put(_oLow, s.Net?.Low, "ms"); Put(_oAvg, s.Net?.Average, "ms"); Put(_oHigh, s.Net?.High, "ms");
-        Put(_oLost, s.Net?.Lost, $"of {s.Net?.Sent}"); Put(_oDrops, s.Net?.Dropouts, "", "0", s.Net?.Dropouts > 0 ? Colors[Level.Warn] : null);
-
         _gF.Set(s.Fps); _gL1.Set(s.FpsLow); _gL01.Set(s.FpsLow01); _gMs.Set(s.FrameMs);
         var share = s.GpuBusy / s.FrameMs * 100;
         if (share > 100) share = 100;
         _bC.Set(s.CpuBusy); _bG.Set(s.GpuBusy); _bS.Set(share);
+        _nP.Set(s.Ping); _nR.Set(s.Router); _nJ.Set(s.Net?.Jitter); _nL.Set(s.Loss, s.Loss >= 3 ? Colors[Level.Warn] : null);
+        return share;
+    }
+
+    /// In place of Update while the panel is closed: keeps the peaks and the readings, and draws nothing.
+    public void Rest(Sample s, Verdict v, IReadOnlyList<Sample> history, IReadOnlyList<Raw> raw)
+    {
+        _raw = raw; _last = (s, v, history, raw); _all = history; FillExtras(true); CheckHelp(s); SeeDrives(s);
+        Stat.Quiet = true; try { SetStats(s); foreach (var p in _parts) p.Stat.Set(p.Get(s)); } finally { Stat.Quiet = false; }
+    }
+    /// Writes everything that was skipped while it was closed, right before it opens.
+    public void Freshen() { if (_last is { } l) Update(l.s, l.v, l.h, l.raw, true); }
+
+    public void Update(Sample s, Verdict v, IReadOnlyList<Sample> history, IReadOnlyList<Raw> raw, bool again = false)
+    {
+        _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
+        if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
+        _dot.Fill = Colors[v.Level]; _title.Text = Headline(v.Title);
+        _detail.Text = v.Detail; // always there, so the panel keeps its height
+        if (!again) { CheckHelp(s); ShowFun(); }
+
+        double? share = SetStats(s);
+        DrawCharts(history);
+        _ram.Set(s.RamUsed?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB"); _ramBar.Set(s.RamUsed / s.RamTotal, s.RamUsed / s.RamTotal > 0.92 ? Colors[Level.Warn] : RamC);
+        _vram.Set(s.VramUsed?.ToString("0.0") ?? "–", $"of {s.VramTotal:0} GB"); _vramBar.Set(s.VramUsed / s.VramTotal, s.VramUsed / s.VramTotal > 0.95 ? Colors[Level.Warn] : GpuC);
+        Put(_nD, s.NetDown, "Mbps", "0.0"); Put(_nU, s.NetUp, "Mbps", "0.0");
+        Put(_oP, s.Ping, "ms"); Put(_oLow, s.Net?.Low, "ms"); Put(_oAvg, s.Net?.Average, "ms"); Put(_oHigh, s.Net?.High, "ms");
+        Put(_oLost, s.Net?.Lost, $"of {s.Net?.Sent}"); Put(_oDrops, s.Net?.Dropouts, "", "0", s.Net?.Dropouts > 0 ? Colors[Level.Warn] : null);
+
         _explain.Text = share == null ? "Waiting for frame data from HWiNFO."
             : share >= 90 ? "The GPU is setting your FPS. Lower graphics settings to go faster."
             : share < 60 && s.GpuLoad >= 90 ? "The GPU is busy, but mostly with another app. Apps shows which one."
             : "The GPU has time to spare. Your FPS is set by the CPU, a cap or V‑Sync.";
-        _nP.Set(s.Ping); _nR.Set(s.Router); _nJ.Set(s.Net?.Jitter); _nL.Set(s.Loss, s.Loss >= 3 ? Colors[Level.Warn] : null);
 
         UpdateHeat(s, history); ShowViews(s, history);
     }
@@ -712,9 +786,8 @@ public sealed partial class Panel : Window
     string? _sessionsShown, _playingShown;
     Border? _playing; // the game being played, the only one that changes
     const int SessionStep = 20; int _sessionsMost = SessionStep; // more are added when the list is scrolled to its end
-    Action? _askReset, _yesReset; // developer check
 
-    const string HistoryOff = "New games are not saved. To change that, right-click the taskbar numbers and turn on Save Game History under Settings.";
+    const string HistoryOff = "New games are not saved. To change that, right-click the taskbar numbers and turn on Save Game History under Settings, or choose Manage Games.";
     static TextBlock OnlyNumbers() { var t = T("Only numbers, saved on this PC. No video or screenshots.", 12, Dim); t.Margin = new Thickness(4, 2, 0, 0); return t; }
 
     public void ShowSessions(SessionLog log)
@@ -727,11 +800,17 @@ public sealed partial class Panel : Window
             return p;
         }
         var all = log.Past.AsEnumerable().Reverse().ToList();
-        if (log.Current != null && log.Keep) all.Insert(0, log.Current);
+        if (log.Saving) all.Insert(0, log.Current!);
+        if (_onlyGame != null) all.RemoveAll(s => s.App != _onlyGame);
+        if (_managing)
+        {
+            string list = $"manage|{log.Keep}|{_deleting}|{_failed}|{string.Join(",", log.Never)}|{log.Past.Count}|{log.Current?.App}"; if (list == _sessionsShown) return;
+            _sessionsShown = list; _playing = null; _sessions.Children.Clear(); _sessions.Children.Add(GameList(log)); return;
+        }
         // Rebuilding closes an open tooltip, so only do it when something shown has changed.
         static string Say(Session s) => $"{s.Start:s} {(s.End - s.Start).TotalMinutes:0} {s.AvgFps:0} {s.UsualLow:0} {s.WorstLow:0} {s.MaxCpu:0} {s.MaxGpu:0} {s.MainLimit} {s.Background} {s.Events.Count}";
-        bool playing = log.Current != null && log.Keep; string game = playing ? Say(all[0]) : "";
-        string now = $"{Degrees.Unit}|{log.Keep}|{playing}|{all.Count}|{_sessionsMost}|{(all.Count > 0 ? all[playing ? Math.Min(1, all.Count - 1) : 0].Start : default):s}";
+        bool playing = log.Current != null && all.Count > 0 && all[0] == log.Current; string game = playing ? Say(all[0]) : "";
+        string now = $"{_openPlay:s}|{_onlyGame}|{log.Never.Count}|{Degrees.Unit}|{log.Keep}|{playing}|{all.Count}|{_sessionsMost}|{(all.Count > 0 ? all[playing ? Math.Min(1, all.Count - 1) : 0].Start : default):s}";
         if (now == _sessionsShown && playing && game != _playingShown && _playing is { } old && _sessions.Children.IndexOf(old) is >= 0 and var at) { _sessions.Children.RemoveAt(at); _sessions.Children.Insert(at, _playing = Game(all[0], true)); _playingShown = game; return; }
         if (now == _sessionsShown) return;
         _sessionsShown = now; _playingShown = game; _playing = null; _sessions.Children.Clear();
@@ -741,28 +820,26 @@ public sealed partial class Panel : Window
             p.Children.Add(T(log.Keep ? "No Games Yet" : "Game History is Off", 15, Text, true));
             p.Children.Add(T(log.Keep ? "After each game you see its FPS, temperatures and what held it back. A light game in a window may need a nudge: open it, then right-click the taskbar numbers and choose Save This Game." : HistoryOff, 12.5, Dim));
             if (log.Keep) p.Children.Add(OnlyNumbers());
+            if (log.Never.Count > 0 || !log.Keep) p.Children.Add(Manage());
             return;
         }
         if (log.Past.Count > 0)
         {
-            int n = log.Past.Count; var words = T(n == 1 ? "1 Game Saved" : n > 4 ? $"{n} Games Saved, Newest First" : $"{n} Games Saved", 12.5, Dim);
-            Button reset = SmallButton("Delete Game History"), yes = SmallButton(n == 1 ? "Delete It" : $"Delete All {n}"), no = SmallButton("Cancel");
-            foreach (var b in new[] { reset, yes, no }) { b.FontSize = 11.5; b.Padding = new Thickness(10, 4, 10, 5); }
-            yes.Background = Theme.Danger; yes.Visibility = no.Visibility = Visibility.Collapsed;
-            void Ask(bool on) { reset.Visibility = on ? Visibility.Collapsed : Visibility.Visible; yes.Visibility = no.Visibility = on ? Visibility.Visible : Visibility.Collapsed; if (on) words.Text = "They go to the Recycle Bin."; }
-            reset.Click += (_, _) => Ask(true); no.Click += (_, _) => { _sessionsShown = null; ShowSessions(log); };
-            yes.Click += (_, _) => { if (log.Clear()) { _sessionsShown = null; ShowSessions(log); } else { Ask(false); words.Text = "The file is in use. Try again in a moment."; } };
-            var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { reset, yes, no } }; DockPanel.SetDock(right, Dock.Right);
-            _sessions.Children.Add(new DockPanel { Margin = new Thickness(4, 0, 0, 8), Children = { right, words } });
-            _askReset = () => Ask(true); _yesReset = () => yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            int n = log.Past.Count; var words = T(n == 1 ? "1 Session Saved" : n > 4 ? $"{n} Sessions Saved, Newest First" : $"{n} Sessions Saved", 12.5, Dim);
+            var manage = Manage(); manage.Margin = new Thickness(0); DockPanel.SetDock(manage, Dock.Right);
+            _sessions.Children.Add(new DockPanel { Margin = new Thickness(4, 0, 0, 8), Children = { manage, words } });
         }
+        if (GamesCard(log) is { } games) _sessions.Children.Add(games);
         for (int i = 0; i < Math.Min(all.Count, _sessionsMost); i++) { var one = Game(all[i], i == 0); if (i == 0 && playing) _playing = one; _sessions.Children.Add(one); }
         _sessions.Children.Add(log.Keep ? OnlyNumbers() : T(HistoryOff, 12, Dim));
+
+        Button Manage() { var b = SmallButton("Manage Games"); b.FontSize = 11.5; b.Padding = new Thickness(10, 4, 10, 5); b.HorizontalAlignment = System.Windows.HorizontalAlignment.Left; b.Margin = new Thickness(0, 6, 0, 0); b.ToolTip = "Choose which games are saved, and delete what was saved."; b.Click += (_, _) => ManageGames(log, true); return b; }
 
         Border Game(Session s, bool newest)
         {
             var p = new StackPanel();
-            p.Children.Add(Cols(new[] { 0.0, 180 }, T(s.App, 15, Text, true), H(s == log.Current ? "Playing Now" : s.Start.Year == DateTime.Now.Year ? $"{s.Start:MMM d, h:mm tt}" : $"{s.Start:MMM d yyyy, h:mm tt}")));
+            bool open = _openPlay == s.Start; var arrow = new TextBlock { Text = open ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9, Foreground = Dim, Margin = new Thickness(8, 7, 0, 0) };
+            p.Children.Add(Cols(new[] { 0.0, 180 }, new StackPanel { Orientation = Orientation.Horizontal, Children = { T(s.App, 15, Text, true), arrow } }, H(s == log.Current ? "Playing Now" : s.Start.Year == DateTime.Now.Year ? $"{s.Start:MMM d, h:mm tt}" : $"{s.Start:MMM d yyyy, h:mm tt}")));
             var g = new UniformGridPanel(5) { Margin = new Thickness(0, 4, 0, 0) };
             void Cell(string label, double? v, string unit)
             {
@@ -775,15 +852,19 @@ public sealed partial class Panel : Window
             p.Children.Add(g);
             var note = T($"Mostly: {(s.MainLimit == "No bottleneck" ? "Running Smoothly" : Logic.Tidy(s.MainLimit))}" + (s.Background != null ? $". Busiest in Background: {s.Background}" : ""), 12, Dim); note.Margin = new Thickness(0, 6, 0, 0);
             p.Children.Add(note);
-            if (newest) // events for the newest only
+            if (open) PlayDetails(p, s, log);
+            else if (newest) // events for the newest only
             {
                 foreach (var e in s.Events.TakeLast(5)) p.Children.Add(T(Degrees.Words(Logic.Tidy(e)), 12, Colors[Level.Warn]));
                 if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));
                 else if (s.Events.Count > 5) p.Children.Add(T($"{s.Events.Count - 5} earlier events are in the game history file.", 11, Dim));
             }
-            return new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p };
+            var card = new Border { Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = p, Cursor = System.Windows.Input.Cursors.Hand };
+            card.MouseLeftButtonUp += (_, _) => { if (!Customizing) OpenPlay(open ? null : s.Start, log); }; return card;
         }
     }
+
+    void OpenPlay(DateTime? start, SessionLog log) { _openPlay = start; _sessionsShown = null; ShowSessions(log); }
 
     /// Adds older games once the end of the list comes into view.
     void MoreSessions(SessionLog log) { if (_sessionsView.VerticalOffset > 0 && _sessionsView.VerticalOffset >= _sessionsView.ScrollableHeight - 200 && log.Past.Count + 1 > _sessionsMost) { _sessionsMost += SessionStep; ShowSessions(log); } }
@@ -816,17 +897,30 @@ public sealed partial class Panel : Window
         var w = System.Windows.Forms.Screen.FromHandle(Bar).WorkingArea; double k = VisualTreeHelper.GetDpi(this).DpiScaleX; return new Rect(w.X / k, w.Y / k, w.Width / k, w.Height / k);
     }
 
+    /// How large the user wants the panel's text: 1, or a bit more.
+    double _big = 1; public double Big { get => _big; set { _big = value; if (IsLoaded) Place(); } }
+    const double Short = 260; // cards are never cut shorter than this
+
+    /// The size that fits. When the panel is too tall, its cards scroll; only when that isn't enough, or is hardly needed, everything gets smaller.
+    double Fit(double height, double width, double want)
+    {
+        want = Math.Min(want, width / Wide); var body = _deepBody.IsVisible ? _deepBody : _body.IsVisible ? _body : null;
+        double now = ActualHeight / _zoom, rest = now - (body?.ActualHeight ?? 0), all = rest + (body?.Full ?? 0), most = height / want;
+        if (body == null && _desk.IsVisible)
+        {
+            double other = now - _editor.ActualHeight, room = Math.Max(Short, most - other), bar = ((FrameworkElement)_editor.Children[0]).ActualHeight + 8, inside = Math.Max(Short, room - bar), keep = Math.Min(_editor.MinHeight, room);
+            if (_editor.MinHeight != keep) _editor.MinHeight = keep; if (_desk.MaxHeight != inside) _desk.MaxHeight = inside;
+            return Math.Clamp(height / (other + Math.Max(keep, bar + Math.Min(_desk.ExtentHeight, inside))), 0.4, want);
+        }
+        if (all * 0.94 <= most || body == null) { if (body != null) body.Cap = double.PositiveInfinity; return Math.Clamp(height / all, 0.4, want); }
+        body.Cap = Math.Max(Short, most - rest); return Math.Clamp(height / (rest + body.Cap), 0.4, want);
+    }
+
     public void Place()
     {
         if (Own) { PlaceOwn(); return; }
         var a = Area();
-        double fit = Math.Clamp(Math.Min(((Room ?? a.Height) - 24) / (ActualHeight / _zoom), (a.Width - 24) / Wide), 0.5, 1);
-        if (ActualHeight > 0 && Math.Abs(fit - _zoom) > 0.005)
-        {
-            _zoom = fit; Width = Wide * fit;
-            ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(fit, fit);
-            return; // resizing calls this again
-        }
+        if (ActualHeight > 0 && Fit((Room ?? a.Height) - 24, a.Width - 24, Big) is var fit && Math.Abs(fit - _zoom) > 0.005) { Zoom(fit); return; } // resizing calls this again
         if (Near is { } n && ActualHeight > 0)
         {
             double k = VisualTreeHelper.GetDpi(this).DpiScaleX;

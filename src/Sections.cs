@@ -9,7 +9,7 @@ using HorizontalAlignment = System.Windows.HorizontalAlignment;
 namespace DataHUD;
 
 /// The pencil opens one of these at a time. All of them together were taller than the screen, which shrank the whole panel.
-public enum Section { Cards, Theme, Taskbar }
+public enum Section { Cards, Theme, Taskbar, Fun }
 
 public sealed partial class Panel
 {
@@ -18,12 +18,12 @@ public sealed partial class Panel
     static readonly Dictionary<Section, string> SectionTips = new()
     {
         [Section.Cards] = "Move, hide and edit the cards on each tab. Heat levels are on the Heat tab.",
-        [Section.Theme] = "Colors, and how see-through the panel is.", [Section.Taskbar] = "Which numbers show on the taskbar, where they go and their color."
+        [Section.Theme] = "Colors, and how see-through the panel is.", [Section.Taskbar] = "Which numbers show on the taskbar, where they go and their color.", [Section.Fun] = "Not useful at all."
     };
 
     UIElement BuildSections()
     {
-        var g = new UniformGrid { Rows = 1, Width = 240 };
+        var g = new UniformGrid { Rows = 1, Width = 290 };
         foreach (var s in Enum.GetValues<Section>())
         {
             var b = _sections[s] = new Button { Content = s.ToString(), FontSize = 12, Padding = new Thickness(4, 4, 4, 5), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = SectionTips[s] };
@@ -45,7 +45,7 @@ public sealed partial class Panel
         if (Picking) Pick(false);
         if (_card != null) EditCard(null);
         // Keeps the height the cards had, so these buttons stay under the mouse.
-        if (_section == Section.Cards && s != _section) _editor.MinHeight = _editor.ActualHeight + (_body.IsVisible ? _body.ActualHeight : 0) + (_glance.IsVisible ? _glance.ActualHeight : 0) + (_deepBody.IsVisible ? _deepBody.ActualHeight : 0);
+        if (_section == Section.Cards && s != _section) _editor.MinHeight = Math.Min(900, _editor.ActualHeight + (_body.IsVisible ? _body.ActualHeight : 0) + (_glance.IsVisible ? _glance.ActualHeight : 0) + (_deepBody.IsVisible ? _deepBody.ActualHeight : 0)); // clicks faster than the drawing would add these up
         if (s == Section.Cards) _editor.MinHeight = 0;
         _section = s; ShowSection(); Hint();
     }
@@ -54,9 +54,9 @@ public sealed partial class Panel
     void ShowSection()
     {
         static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-        bool cards = _section == Section.Cards, glance = Showing == View.Glance, deep = Showing == View.Inspect;
+        _desk.Visibility = If(_section != Section.Cards); bool cards = _section == Section.Cards, glance = Showing == View.Glance, deep = Showing == View.Inspect;
         foreach (var (k, b) in _sections) { b.Foreground = k == _section ? Text : Dim; b.Background = k == _section ? Raised : System.Windows.Media.Brushes.Transparent; }
-        _themeBox.Visibility = If(_section == Section.Theme); _stripBox.Visibility = If(_section == Section.Taskbar);
+        _themeBox.Visibility = If(_section == Section.Theme); _stripBox.Visibility = If(_section == Section.Taskbar); _funBox.Visibility = If(_section == Section.Fun); ShowFun();
         _body.Visibility = If(cards && !deep); _tabBar.Visibility = If(!glance && !deep); _deepBar.Visibility = If(deep); _deepBody.Visibility = If(cards && deep); LightTabs(); _glance.Visibility = If(cards && glance); _editor.Margin = new Thickness(0, glance && !cards ? 12 : 0, 0, 0); ShowLevels();
     }
 }

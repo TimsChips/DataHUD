@@ -91,21 +91,21 @@ public sealed class ProcList : LiveList<Proc>
     public ProcList() : this(Every.Where(c => c.Name != "Working Set").Select(c => c.Name).ToArray(), 2, true, 0) { Margin = new Thickness(0, 0, 0, 8); Visibility = Visibility.Hidden; }
     public ProcList(string[] columns, int sort, bool search, double width) : base(columns.Select(n => Every.First(c => c.Name == n)).Select(c => width > 0 && c.Width > 57 ? c with { Width = width } : c).ToArray(), sort)
     {
-        Regrouped += Fill; if (!search) return;
+        Regrouped.On(this, Fill); if (!search) return;
         _find = new() { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), Background = Panel.CardBack, Foreground = Panel.Text, CaretBrush = Panel.Text, BorderBrush = Theme.Edge, BorderThickness = new Thickness(1) }; System.Windows.Automation.AutomationProperties.SetName(_find, "Search processes");
         var hint = new TextBlock { Text = "Search, for example chrome or a PID", FontSize = 13, Foreground = Panel.Dim, Margin = new Thickness(12, 7, 0, 0), IsHitTestVisible = false }; _count.HorizontalAlignment = HorizontalAlignment.Right; _count.Margin = new Thickness(0, 0, 12, 0); _count.IsHitTestVisible = false;
         _find.TextChanged += (_, _) => { hint.Visibility = _find.Text == "" ? Visibility.Visible : Visibility.Hidden; Fill(); };
         var group = Toggle(); group.Margin = new Thickness(8, 0, 0, 0); SetDock(group, Dock.Right); var top = new DockPanel { Children = { group, new Grid { Children = { _find, hint, _count } } }, Margin = new Thickness(0, 0, 0, 8) }; SetDock(top, Dock.Top); Children.Insert(0, top);
     }
 
-    static bool _grouped = true; static event Action? Regrouped; public static Action<bool>? GroupChosen;
+    static bool _grouped = true; static readonly Signal Regrouped = new(); public static Action<bool>? GroupChosen;
     /// One row per app with its totals, or one per process. All lists follow the same choice.
-    public static bool Grouped { get => _grouped; set { if (_grouped == value) return; _grouped = value; Regrouped?.Invoke(); } }
+    public static bool Grouped { get => _grouped; set { if (_grouped == value) return; _grouped = value; Regrouped.Fire(); } }
     public static Button Toggle()
     {
         var b = new Button { Content = "Group by App", FontSize = 11, Padding = new Thickness(9, 2, 9, 3), VerticalAlignment = VerticalAlignment.Center, Template = Panel.Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "One row per app with the total of its processes, or a row for each process." };
         void Mark() { b.Background = _grouped ? Panel.Raised : System.Windows.Media.Brushes.Transparent; b.Foreground = _grouped ? Panel.Text : Panel.Dim; }
-        Mark(); Regrouped += Mark; b.Click += (_, _) => { Grouped = !Grouped; GroupChosen?.Invoke(Grouped); }; return b;
+        Mark(); Regrouped.On(b, Mark); b.Click += (_, _) => { Grouped = !Grouped; GroupChosen?.Invoke(Grouped); }; return b;
     }
 
     /// Adds up the processes with the same name.

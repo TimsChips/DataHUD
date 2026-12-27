@@ -30,7 +30,7 @@ public sealed class Installer
 
     public void Install()
     {
-        CloseRunning();
+        bool again = Installed; CloseRunning();
         try { if (Directory.Exists(Leftover)) Directory.Delete(Leftover, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Directory.CreateDirectory(Folder); Directory.CreateDirectory(_menu);
         string from = Environment.ProcessPath!, part = Exe + ".new";
@@ -40,12 +40,25 @@ public sealed class Installer
             using (var a = File.OpenRead(from)) using (var b = File.Create(part)) a.CopyTo(b);
             File.Move(part, Exe, true);
         }
-        using (var k = Registry.CurrentUser.CreateSubKey(_run)) k.SetValue("DataHUD", $"\"{Exe}\"");
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        dynamic link = shell.CreateShortcut(Path.Combine(_menu, "DataHUD.lnk")); link.TargetPath = Exe; link.IconLocation = Exe; link.Save();
+        using (var k = Registry.CurrentUser.CreateSubKey(_run)) if (!again || k.GetValue("DataHUD") != null) k.SetValue("DataHUD", $"\"{Exe}\""); // an update leaves "Start with Windows" off if the user turned it off
+        Link(Path.Combine(_menu, "DataHUD.lnk"));
         using var u = Registry.CurrentUser.CreateSubKey(_apps + @"\DataHUD");
         foreach (var (name, value) in new[] { ("DisplayName", "DataHUD"), ("DisplayIcon", Exe), ("InstallLocation", Folder), ("Publisher", "DataHUD"), ("DisplayVersion", SelfUpdate.Mine), ("UninstallString", $"\"{Exe}\" --uninstall") }) u.SetValue(name, value);
         u.SetValue("EstimatedSize", (int)(new FileInfo(Exe).Length / 1024)); u.SetValue("NoModify", 1); u.SetValue("NoRepair", 1);
+    }
+
+    void Link(string file)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic link = shell.CreateShortcut(file); string to = Installed ? Exe : Environment.ProcessPath!; link.TargetPath = to; link.IconLocation = to; link.Save();
+    }
+
+    string OnDesktop => Path.Combine(_test ? Path.GetDirectoryName(Folder)! : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "DataHUD.lnk");
+    /// A shortcut on the desktop. Opening it opens the panel, or closes it.
+    public bool Desktop
+    {
+        get => File.Exists(OnDesktop);
+        set { try { if (value) { Directory.CreateDirectory(Path.GetDirectoryName(OnDesktop)!); Link(OnDesktop); } else File.Delete(OnDesktop); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { } }
     }
 
     /// data is the folder with settings and sessions, when those should go too.
@@ -54,9 +67,9 @@ public sealed class Installer
         CloseRunning();
         using (var k = Registry.CurrentUser.OpenSubKey(_run, true)) k?.DeleteValue("DataHUD", false);
         Registry.CurrentUser.DeleteSubKeyTree(_apps + @"\DataHUD", false);
-        File.Delete(Path.Combine(_menu, "DataHUD.lnk"));
+        File.Delete(Path.Combine(_menu, "DataHUD.lnk")); Desktop = false;
         if (data != null)
-            foreach (var f in new[] { "settings.json", "sessions.jsonl", "DataHUD Errors.txt" }.Select(f => Path.Combine(data, f)).Where(File.Exists))
+            foreach (var f in new[] { "settings.json", "settings.json.bak", "settings set aside.json", "sessions.jsonl", "fun.json", Carry.Name, "DataHUD Errors.txt" }.Select(f => Path.Combine(data, f)).Where(File.Exists))
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
     }
 
@@ -97,6 +110,9 @@ public static class HwinfoSetup
     static readonly (string key, int value)[] Quiet = { ("SensorsSM", 1), ("SensorsOnly", 1), ("OpenSystemSummary", 0), ("ShowWelcomeAndProgress", 0), ("MinimalizeMainWnd", 1), ("MinimalizeSensors", 1), ("MinimalizeSensorsClose", 1), ("Autorun", 1),
         ("AutoUpdate", 0) }; // its own notice sends people to a website at a bad moment; DataHUD tells them in the panel instead
 
+    /// A restart from DataHUD comes back minimized, without a welcome window that waits for a click.
+    static readonly (string key, int value)[] Tucked = Quiet.Where(q => q.key is "OpenSystemSummary" or "ShowWelcomeAndProgress" or "MinimalizeMainWnd" or "MinimalizeSensors").ToArray();
+
     /// Someone already using HWiNFO keeps their own setup, unless it is the one an earlier DataHUD Setup made.
     /// Only closing with the X is changed to minimizing, if they never chose either, because closing it would blank the numbers.
     static (string key, int value)[] Wanted(string ini, bool had)
@@ -108,9 +124,9 @@ public static class HwinfoSetup
     }
 
     /// Changes only the listed settings, leaving anything else in the file alone.
-    public static void Apply(string ini, bool had)
+    public static void Apply(string ini, bool had, bool again = false)
     {
-        var wanted = Wanted(ini, had);
+        var wanted = again ? Wanted(ini, had).Concat(Tucked).DistinctBy(w => w.key).ToArray() : Wanted(ini, had);
         var lines = File.Exists(ini) ? File.ReadAllLines(ini, Encoding.Latin1).ToList() : new List<string>();
         int at = lines.FindIndex(l => l.Trim() == "[Settings]"); if (at < 0) { lines.Insert(0, "[Settings]"); at = 0; }
         foreach (var (key, value) in wanted)
@@ -157,8 +173,8 @@ public static class HwinfoSetup
         """;
     }
 
-    /// fresh: it was installed just now for DataHUD, so it gets the quiet setup.
-    public static int Run(bool fresh, string sid)
+    /// fresh: it was installed just now for DataHUD, so it gets the quiet setup. again: it was set up before and only has to come back.
+    public static int Run(bool fresh, string sid, bool again = false)
     {
         int answer = Done; bool closed = false;
         try
@@ -168,7 +184,7 @@ public static class HwinfoSetup
             // HWiNFO saves its settings when it closes, so it has to be closed before they are changed.
             Close(); closed = true;
             if (File.Exists(ini)) File.Copy(ini, ini + ".before-datahud", true);
-            Apply(ini, !fresh);
+            Apply(ini, !fresh, again);
             if (TaskStarts() is not { } t || !File.Exists(t))
             {
                 string launcher = Path.Combine(folder, "HWiNFO64Launcher.exe");
@@ -187,12 +203,12 @@ public static class HwinfoSetup
     }
 
     /// Starts Run as administrator, after Windows has asked for permission.
-    public static async System.Threading.Tasks.Task<int> Ask(bool fresh)
+    public static async System.Threading.Tasks.Task<int> Ask(bool fresh, bool again = false)
     {
         try
         {
             using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
-            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {(fresh ? "new" : "have")} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {(fresh ? "new" : again ? "again" : "have")} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
             if (p == null) return Failed;
             await p.WaitForExitAsync(); return p.ExitCode;
         }

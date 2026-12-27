@@ -73,27 +73,46 @@ Using It
   minute, so a new download takes a moment to show.
 - With several graphics cards, DataHUD shows the one games run on. RAM temperature is the hottest stick. All Data lists
   every card, stick and drive.
-- Turn on Overheating Alert under Settings in the right-click menu for a Windows notification when something gets too hot. It is off at first.
+- When something stays too hot for 10 seconds, Windows shows a notification, at most one every 5 minutes. To turn that off,
+  right-click the strip and choose Settings, then Overheating Alert.
+- FPS leaves the strip while no game runs. To keep it there, right-click the strip and turn off Show FPS Only in Games
+  under Taskbar Settings.
+- On a laptop's battery, DataHUD reads the graphics card through HWiNFO64 only, and animated themes stand still.
 - Click a card on the Overview tab to jump to its details, or All Data in its corner for the raw numbers.
 - On the All Data tab, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
   reading, such as Temps. Use both together, and click a lit one again to clear it.
 - The charts show the last 5 minutes. Choose 1m, 5m, 15m or 1h at the bottom right of the panel. An hour takes an
-  hour to fill in, because the charts start empty each time DataHUD starts.
+  hour to fill in. After an update or a quick restart the charts and peaks carry on. After a longer break they start empty.
 - The Graphs tab shows every graph on one screen. The Device tab lists your hardware, drivers
   and Windows version. Copy All copies it as text.
 - Click the pencil, then Theme, to pick one of 40 color themes. Until you do, DataHUD is dark or light like Windows.
   Some are animated, and there is one for each birthstone. They are also under
   the pencil, next to a slider that makes the panel see-through.
+- Hard to read? Click the pencil, then Theme, and choose Large or Extra Large next to Text Size. It changes the panel
+  and the numbers on the taskbar.
+- On a small screen the panel scrolls. Esc goes one step back and closes it.
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
 - DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
-  itself only when you choose Update, and opens the download page for HWiNFO64. Right-click the strip to check yourself, or to turn off Check for Updates at Start.
-- The Sessions tab shows the FPS and temperatures of your saved games. It saves only numbers, on this PC: no video,
-  sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
-  Stop Saving This Game in the same menu leaves out just the game you are playing.
+  itself only when you choose Update, only with a file signed by its maker. For HWiNFO64 it opens the download page.
+  Right-click the strip to check yourself, or to turn off Check for Updates at Start.
+- The Sessions tab shows the FPS and temperatures of your saved games. Click one to see how it went from start to end,
+  what held it back and how it compares with the last time you played it. Games saved by older versions have no charts.
+  It saves only numbers, on this PC: no video, sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
+  Manage Games on that tab lists every game, with a check mark for each one that is saved. Uncheck a game to never save it,
+  or delete what was saved of it. While you play, Stop Saving This Game in the right-click menu leaves out just this
+  time, and Never Save This Game leaves the game out from now on.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
-- Want DataHUD on the taskbar like other apps? Right-click the strip and turn on Show App on Taskbar under Settings.
-  Its button opens and closes the panel.
+- Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Right-click the strip, choose Taskbar
+  Settings and then Show App Icon on Taskbar. Or click the pencil, then Taskbar: there is a Desktop Shortcut too. Both
+  open and close the panel. Ctrl+Alt+S does too.
+- When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many. Point at it to see
+  which. They come back when there is room. The two temperatures always stay.
+- Your settings, theme, layout and game history stay when DataHUD updates.
+- Fun is in the right-click menu and under the pencil. It is off until you click Turn On Fun. Then DataHUD collects crumbs
+  while it runs. They are worth nothing, can't be bought or spent, and bring out a hamster and some others. They walk
+  around the panel, up the sides and over the top, and now and then across the numbers on your taskbar. Shenanigans are
+  odd things that happen for a few seconds. It all happens only while the panel is open, and never over a game.
 - Hover over anything in the panel for an explanation.
 - In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite and Old
   School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
@@ -109,10 +128,11 @@ Using It
 
 If CPU Temperature and FPS Go Blank
 -----------------------------------
-Open the panel. It says what is wrong and how to fix it. There are two usual reasons:
-- HWiNFO64 isn't running. Choose Start HWiNFO64 in the panel.
-- The free HWiNFO64 stopped sharing its readings, which it does after 12 hours. Choose Restart HWiNFO64 in the
-  panel for another 12. HWiNFO64 Pro, the paid version, doesn't have this limit.
+The taskbar then says CLICK TO RESTART HWINFO64 under the CPU. Click it, and it starts again, minimized. If that doesn't
+work, the panel opens and says why. The panel has a button for it at the top too. There are two usual reasons:
+- HWiNFO64 isn't running.
+- The free HWiNFO64 stopped sharing its readings, which it does after 12 hours. A restart gives you another 12, and
+  Windows asks for permission first. HWiNFO64 Pro, the paid version, doesn't have this limit.
 FPS is also blank when no game is running.
 
 
@@ -121,6 +141,8 @@ If DataHUD Closes by Itself
 It reopens after most problems, up to 3 times in 10 minutes, and writes what happened to DataHUD Errors.txt in
 Documents\DataHUD. Send that file to the person who gave you DataHUD. It leaves out your Windows user name and
 your PC's name, and it is never sent anywhere by itself.
+If it can't start three times in a row, it tries once more with fresh settings and keeps the old ones as
+"settings set aside.json" in the same folder. Your game history stays.
 
 
 If You Closed Setup Before HWiNFO64 Was Ready
@@ -132,7 +154,8 @@ Privacy
 -------
 DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
-installs, sets up, starts or restarts HWiNFO64 only when you click that button.
+installs, sets up, starts or restarts HWiNFO64 only when you click a button for it, or
+CLICK TO RESTART HWINFO64 on the taskbar.
 
 Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
@@ -141,7 +164,7 @@ server's address or the ping. It looks up the server's name through your normal 
 When it starts and once a day it asks GitHub for the newest DataHUD, and
 Windows' own installer (winget) for the newest HWiNFO64. You can turn off both in the right-click menu.
 Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures and the busiest
-other app. Delete Game History on the Sessions tab deletes it all, and Save Game History in the menu turns it off.
+other app. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
 
 DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64
 supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.

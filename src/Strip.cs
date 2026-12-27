@@ -40,7 +40,7 @@ public sealed class Strip : Window
     IntPtr _hwnd;
     readonly WinEventProc _onForeground; // held so it is not garbage collected
     public bool Wanted = true; public bool? OverGames;
-    public event Action? Clicked, RightClicked, ToggleClicked;
+    public event Action? Clicked, RightClicked, ToggleClicked, FixClicked;
 
     public readonly IntPtr Bar;
     readonly bool _main;
@@ -58,7 +58,7 @@ public sealed class Strip : Window
         Content = _box = new Border { Background = Clear, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), Padding = new Thickness(7, 0, 0, 0) };
         Arrange(new()); _toggle.Child = _mark;
         _oval.Fill = _glow; Recolor(); _stats.Children.Add(_oval); _stats.Children.Add(_row);
-        _box.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _dot, _stats, _toggle } };
+        _box.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _dot, _stats, _more, _toggle } };
         SolidColorBrush Lit() => new(Light ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(24, 255, 255, 255));
         MouseEnter += (_, _) => { if (!_plate) _box.Background = Lit(); Mark(); };
         MouseLeave += (_, _) => { if (!_plate) _box.Background = Clear; Mark(); };
@@ -74,7 +74,8 @@ public sealed class Strip : Window
             if (msg == 0x201) { _grab = MouseAt(l); _from = Pixels; SetCapture(_hwnd); }
             else if (msg == 0x200 && _grab is { } g && ((long)w & 1) != 0) Drag(g, MouseAt(l));
             else if (msg == 0x215 || (msg == 0x202 && _moving)) LetGo();
-            else if (msg == 0x202) { _grab = null; ReleaseCapture(); bool toggle = OnToggle(l); Dispatcher.BeginInvoke(() => (toggle ? ToggleClicked : Clicked)?.Invoke()); }
+            else if (msg == 0x202) { _grab = null; ReleaseCapture(); bool toggle = OnToggle(l), fix = !toggle && OnFix(l);
+                Dispatcher.BeginInvoke(() => { if (fix) SetForegroundWindow(_hwnd); (toggle ? ToggleClicked : fix ? FixClicked : Clicked)?.Invoke(); }); } // in front, or Windows' question about permission would only blink on the taskbar
             else if (msg == 0x205) Dispatcher.BeginInvoke(() => { SetForegroundWindow(_hwnd); RightClicked?.Invoke(); });
             return IntPtr.Zero;
         });
@@ -169,7 +170,7 @@ public sealed class Strip : Window
         foreach (var (_, value, label) in _items.Values) { value.Paint(ink, quiet); label.Foreground = ink; label.Opacity = Light ? 0.8 : 0.65; }
         _box.Background = !_plate ? Clear : new SolidColorBrush(Light ? Color.FromArgb(246, 246, 247, 249) : Color.FromArgb(242, 24, 26, 30));
         _box.BorderBrush = new SolidColorBrush(!_plate ? System.Windows.Media.Colors.Transparent : Light ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(38, 255, 255, 255));
-        _mark.Stroke = ink; _shown = -1; Paint();
+        _mark.Stroke = ink; _more.Foreground = ink; _shown = -1; Paint();
     }
 
     /// Looks at the taskbar's real color, which also covers accent colors and see-through taskbars.
@@ -195,7 +196,7 @@ public sealed class Strip : Window
     }
 
     /// Developer check: the strip on taskbars of several colors, and the brightness read from the real ones.
-    public static void Samples(string file)
+    public static void Samples(string file, double big = 1)
     {
         var bars = new[] { "#1C1C1C", "#EEEEEE", "#0067C0", "#8E1B2B", "#F2C94C", "#7A9E7E", "#FFFFFF" }; var all = new StackPanel(); var log = new List<string>();
         foreach (var hex in bars)
@@ -207,7 +208,7 @@ public sealed class Strip : Window
                 s.Update(new Sample { CpuTemp = level == Level.Hot ? 95 : 62, CpuLoad = 41, GpuTemp = 55, GpuLoad = 87, Fps = 144, RamUsed = 23, RamTotal = 32, Ping = 7, GamePing = level == Level.Hot ? null : 38, Server = "game.example.com", ServerOf = "Sample Game", Played = true, PingOn = true, HwinfoOk = true, GameHealth = bars.ToList().IndexOf(hex) % 2 == 1 ? new("Drops", 3, 0, 30, 38) : bars.ToList().IndexOf(hex) == 2 ? new("Spikes", 0, 4, 30, 38) : null, NetHealth = bars.ToList().IndexOf(hex) == 1 ? new("Spikes", 0, 4, 30, 7) : bars.ToList().IndexOf(hex) == 2 ? new("Down", 3, 0, 30, 7) : null }, new Verdict(level, "", "") { Heat = heat }, new List<Raw>());
                 for (int i = 0; i < 40; i++) s.Paint();
                 foreach (var g in s._glow.GradientStops) { var at = (Color)g.GetAnimationBaseValue(GradientStop.ColorProperty); g.BeginAnimation(GradientStop.ColorProperty, null); g.Color = s.GlowColor(heat, Fade[s._glow.GradientStops.IndexOf(g)]); }
-                s.SetHidden(hidden); s.Content = null;
+                s.SetHidden(hidden); s.Big = big; s.Content = null;
                 all.Children.Add(new Border { Background = new SolidColorBrush(c), Height = 48, Padding = new Thickness(10, 4, 10, 4), Child = s._box });
             }
         System.Windows.Documents.TextElement.SetFontFamily(all, new FontFamily("Segoe UI Variable Text, Segoe UI"));
@@ -242,6 +243,52 @@ public sealed class Strip : Window
             label.Text = _added.TryGetValue(id, out var name) ? name : Layout.StripLabel(id, before); before = id; _row.Children.Add(box);
         }
         if (IsVisible) { UpdateLayout(); Place(); }
+    }
+
+    /// 1, or more for bigger numbers.
+    public double Big { set { _box.LayoutTransform = value == 1 ? Transform.Identity : new ScaleTransform(value, value); if (IsVisible) { UpdateLayout(); Place(); } } }
+
+    readonly TextBlock _more = new() { FontSize = 9.5, Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 1, 0), Visibility = Visibility.Collapsed };
+    HashSet<string> _tucked = new(); bool _pingOn = true, _fpsAlways; int _noFps = 99;
+    public bool FpsAlways { set { _fpsAlways = value; ShowBox("FPS"); ShowBox("LOW"); } }
+    /// Has nothing to say right now.
+    bool Idle(string id) => id == "PING" && !_pingOn || id is "FPS" or "LOW" && !_fpsAlways && _noFps >= 10;
+    void ShowBox(string id) => _items[id].box.Visibility = _tucked.Contains(id) || Idle(id) ? Visibility.Collapsed : Visibility.Visible;
+    /// By the clock, the strip grows toward the app buttons. When it would cover them, the least important numbers step aside.
+    void FitIn(double lo, double right, double k)
+    {
+        var shown = _row.Children.Cast<StackPanel>().Where(b => !Idle(_items.First(i => i.Value.box == b).Key)).Select(b => (_items.First(i => i.Value.box == b).Key, W: Math.Max(b.MinWidth, double.IsNaN(b.Width) ? b.DesiredSize.Width : b.Width))).ToList();
+        double big = _box.LayoutTransform.Value.M11 * k, rest = _box.Padding.Left + 13 + 24; HashSet<string> now = new();
+        if (Strips.Taken(Bar) is { } taken)
+        {
+            double room = (Logic.Room(lo, right, taken) - 6 * k) / big - rest, all = shown.Sum(s => s.W); if (_tucked.Count > 0) room -= 6; // so one that just fits doesn't come and go
+            if (room < all * 3) Strips.Tight[Bar] = true; else Strips.Tight.TryRemove(Bar, out _);
+            now = Logic.Tuck(shown, room, 18);
+        }
+        if (now.SetEquals(_tucked)) return;
+        _tucked = now; foreach (var id in _items.Keys) ShowBox(id);
+        _more.Visibility = now.Count > 0 ? Visibility.Visible : Visibility.Collapsed; _more.Text = "+" + now.Count;
+        _more.ToolTip = now.Count == 0 ? null : "Your taskbar is full, so these stepped aside: " + string.Join(", ", shown.Where(s => now.Contains(s.Key)).Select(s => _added.TryGetValue(s.Key, out var own) ? own : Layout.StripItems.First(i => i.id == s.Key).name)) + ".\nThey are in the panel, and come back when there is room.";
+        UpdateLayout();
+    }
+
+    const string Broken = "CLICK TO RESTART HWINFO64";
+    bool _fixing; public bool Fixing { set { _fixing = value; if (_gone > 0) Label(); } }
+    object? _cpuTip; // what hovering says while all is well
+    bool _hadHeat; int _gone; // seconds without HWiNFO64 after it had worked
+    /// Dashes alone don't say what to do, so the label under the CPU does. After a few seconds, so a short gap doesn't flash it, and only if the numbers were there before.
+    void Hint(Sample s)
+    {
+        _hadHeat |= s.HwinfoOk && s.CpuTemp != null; _gone = s.HwinfoOk ? 0 : _gone + 1; Label();
+    }
+
+    void Label()
+    {
+        bool fix = _hadHeat && _gone >= 4;
+        var (box, _, label) = _items["CPU"]; string word = !fix ? "CPU" : _fixing ? "RESTARTING HWINFO64…" : Broken; if (label.Text == word) return;
+        if (label.Text == "CPU") _cpuTip = box.ToolTip;
+        box.ToolTip = !fix ? _cpuTip : _fixing ? "HWiNFO64 is starting. The numbers return in a few seconds." : "HWiNFO64 stopped giving readings. Click to start it again, minimized. Windows may ask for permission.";
+        label.Text = word; box.Width = fix ? 142 : Pitch;
     }
 
     bool _colors = true;
@@ -305,7 +352,7 @@ public sealed class Strip : Window
     void Veil()
     {
         bool hide = _hidden && !_stats.IsMouseOver;
-        _row.Opacity = _dot.Opacity = hide ? 0 : 1;
+        _row.Opacity = _dot.Opacity = hide ? 0 : 1; _more.Opacity = hide ? 0 : 0.65;
         _oval.Visibility = hide ? Visibility.Visible : Visibility.Hidden;
     }
 
@@ -315,12 +362,19 @@ public sealed class Strip : Window
         return x >= _toggle.TranslatePoint(new System.Windows.Point(0, 0), this).X - 2;
     }
 
+    bool OnFix(IntPtr lParam)
+    {
+        var (box, _, label) = _items["CPU"]; if (label.Text != Broken || !box.IsVisible) return false;
+        double x = (short)(lParam.ToInt64() & 0xFFFF) / VisualTreeHelper.GetDpi(this).DpiScaleX, from = box.TranslatePoint(new System.Windows.Point(0, 0), this).X;
+        return x >= from && x < box.TranslatePoint(new System.Windows.Point(box.ActualWidth, 0), this).X;
+    }
+
     public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw)
     {
         static void P(Num n, double? x, string unit) { var (t, u) = x is { } y ? Degrees.Write(y, "0", unit) : ("–", ""); n.Set(t, u); }
         _level = v.Level; _target = v.Heat; Paint(); Rest(v.Heat > 0);
         void Q(string id, double? x, string unit) => P(_items[id].value, x, unit);
-        Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
+        Hint(s); Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
         Q("FPS", s.Fps, ""); Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ping, word, tip, bad) = Logic.StripPing(s); _items["PING"].value.Set(ping, "", bad && _colors ? (Light ? Theme.OnLight : Theme.OnDark)[Level.Warn] : null); if (_items["PING"].label.Text != word) { _items["PING"].label.Text = word; _items["PING"].box.Width = word.Length > 9 ? 68 : word.Length > 6 ? 56 : Pitch; } if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
         Q("LOW", s.FpsLow, ""); Q("VRAM", s.VramUsed / s.VramTotal * 100, "%"); Q("DRIVE", s.Drives.Count > 0 ? s.Drives.Values.Max() : null, "°"); Q("DOWN", s.NetDown, "");
         if (_added.Count > 0)
@@ -333,7 +387,7 @@ public sealed class Strip : Window
                 _items[id].value.Set(n, u);
             }
         }
-        _items["PING"].box.Visibility = s.PingOn ? Visibility.Visible : Visibility.Collapsed;
+        _pingOn = s.PingOn; ShowBox("PING"); _noFps = s.Fps > 0 ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); // a loading screen of a few seconds changes nothing
     }
 
     public void Place()
@@ -346,7 +400,8 @@ public sealed class Strip : Window
         var (dx, dy) = Logic.Drift(Environment.TickCount64 / 60000);
         if (_spot.OnBar)
         {
-            var (lo, hi) = Along(b, k, w); double x = lo + _spot.X * (hi - lo);
+            var (lo, hi) = Along(b, k, w); if (_spot.X == 1) { FitIn(lo, hi + w, k); hi += w - ActualWidth * k; } else if (_tucked.Count > 0) FitIn(0, 1e9, k);
+            double x = lo + _spot.X * (hi - lo);
             if (_spot.X == 0) x = Strips.Taken(Bar) is { } taken ? Logic.Gap(lo, hi + w, w, taken) ?? hi : lo; // next to what is already there
             Move(x + (x >= hi ? -dx : dx), (b.T + b.B - h) / 2.0 + dy, k);
         }

@@ -36,15 +36,22 @@ public static class Rescue
         string file = FileIn(folder);
         try { Write(file, e.ExceptionObject?.ToString() ?? "Unknown error"); } catch (Exception) { } // a full disk must not stop the rest
         try { tidy(); } catch (Exception) { }
-        try { Reopen(args, file); } catch (Exception) { }
+        try { Reopen(args, file, folder); } catch (Exception) { }
         Process.GetCurrentProcess().Kill(); // skips Windows' own crash handling, which can take a while
     };
 
-    static void Reopen(string[] args, string file)
+    /// Settings that break every start are kept under another name, and DataHUD begins with fresh ones. Games stay.
+    static void SetAside(string folder)
+    {
+        string s = Path.Combine(folder, "settings.json"); if (File.Exists(s)) File.Move(s, Path.Combine(folder, "settings set aside.json"), true); File.Delete(s + ".bak");
+    }
+
+    static void Reopen(string[] args, string file, string folder)
     {
         var now = DateTime.Now;
         var before = (After(args, "--crashes") ?? "").Split(',').Select(t => long.TryParse(t, out long n) && n > 0 && n <= now.Ticks ? new DateTime(n) : default).Where(t => now - t < Within).ToList();
         var go = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath!)! };
+        if (before.Count == Tries - 1 && now - Started < TimeSpan.FromSeconds(30)) try { SetAside(folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the last try
         if (before.Count >= Tries)
         {
             foreach (var a in new[] { "--stopped", file }) go.ArgumentList.Add(a);

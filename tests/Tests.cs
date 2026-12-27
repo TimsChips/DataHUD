@@ -55,6 +55,14 @@ if(args.Length>1) { string se=""; var n=Logic.Parts.ToDictionary(p=>p,_=>0); int
   Console.WriteLine("PARTS "+string.Join(", ",n.Select(k=>k.Key+" "+k.Value))+", in none "+none); }
 C("warm names busiest app",Logic.Blame(new(Level.Warn,"CPU is Running Warm","90 °C."),use).Detail=="90 °C. Busiest app: python, 35%.");
 foreach(var (n,l) in new[]{("AMD Ryzen 7 9800X3D 8-Core Processor",95.0),("AMD Ryzen 7 7800X3D 8-Core Processor",89),("AMD Ryzen 7 5800X3D 8-Core Processor",90),("AMD Ryzen 5 5600X 6-Core Processor",90),("AMD Ryzen 7 5800H with Radeon Graphics",95),("AMD Ryzen 5 3600 6-Core Processor",95),("13th Gen Intel(R) Core(TM) i7-13700K",100),("",95)}) C("limit "+n,Logic.LimitFor(n)==l);
+C("impossible readings are ignored",Logic.Believable(72.5)&&Logic.Believable(-12)&&Logic.Believable(0)&&!Logic.Believable(double.NaN)&&!Logic.Believable(double.PositiveInfinity)&&!Logic.Believable(1e308));
+C("tray text is never too long",Logic.TrayText(new string('x',400)).Length==127&&Logic.TrayText("CPU 60")=="CPU 60");
+C("text sizes",Logic.TextSize(null)==100&&Logic.TextSize(130)==130&&Logic.TextSize(118)==115&&Logic.TextSize(int.MaxValue)==130&&Logic.TextSize(int.MinValue)==100);
+{ string df=System.IO.Path.Combine(args[0],"mend"),sf=System.IO.Path.Combine(df,"settings.json"); System.IO.Directory.CreateDirectory(df);
+  System.IO.File.WriteAllText(sf,"{\"Layout\":{\"Order\":null,\"Off\":null,\"Added\":[null,\"x\"],\"StripAdded\":[null,{\"Id\":null},{\"Id\":\"+1|a|b\",\"Name\":\"A\"},{\"Id\":\"+1|a|b\",\"Name\":\"B\"}],\"CardEdits\":{\"Overview/CPU\":null,\"Overview/GPU\":{\"Off\":null,\"Added\":null}}},\"Windows\":[null],\"HeatLevels\":{\"CPU\":null}}");
+  var ms=Settings.Load(sf); var ml=ms.Layout!; C("settings with holes are mended",ml.Order.Count==0&&ml.Off.Count==0&&ml.Added.Count==1&&ml.StripAdded.Count==1&&ml.CardEdits.Count==1&&ml.CardEdits["Overview/GPU"].Off.Count==0&&ms.Windows!.Count==0&&ms.HeatLevels!.Count==0&&ml.Sort("Strip",ml.StripIds()).Count==ml.StripIds().Count);
+  System.IO.File.WriteAllText(sf,"{\"Theme\":\"Moss\"}"); Settings.Load(sf); System.IO.File.WriteAllText(sf,"{\"Theme\":\"Mo"); C("a cut settings file falls back to the last good one",Settings.Load(sf).Theme=="Moss");
+  System.IO.File.Delete(sf); C("deleted settings start fresh",Settings.Load(sf+"x").Theme==null); }
 var cs=Layout.Cards(new[]{(false,50.0),(true,80),(true,60),(true,40),(false,30)},408,8);
 C("half cards pair up",cs[1]==(0,58,200,80)&&cs[2]==(208,58,200,80)); C("lone half card fills the row",cs[3]==(0,146,408,40)&&cs[4].y==194);
 var ch=Layout.Chips(new[]{(50.0,20.0),(50,20),(50,20)},110,6); C("chips wrap",ch[1].x==56&&ch[2]==(0,26,50,20));
@@ -102,6 +110,19 @@ T("CPU is Overheating",_=>N(ct:72)); T("CPU is Running Hot",_=>N(ct:66)); T("CPU
 C("own level wording",Logic.Judge(new[]{N(ct:72)}).Detail.Contains("you set")); C("nonsense level ignored",Logic.LevelsFor("GPU")==Logic.Automatic("GPU")); Logic.Own=new();
 var cd=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-"+Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(cd); System.IO.File.WriteAllText(System.IO.Path.Combine(cd,"sessions.jsonl"),"{\"App\":\"a\"}\n{\"App\":\"b\"}\n");
 var cl=new SessionLog(cd); int had=cl.Past.Count; cl.Begin("Game",DateTime.Now); bool okc=cl.Clear(false); C("cleared sessions",had==2&&okc&&cl.Past.Count==0&&cl.Current!=null&&new SessionLog(cd).Past.Count==0&&cl.Clear(false)); System.IO.Directory.Delete(cd,true);
+{ var ini=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-"+Guid.NewGuid().ToString("N")+".ini"); void W()=>System.IO.File.WriteAllText(ini,"[Settings]\r\nSensorsSM=0\r\nSensorsOnly=0\r\nShowWelcomeAndProgress=1\r\nMinimalizeSensors=0\r\nTheirOwn=7\r\n"); bool H(string l)=>System.IO.File.ReadAllLines(ini).Contains(l);
+  W(); HwinfoSetup.Apply(ini,true,true); C("restarts minimized",H("SensorsSM=1")&&H("MinimalizeSensors=1")&&H("MinimalizeMainWnd=1")&&H("ShowWelcomeAndProgress=0")&&H("SensorsOnly=0")&&H("TheirOwn=7"));
+  W(); HwinfoSetup.Apply(ini,true); C("setup keeps their own windows",H("SensorsSM=1")&&H("MinimalizeSensors=0")&&H("ShowWelcomeAndProgress=1")); System.IO.File.Delete(ini); }
+{ var sig=new Signal(); int rang=0; var keep=new object(); sig.On(keep,()=>rang++); sig.On(keep,()=>rang+=10); [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] WeakReference Brief(){ var o=new object(); sig.On(o,()=>{ if(o!=null) rang+=100; }); return new(o); }
+  var gone=Brief(); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); sig.Fire(); C("a closed window is let go",!gone.IsAlive&&rang==11); GC.KeepAlive(keep); }
+{ var gd=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-"+Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(gd); var gf=System.IO.Path.Combine(gd,"sessions.jsonl"); string L1(string n)=>"{\"App\":\""+n+"\",\"Start\":\"2026-01-01T10:00:00\",\"End\":\"2026-01-01T10:30:00\",\"New\":5}"; System.IO.File.WriteAllText(gf,L1("A")+"\n"+L1("B")+"\nnot json\n"+L1("a")+"\n"+L1("B")+"\n");
+  var gl=new SessionLog(gd); int told=0; gl.NeverChanged+=()=>told++; var at0=new DateTime(2026,1,2); void Play(string n){ gl.Begin(n,at0); for(int i=0;i<90;i++) gl.Add(N(gpu:90) with{Fps=60},new(Level.Good,"x",""),n,at0.AddSeconds(i)); gl.Finish(); }
+  C("games listed once each",gl.Games() is [("A",2,60),("B",2,60)]);
+  gl.SetNever("C",true); gl.SetNever("c",true); Play("C"); C("a game left out isn't saved but stays in the list",told==1&&gl.Past.Count==4&&gl.Games() is [_,_,("C",0,_)]&&System.IO.File.ReadAllLines(gf).Length==5);
+  gl.Begin("C",at0); C("followed, not saved",gl.Current!=null&&!gl.Saving); gl.SetNever("C",false); C("saved again from that moment",gl.Saving&&gl.Current!.App=="C"&&told==2); Play("C"); C("and written",gl.Past.Count==5);
+  C("one game deleted",gl.Delete("A",false)&&gl.Past.Count==3&&System.IO.File.ReadAllText(gf)==string.Join(System.Environment.NewLine,new[]{L1("B"),"not json",L1("B")})+System.Environment.NewLine+System.IO.File.ReadAllLines(gf)[^1]+System.Environment.NewLine&&new SessionLog(gd).Past.Count==3);
+  System.IO.File.Move(gf,gf+".new"); C("a delete cut short loses nothing",new SessionLog(gd).Past.Count==3&&System.IO.File.Exists(gf));
+  using(System.IO.File.Open(gf,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.Read)) C("a file in use stays whole",!gl.Delete("B",false)&&gl.Past.Count==3&&!System.IO.File.Exists(gf+".new")); System.IO.Directory.Delete(gd,true); }
 Sample Off(bool ok){var s=N();s.CpuTemp=null;s.HwinfoOk=ok;return s;}
 C("missing readings",Logic.Judge(Enumerable.Range(0,5).Select(_=>Off(false)).ToList()).Title=="Some Readings are Missing"); C("short gap is ignored",Logic.Judge(new[]{Off(true),Off(false),Off(false),Off(false),Off(false)}).Level==Level.Good);
 var no=new Dictionary<string,double>(); Dictionary<string,double> D(params (string,double)[] p)=>p.ToDictionary(x=>x.Item1,x=>x.Item2);
@@ -117,6 +138,12 @@ C("release read",SelfUpdate.Read(Rel("v1.2.0",Zip,From+"v1.2.0/"+Zip,"sha256:"+s
 C("release from elsewhere refused",SelfUpdate.Read(Rel("v1.2.0",Zip,"https://example.com/"+Zip,"sha256:"+sh),From)==null);
 C("release after a rename read",new[]{"TimsChips","Some-One2"}.All(o=>SelfUpdate.Read(Rel("v1.2.0",Zip,$"https://github.com/{o}/DataHUD/releases/download/v1.2.0/{Zip}","sha256:"+sh),"")?.Version=="1.2.0"));
 C("odd release address refused",new[]{"https://github.com/me/Other/releases/download/v1.2.0/","https://github.com.evil.com/me/DataHUD/releases/download/v1.2.0/","http://github.com/me/DataHUD/releases/download/v1.2.0/","https://github.com/me/DataHUD/raw/main/","https://github.com/me/DataHUD/releases/download/../../x/","https://evil.com/?https://github.com/me/DataHUD/releases/download/v1.2.0/"}.All(u=>SelfUpdate.Read(Rel("v1.2.0",Zip,u+Zip,"sha256:"+sh),"")==null));
+{ using var k=System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256); var pub=Convert.ToBase64String(k.ExportSubjectPublicKeyInfo());
+  string Sg(string s)=>Convert.ToBase64String(k.SignData(System.Text.Encoding.UTF8.GetBytes(s),System.Security.Cryptography.HashAlgorithmName.SHA256)); var good=Sg("DataHUD 1.2.0 "+sh);
+  C("signed release accepted",SelfUpdate.Signed("1.2.0",sh,good+"\n",pub)&&SelfUpdate.Signed("1.2.0",sh.ToUpper(),good,pub));
+  C("other version, file, key or no signature refused",!SelfUpdate.Signed("1.3.0",sh,good,pub)&&!SelfUpdate.Signed("1.2.0",new string('b',64),good,pub)&&!SelfUpdate.Signed("1.2.0",sh,good)&&new string?[]{null,"","x","AAAA"}.All(x=>!SelfUpdate.Signed("1.2.0",sh,x,pub)));
+  string Two(string sig)=>$"{{\"tag_name\":\"v1.2.0\",\"assets\":[{{\"name\":\"{Zip}.sig\",\"browser_download_url\":\"{sig}\"}},{{\"name\":\"{Zip}\",\"browser_download_url\":\"{From}v1.2.0/{Zip}\",\"digest\":\"sha256:{sh}\"}}]}}";
+  C("signature found only beside the release",SelfUpdate.Read(Two(From+"v1.2.0/"+Zip+".sig"),From)?.Signature==From+"v1.2.0/"+Zip+".sig"&&SelfUpdate.Read(Two("https://example.com/"+Zip+".sig"),From) is {Signature:null}); }
 C("release without fingerprint refused",SelfUpdate.Read(Rel("v1.2.0",Zip,From+Zip,""),From)==null);
 C("odd release refused",SelfUpdate.Read(Rel("latest",Zip,From+Zip,"sha256:"+sh),From)==null&&SelfUpdate.Read("{\"message\":\"Not Found\"}",From)==null&&SelfUpdate.Read(Rel("v2.0","other.zip",From+Zip,"sha256:"+sh),From)==null);
 { var dir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"datahud-"+Guid.NewGuid().ToString("N")); var games=new SessionLog(dir); var at=new DateTime(2026,1,1); var idle=new Verdict(Level.Good,"x","");
@@ -132,7 +159,7 @@ C("odd release refused",SelfUpdate.Read(Rel("latest",Zip,From+Zip,"sha256:"+sh),
   Play("Big",100); h.Keep=false; h.Finish(); C("turned off during a game it isn't saved",h.Past.Count==1&&System.IO.File.ReadAllLines(file).Length==1); h.Keep=true;
   Play("Big",100); h.Skip(); Play("Big",300); C("a skipped game stays skipped",h.Current==null&&h.Past.Count==1&&h.Skipped=="Big"); Play("Other",20); C("another game is still saved",h.Current?.App=="Other"); h.Skip(); h.Forgive(); Play("Big",20); C("after it closed it is saved again",h.Current?.App=="Big");
   h.Skip(); h.Begin("Big",at); C("Save This Game undoes it",h.Current?.App=="Big"&&h.Skipped==""); System.IO.Directory.Delete(dir,true); }
-foreach(var th in Theme.All) { var low=new System.Collections.Generic.List<string>(); void Read(string ink,string on,double need) { double c=Theme.Contrast(th[ink],th[on]); if(c<need) low.Add($"{ink} on {on} {c:0.0}"); }
+foreach(var th in Theme.All.Append(Theme.Secret)) { var low=new System.Collections.Generic.List<string>(); void Read(string ink,string on,double need) { double c=Theme.Contrast(th[ink],th[on]); if(c<need) low.Add($"{ink} on {on} {c:0.0}"); }
   foreach(var on in new[]{"Back","Card","Raised","Tip","Lit"}) { Read("Text",on,7); Read("Dim",on,4.5); } foreach(var on in new[]{"Button","Danger"}) Read("Text",on,4.5);
   foreach(var ink in new[]{"Accent","AccentSoft","Cpu","Gpu","Ram","Game","Good","Info","Warn","High","Hot"}) Read(ink,"Card",4.5); foreach(var s in new[]{"Soft","Words"}) Read(s,"Card",7);
   double B(string ink,bool card)=>th.Behind().Min(p=>Theme.Contrast(th[ink],card?p.card:p.back)); void Scene(string ink,bool card,double need) { if(th.Motion!=null&&B(ink,card)<need) low.Add($"{ink} over the {(card?"cards":"scene")} {B(ink,card):0.0}"); }
@@ -151,6 +178,50 @@ C("strip takes the first free gap",Logic.Gap(0,1000,200,new[]{(400.0,500.0),(0.0
 { bool ok=true; var rm=(0.0,0.0,2194.0,1194.0); foreach(var h in new[]{400.0,900,1180}) foreach(var x in new[]{8.0,900,1780}) foreach(var y in new[]{8.0,500,1146}) { var p=Logic.Beside(rm,(x,y,400,40),620,h); ok&=p.X>=0&&p.X+620<=2194&&p.Y>=0&&p.Y+h<=1194&&!(p.X<x+400&&p.X+620>x&&p.Y<y+40&&p.Y+h>y); } C("panel opens on the screen without covering the strip",ok); }
 C("panel never fades away",Logic.Solid(0)==40&&Logic.Solid(-5)==40&&Logic.Solid(70)==70&&Logic.Solid(900)==100);
 C("everyday apps are never taken for games",new[]{"SnippingTool","snippingtool","Notepad","excel","chrome"}.All(a=>!SessionLog.IsGame(a))&&SessionLog.IsGame("RuneLite")&&SessionLog.IsGame("League of Legends"));
+// room on a full taskbar
+{ var it=new (string,double)[]{("FPS",40),("CPU",40),("GPU",40),("RAM",40),("DOWN",40),("own",40)};
+  C("nothing steps aside while there is room",Logic.Tuck(it,240,18).Count==0);
+  C("the least important steps aside first",Logic.Tuck(it,239,18).SetEquals(new[]{"DOWN"})&&Logic.Tuck(it,190,18).SetEquals(new[]{"DOWN","RAM"}));
+  C("temperatures always stay",Logic.Tuck(it,0,18) is var none&&!none.Contains("CPU")&&!none.Contains("GPU")&&none.Count==4);
+  C("room ends at the last button left of the clock",Logic.Room(0,1000,new[]{(0.0,300.0),(1000.0,1100.0)})==700&&Logic.Room(0,1000,new (double,double)[0])==1000); }
+// crumbs
+C("every critter is drawn",Fun.All.Where(a=>Fun.IsCritter(a.Name)).All(a=>Sprites.Names.Contains(a.Name)&&Sprites.Whole(a.Name))&&Sprites.Names.All(n=>Fun.All.Any(a=>a.Name==n)));
+{ string d=System.IO.Path.Combine(args[0],"fun"), file=System.IO.Path.Combine(d,Fun.Name); var f1=Fun.Load(d); for(int i=0;i<500;i++) f1.Earn(1); f1.Turn("Hamster",true); f1.Save();
+  C("fun is off until someone turns it on",!f1.Playing&&f1.Crumbs==0&&f1.Critters.Count==0&&!f1.Uses("Hamster")&&!System.IO.File.Exists(file));
+  f1.On.Clear(); f1.Start(0); C("turned on, there is a hamster and something odd now and then",f1.Has("Hamster")&&!f1.Has("Duck")&&f1.Critters.SequenceEqual(new[]{"Hamster"})&&f1.Uses(Fun.Antics)); f1.On.Clear();
+  f1.Turn("Hamster",true); f1.Turn(Fun.Chaos,true); f1.Save(); var f2=Fun.Load(d); C("crumbs survive a restart",f2.Playing&&f2.Crumbs==15&&f2.Critters.SequenceEqual(new[]{"Hamster"})&&!f2.Uses(Fun.Chaos));
+  f2.Stop(); f2.Save(); f2=Fun.Load(d); f2.Earn(50); C("turned off, everyone leaves and the crumbs stay",!f2.Playing&&f2.Crumbs==15&&f2.Critters.Count==0); f2.Start(9); C("turning it on again gives nothing extra",f2.Crumbs==15);
+  System.IO.File.WriteAllText(file,"{\"Crumbs\":-5,\"On\":[null,\"x\"]}"); var f3=Fun.Load(d); C("odd crumbs are harmless",f3.Crumbs==0&&f3.Critters.Count==0);
+  System.IO.File.WriteAllText(file,"nope"); var f4=Fun.Load(d); f4.Start(3); var f5=new Fun(); f5.Start(999); C("games already played give a head start",f4.Crumbs==60&&f5.Crumbs==300); }
+{ var src=System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory.Split("tests")[0],"src","Logic.cs")); var titles=System.Text.RegularExpressions.Regex.Matches(src,"new\\(Level\\.\\w+, \"([^\"]+)\"").Select(m=>m.Groups[1].Value).Distinct().ToList();
+  C($"every headline has a silly one ({titles.Count})",titles.Count>10&&titles.All(t=>Fun.Headline(t)!=t)); C("a real problem is still named in it",titles.Where(t=>t.Contains("Overheating")||t.Contains("Throttling")).All(t=>Fun.Headline(t).Contains(t.Split(' ').Last()))); }
+C("every critter has acts, and nobody jumps when one starts or ends",Sprites.Names.All(Acts.Of.ContainsKey)&&Acts.Of.SelectMany(a=>a.Value).Concat(Acts.Any).All(a=>new[]{0.0,1}.All(p=>Acts.At(a.act,p) is var o&&Math.Abs(o.W-1)<0.01&&Math.Abs(o.H-1)<0.01&&Math.Abs(o.Turn%360)<0.5&&Math.Abs(o.Up)<0.5&&o.Solid>0.99)));
+{ bool ok=true; foreach(var (w,h) in new[]{(480.0,900.0),(780,985),(480,420),(200,200)}) { double all=Loop.Length(w,h); var was=Loop.At(0,w,h); for(double s=1;s<=all+5;s++){ var at=Loop.At(s,w,h); double turn=Math.Abs(at.Turn-was.Turn)%360; ok&=Math.Sqrt(Math.Pow(at.X-was.X,2)+Math.Pow(at.Y-was.Y,2))<1.1&&Math.Min(turn,360-turn)<2.2&&at.X>=-0.01&&at.X<=w+0.01&&at.Y>=-0.01&&at.Y<=h+0.01; was=at; } ok&=Loop.At(100,w,h).Y==h&&Loop.At(-1,w,h).X<Loop.Bend; }
+  C("the way around the panel has no jumps and stays inside",ok); C("small parts are drawn whole",new[]{"Cow","Ufo","Weed","Rocket"}.All(Sprites.Whole)); }
+C("critters always have something to say",Sprites.Names.All(n=>Enumerable.Range(-20,60).All(i=>Fun.Say(n,new Sample(),i).Length>0&&Fun.Say(n,N(),i).Length<60)));
+{ string d=System.IO.Path.Combine(args[0],"place"); var it=new Installer(d,"none"); System.IO.Directory.CreateDirectory(d); bool was=it.Desktop; it.Desktop=true; bool on=it.Desktop&&System.IO.File.Exists(System.IO.Path.Combine(d,"DataHUD.lnk")); it.Desktop=false; it.Desktop=false; C("desktop shortcut comes and goes",!was&&on&&!it.Desktop); }
+// how a game went
+{ var tr=new Trail(); int made=0; for(int i=0;i<20000;i++) { tr.Add(i<10000?100:50,null,60,i%2==0?double.NaN:70); made++; } double secs=tr.Minutes*60;
+  C($"a long game keeps its shape in few points ({tr.Fps.Count})",tr.Whole&&tr.Fps.Count is >=120 and <Trail.Most&&Math.Abs(secs-20000)<=tr.Step&&tr.Fps[0]==100&&tr.Fps[^1]==50&&tr.Low.All(x=>x==-1)&&tr.Gpu.All(x=>x==70));
+  var back=System.Text.Json.JsonSerializer.Deserialize<Trail>(System.Text.Json.JsonSerializer.Serialize(tr))!; C("it survives saving, in little room",back.Whole&&back.Fps.SequenceEqual(tr.Fps)&&back.Step==tr.Step&&System.Text.Json.JsonSerializer.Serialize(tr).Length<5000);
+  C("damaged ones are not drawn",!new Trail().Whole&&!System.Text.Json.JsonSerializer.Deserialize<Trail>("{\"Step\":0,\"Fps\":null,\"Low\":[1]}")!.Whole);
+  C("the game in the log has one",re.Past.Any(s=>s.Trail is {Whole:true} x&&x.Fps.Contains((short)120))); }
+{ var d0=new DateTime(2026,1,1); Session P(string app,int day,double fps,double low,double cpu,int min=60)=>new(){App=app,Start=d0.AddDays(day),End=d0.AddDays(day).AddMinutes(min),AvgFps=fps,UsualLow=low,MaxCpu=cpu};
+  var ps1=new[]{P("A",1,100,80,70),P("B",2,60,50,60),P("A",3,120,81,76),P("A",4,60,40,70,180)}; C("compared with the time before",Plays.Before(ps1,ps1[2])==ps1[0]&&Plays.Before(ps1,ps1[1])==null&&Plays.Before(ps1,ps1[3])==ps1[2]);
+  var cm=Plays.Compare(ps1[2],ps1[0]); C("better, worse and the same",cm.Count==3&&cm[0]==("Average","+20 FPS",1)&&cm[1].Good==0&&cm[2].Good==-1&&cm[2].Text.StartsWith("+6"));
+  var gm=Plays.Games(ps1); C("games are summed by time played",gm.Count==2&&gm[0].App=="A"&&gm[0].Times==3&&Math.Abs(gm[0].Average-80)<0.01&&gm[0].Minutes==300); C("lengths in words",Plays.Long(0.2)=="1 min"&&Plays.Long(59)=="59 min"&&Plays.Long(125)=="2 h 5 min"&&Plays.Long(119.7)=="2 h 0 min"); }
+{ var lim=new Session{Limits=new(){["GPU at Full Power"]=700,["Running Smoothly"]=295,["Drive at its Limit"]=5,["x"]=-9}}; var h1=Plays.Held(lim); C("shares of a game",h1.Count==2&&h1[0].Title=="GPU at Full Power"&&Math.Abs(h1[0].Share-0.7)<1e-9&&Plays.Held(new Session()).Count==0&&Plays.Held(new Session{Limits=new()}).Count==0);
+  var ap=new[]{new AppUse("Game",60,1,0),new AppUse("updater",31,1,0),new AppUse("DataHUD",40,1,0)};
+  C("what else was going on",Plays.Meanwhile(new(Level.Warn,"CPU at its Limit",""),ap,"Game")==". Meanwhile: CPU at its Limit, updater using 31% CPU"&&Plays.Meanwhile(new(Level.Info,"GPU at Full Power",""),null,"Game")=="");
+  C("the log keeps the shares",re.Past.Any(s=>s.Limits is {Count:>0} l&&l.Values.Sum()>500)); }
+// readings that outlive an update
+{ string d=System.IO.Path.Combine(args[0],"carry"); var old=Enumerable.Range(0,400).Select(i=>N(cpu:i%100) with{Fps=i,Cores=new[]{1.0,2},Drives=new(){["C:"]=40},Server="1.2.3.4",App="x"}).ToList();
+  Carry.Save(d,old,"a",new(){1,null,3}); var k=Carry.Load(d); C("charts and peaks carry on after an update",k!=null&&k.Shape=="a"&&k.Peaks.SequenceEqual(new double?[]{1,null,3})&&k.History.Count is >=400 and <=405&&k.History[399].Fps==399&&k.History[399].Drives["C:"]==40&&k.History[399].Cores!.Length==2);
+  C("peaks only return to the same numbers",Carry.Fits("a,b","a,b")&&Carry.Fits("a,b,c","a,b")&&Carry.Fits("a","a,b")&&!Carry.Fits("a,b","a,c")&&!Carry.Fits("ab","a")); C("no server address is kept",k!.History.All(s=>s.Server=="")&&old[0].Server=="1.2.3.4"); C("they are used only once",Carry.Load(d)==null);
+  System.IO.File.WriteAllText(System.IO.Path.Combine(d,Carry.Name),"junk"); C("a damaged file is skipped",Carry.Load(d)==null&&!System.IO.File.Exists(System.IO.Path.Combine(d,Carry.Name))); }
+// settings between versions
+{ string file=System.IO.Path.Combine(args[0],"between.json"); System.IO.File.WriteAllText(file,"{\"Theme\":\"Aurora\",\"Opacity\":\"eighty\",\"TextSize\":115,\"FromTheFuture\":{\"a\":1}}"); var bs=Settings.Load(file);
+  C("one unreadable setting doesn't reset the rest",bs.Theme=="Aurora"&&bs.TextSize==115&&bs.Opacity==null); bs.Save(); C("settings of a newer version are kept",System.IO.File.ReadAllText(file).Contains("FromTheFuture")&&Settings.Load(file).Theme=="Aurora"); }
 C("themes have different names",Theme.All.Select(x=>x.Name).Distinct().Count()==Theme.All.Length&&Theme.Find("nope").Name=="Graphite"&&Theme.Find(null).Name=="Graphite");
 Theme.Use("Neon"); C("theme recolors shared brushes",((System.Windows.Media.SolidColorBrush)Theme.Back).Color==Theme.Find("Neon")["Back"]&&((System.Windows.Media.SolidColorBrush)Theme.Status[Level.Hot]).Color==Theme.Now["Hot"]); Theme.Use(null);
 { var calm=N(gpu:50) with{Fps=100,FrameMs=10,FrameMsHigh=14}; Level[] Ev(Sample s)=>Logic.Events(s);
@@ -224,7 +295,7 @@ C("glance words",Logic.HeatWord(50,80,92).Item1=="Nice and Cool"&&Logic.HeatWord
     C("odd monitor layouts get clear names",N3(Q(0,0),Q(1920,1080))=="Left Monitor,Right Monitor"&&N3(Q(0,0),Q(700,1080))=="Top Monitor,Bottom Monitor"&&N3(Q(0,0),Q(0,1080),Q(0,-1080))=="Middle Monitor,Bottom Monitor,Top Monitor"
       &&N3(Q(0,0),Q(1920,0),Q(0,1080),Q(1920,1080))=="Top Left Monitor,Top Right Monitor,Bottom Left Monitor,Bottom Right Monitor"&&N3(Q(0,0),Q(-960,-1080),Q(960,-1080))=="Bottom Middle Monitor,Top Left Monitor,Top Right Monitor"
       &&N3(Q(1920,0),Q(0,0),Q(3840,0),Q(5760,0))=="Monitor 2 from Left,Monitor 1 from Left,Monitor 3 from Left,Monitor 4 from Left"&&N3(Q(0,0))=="Monitor 1 from Left");
-    var rnd=new Random(7); bool one=true; for(int i=0;i<3000;i++){ var r=Enumerable.Range(0,rnd.Next(1,7)).Select(_=>Q(rnd.Next(-3,4)*960,rnd.Next(-3,4)*540)).Distinct().ToArray(); var n=Logic.MonitorNames(r); one&=n.Distinct().Count()==r.Length&&Logic.MonitorOrder(r).Order().SequenceEqual(Enumerable.Range(0,r.Length)); } C("no two monitors ever share a name",one);
+    var rnd=new Random(7); bool one=true; for(int i=0;i<3000;i++){ var r=Enumerable.Range(0,rnd.Next(1,11)).Select(_=>Q(rnd.Next(-3,4)*960,rnd.Next(-3,4)*540)).Distinct().ToArray(); var n=Logic.MonitorNames(r); one&=n.Distinct().Count()==r.Length&&Logic.MonitorOrder(r).Order().SequenceEqual(Enumerable.Range(0,r.Length)); } C("no two monitors ever share a name",one);
     C("monitors are listed top row first, from the left",string.Join(",",Logic.MonitorOrder(new[]{Q(1920,1080),Q(1920,0),Q(0,1080),Q(0,0)}))=="3,1,2,0"&&string.Join(",",Logic.MonitorOrder(new[]{Q(0,0),Q(-1920,0)}))=="1,0"); }
   C("numbers never vanish with the monitors",string.Join(",",Logic.ShowOn(new[]{"m"},true,new[]{"m"}))=="m"&&string.Join(",",Logic.ShowOn(new[]{"m","a"},false,new[]{"m"}))=="m"&&Logic.ShowOn(new string[0],true,new[]{"m"}).Count==0);
   C("a drag whose release got lost ends by itself",Logic.DragOver(1500,false)&&!Logic.DragOver(1500,true)&&!Logic.DragOver(300,false));

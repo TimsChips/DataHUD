@@ -30,7 +30,7 @@ If you downloaded it from this page and want to go on, choose **More info**, the
 - **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
-- **Updates:** DataHUD offers new versions itself and installs one only when you choose Update.
+- **Updates:** DataHUD offers new versions itself and installs one only when you choose Update. From 1.0.6 on it also refuses an update that isn't signed with its maker's private key.
 - **Needs** 64-bit Windows 10 or 11. It has been used on Windows 11 with an AMD processor and an NVIDIA card. Other hardware has only been simulated.
 
 ## Three Ways to Look
@@ -60,7 +60,7 @@ System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show
 
 - **Heat** shows how close each part is to too hot. You can change the levels. Choose °C or °F here, on All Data or on Device, and every temperature in DataHUD changes at once.
 - **Graphs** puts every chart on one screen.
-- **Sessions** lists the FPS and temperatures of every saved game, so you can compare one with the next. It saves only numbers, on your PC: no video or screenshots. To save nothing, turn off **Save Game History** under Settings in the right-click menu.
+- **Sessions** lists the FPS and temperatures of every saved game, so you can compare one with the next. Click one for its charts from start to end, what held it back and how it did against the last time. It saves only numbers, on your PC: no video or screenshots. **Manage Games** picks which games are saved, and deletes one game or all of them.
 
 ![The Device and All Data tabs](docs/images/details.png)
 
@@ -108,11 +108,13 @@ Right-click the numbers, or an empty spot of the panel.
 
 ![Editing cards, themes and the taskbar numbers](docs/images/editing.png)
 
-Click the pencil to change three things:
+Click the pencil to change these:
 
 - **Cards:** move, hide or change them, and add any sensor.
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
-- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. **Show App on Taskbar**, under Settings, adds a normal taskbar button that opens and closes the panel.
+- **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
+- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Icon on the Taskbar** puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
+- **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)
 
@@ -120,7 +122,7 @@ The pictures show a real PC with made-up readings and games.
 
 ## Privacy
 
-**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It sets up, starts or restarts HWiNFO64 only when you click that button.
+**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It sets up, starts or restarts HWiNFO64 only when you click a button for it, or CLICK TO RESTART HWINFO64 on the taskbar.
 
 Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures and the busiest other app, and you can turn it off or delete it. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
 
