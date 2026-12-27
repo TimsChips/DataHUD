@@ -72,7 +72,7 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 
 To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), extract it, open **DataHUD Lite** and choose Install.
 
-**Switching:** right-click the numbers and choose **Switch to DataHUD Lite** or **Switch to the Full DataHUD**. It downloads the other one, which takes the place of the one you have. Your settings and game history stay, so you can switch back any time. Installing the other one by hand does the same.
+**Switching:** right-click the numbers and choose **Switch to DataHUD Lite** or **Switch to the Full DataHUD**. The first time it downloads the other one, which takes the place of the one you have. Your settings and game history stay, so you can switch back any time. Installing the other one by hand does the same. The program you leave is kept (about 150 MB for the full one), so switching back takes seconds and works without internet. Uninstalling removes both.
 
 ## Three Ways to Look
 
@@ -122,7 +122,7 @@ On Overview, **Apps Using It** opens the Apps tab, where Network Use lists what 
 
 ## Game Ping
 
-In a game, PING is the trip to the server you are playing on. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says how your internet is doing in a word, such as **STABLE** or **SLOW**, and the game itself shows its ping. If pings get lost or jump around, it says so: **PING LOSS** or **PING SPIKES** under the number, or **DROPS** or **SPIKES** as the word. Point at it to see both pings, which server it is, and whether the trouble starts at your router, your internet or the game.
+In a game, PING is the trip to the server you are playing on. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log, such as Rocket League and Fortnite. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says how your internet is doing in a word, such as **STABLE** or **SLOW**, and the game itself shows its ping. Slow and late are compared with what is usual on your PC, so a steady 100 ms is stable. If pings get lost or jump around, it says so: **PING LOSS** or **PING SPIKES** under the number, or **DROPS** or **SPIKES** as the word. Point at it to see both pings, which server it is, and whether the trouble starts at your router, your internet or the game.
 
 ## Windows of Their Own
 
@@ -158,6 +158,7 @@ Click the pencil to change these:
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
 - **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
 - **Taskbar:** choose which numbers show, and where. They fit a taskbar at the bottom, top, left or right, or any spot on the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
+- **Where the panel opens:** in the right corner of the monitor you click on, the left one, or by the numbers. Right-click, Taskbar Settings.
 - **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)

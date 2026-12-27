@@ -111,15 +111,25 @@ public static class SelfUpdate
                 await Task.Run(() => found.ExtractToFile(exe));
             }
             progress.Report(1);
-            var go = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
+            return await Start(exe, lite, starts);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { Tidy(); return "Check your internet connection and try again."; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception) { Tidy(); return e is IOException ? "There may not be enough room on your drive." : "Windows wouldn't let the new version start."; }
+    }
+
+    /// Starts a program that takes this one's place. Returns only when that went wrong.
+    public static async Task<string?> Start(string exe, bool lite, bool starts)
+    {
+        try
+        {
+            var go = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) };
             foreach (var a in (lite ? new[] { "--switch", starts ? "1" : "0" } : new[] { "--apply", Mine }).Concat(_test)) go.ArgumentList.Add(a);
             using var p = Process.Start(go);
             if (p == null) return "The new version couldn't be started.";
             await p.WaitForExitAsync(); // normally this copy is closed long before that
             return "The new version couldn't be installed.";
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { Tidy(); return "Check your internet connection and try again."; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception) { Tidy(); return e is IOException ? "There may not be enough room on your drive." : "Windows wouldn't let the new version start."; }
+        catch (System.ComponentModel.Win32Exception) { return "Windows wouldn't let the new version start."; }
     }
 
     /// Runs in the new version: takes the old one's place, then opens it. If that fails, the old one opens again.
@@ -139,7 +149,7 @@ public static class SelfUpdate
         var it = new Installer(root, key);
         try { it.Install(true); it.Starts = starts; } catch (Exception) { if (!it.Installed) { Environment.ExitCode = 1; return; } }
         var go = new ProcessStartInfo(it.Exe) { UseShellExecute = false, WorkingDirectory = it.Folder }; go.ArgumentList.Add("--switched");
-        if (root != null && data != null) { go.ArgumentList.Add("--data"); go.ArgumentList.Add(data); }
+        if (root != null && data != null) foreach (var a in new[] { "--data", data, "--test-root", root, "--test-key", key! }) go.ArgumentList.Add(a);
         Process.Start(go)?.Dispose();
     }
 

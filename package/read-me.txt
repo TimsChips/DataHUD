@@ -42,7 +42,8 @@ What Setup Does
 
 Using It
 --------
-- Click the numbers: open the panel. Ctrl+Alt+S does the same.
+- Click the numbers: open the panel. Ctrl+Alt+S does the same. Right-click > Taskbar Settings > Where the Panel Opens
+  puts it in the other corner or by the numbers.
 - At the bottom of the panel, choose how closely to look. Glance shows six numbers in everyday words. Look has all
   the tabs. Inspect is a wider page with nine tabs of its own, for people who want to see what Windows, the hardware
   and every process are doing. It uses the technical names; point at one to see what it means.
@@ -131,7 +132,7 @@ Using It
 - In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite and Old
   School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
   such as Valorant and Marvel Rivals, hide their server. The strip then says INTERNET and how that is doing: STABLE,
-  SLOW, SPIKES, DROPS or DOWN. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings
+  SLOW, SPIKES, DROPS or DOWN, compared with what is usual on your PC. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings
   get lost or jump around. Point at it to see both pings and where the trouble probably starts.
 - Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click

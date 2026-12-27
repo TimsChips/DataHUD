@@ -27,6 +27,8 @@ public sealed partial class Strips
     public bool Colors { set { _colors = value; foreach (var s in _all) s.Colors = value; } }
     long? _fixing; /// Says RESTARTING until the numbers are back, or for 45 seconds.
     public bool Fixing { set { _fixing = value ? Environment.TickCount64 : null; foreach (var s in _all) s.Fixing = value; if (value) TriedAt = Environment.TickCount64; } }
+    /// Says SWITCHING while the other version is on its way.
+    public bool Switching { set { foreach (var s in _all) s.Switching = value; } }
     /// When a restart was last tried without the numbers coming back.
     public long? TriedAt { get; private set; }
     public string TextColor { set { _ink = value; foreach (var s in _all) s.TextColor = value; } }
@@ -41,7 +43,7 @@ public sealed partial class Strips
     /// The strip on this taskbar's monitor, or the main one, in screen pixels. Null while it is hidden or in its usual spot by the clock.
     /// Where the numbers show right now, or null.
     public System.Drawing.Rectangle? Seen(IntPtr bar) => _hidden ? null : (_all.FirstOrDefault(s => s.Bar == bar && s.IsVisible) ?? _all.FirstOrDefault(s => s.IsVisible))?.Pixels;
-    public System.Drawing.Rectangle? Where(IntPtr bar) => (_all.FirstOrDefault(s => s.Bar == bar) ?? _all.FirstOrDefault()) is { } s && (s.Spot != Spot.Clock || !AtBottom(s.Bar)) ? s.Pixels : null;
+    public System.Drawing.Rectangle? Where(IntPtr bar) => (_all.FirstOrDefault(s => s.Bar == bar) ?? _all.FirstOrDefault()) is { } s ? s.Pixels : null;
     ICollection<string> _off = Array.Empty<string>();
     /// Every monitor except these, or only the main one.
     public void On(bool every, ICollection<string>? off) { _every = every; _off = off ?? Array.Empty<string>(); Sync(); }

@@ -27,7 +27,8 @@ sealed class Card : Form
 
     public void Fill(Sample s, Verdict v, IReadOnlyList<Sample> history) { _s = s; _v = v; _h = history; if (Visible) { Fit(); Invalidate(); } }
 
-    IntPtr _bar; Rectangle _strip;
+    /// Where it opens, see Logic.Opens.
+    public string Opens = ""; IntPtr _bar; Rectangle _strip;
     public void Open(IntPtr bar, Rectangle strip, bool focus)
     {
         _bar = bar; _strip = strip; _focus = focus; _l = Look.For(Look.AppsLight); BackColor = _l.Back; _k = GetDpiForWindow(bar) is > 0 and var d ? d / 96f : 1; _ = Handle; Fit(); Show(); if (focus) Activate();
@@ -35,7 +36,7 @@ sealed class Card : Form
     void Fit()
     {
         var w = Strips.ScreenOf(_bar).WorkingArea; if (w.Height < 100) return; int wide = (int)(Wide * _k), high = (int)(High * _k); if (high > w.Height - 24) { _k *= (w.Height - 24f) / high; wide = (int)(Wide * _k); high = (int)(High * _k); } // a very low screen
-        var (x, y) = Logic.Beside((w.X, w.Y, w.Width, w.Height), (_strip.X, _strip.Y, _strip.Width, _strip.Height), wide, high); var to = new Rectangle((int)x, (int)y, wide, high); if (Bounds != to) Bounds = to;
+        var (x, y) = Logic.Opens(Opens, (w.X, w.Y, w.Width, w.Height), (_strip.X, _strip.Y, _strip.Width, _strip.Height), wide, high); var to = new Rectangle((int)x, (int)y, wide, high); if (Bounds != to) Bounds = to;
     }
     const float Wide = 372; bool Asks => !Sharing || Working; float High => 366 + (Asks ? 44 : 0) + (Update_ != "" ? 44 : 0) + (Note != "" ? 44 : 0);
 

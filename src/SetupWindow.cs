@@ -88,7 +88,7 @@ public sealed class SetupWindow : Window
             Row(Chart, "DataHUD", again ? "Replaces the copy you have with this one." : "Installed just for you, in your own user folder. It starts with Windows.").row,
             Row(Chip, "HWiNFO64", ready ? "Already installed and set up, so it's left alone." : have ? "Already installed. Setup turns on sharing, so DataHUD can read your sensors, and starts it minimized. Windows will ask for permission." : "A free app from another maker that reads your sensors. Setup offers to install it after this step.").row,
             Row(Quiet, "Runs in the Background", "HWiNFO64 needs to stay running, but you'll only see a small icon by the clock.").row));
-        if (_it.Lite.Installed) _body.Children.Add(Note("DataHUD takes the place of DataHUD Lite, so Setup removes Lite. Its settings stay, in case you ever switch back."));
+        if (_it.Lite.Installed) _body.Children.Add(Note("DataHUD takes the place of DataHUD Lite. Its settings stay, and you can switch back from the menu."));
         Add("Cancel", Close).IsCancel = true; Add(again ? "Update" : "Install", () => _ = Install(have, ready), true);
     }
 

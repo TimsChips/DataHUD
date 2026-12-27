@@ -43,10 +43,15 @@ try {
         Check 'a wrong signature is refused and the full one stays' ((Wait { (Get-Content "$Work\df\update.txt" -ea 0) -match "isn't signed" }) -and -not $p.HasExited -and -not (Test-Path $le)); Close; [IO.File]::WriteAllText("$Work\feed\DataHUD-Lite.zip.sig", $sig)
         $at = Get-Date; $p = Start-Process $fe $go -PassThru; $ok = Wait { $p.HasExited -and (Running 'DataHUD Lite') -eq 1 }
         Check "full to Lite in $([int]((Get-Date) - $at).TotalSeconds) s" ($ok -and (Running 'DataHUD') -eq 0 -and -not (Test-Path $fe) -and (Starts 'DataHUD Lite') -and -not (Starts 'DataHUD')); Close
-        Remove-ItemProperty "HKCU:\$key\Run" 'DataHUD Lite'; Remove-Item "$Work\df\update.txt" -ea 0; $at = Get-Date; $p = Start-Process $le $go -PassThru; $ok = Wait { $p.HasExited -and (Running 'DataHUD') -eq 1 }
-        Check "Lite to full in $([int]((Get-Date) - $at).TotalSeconds) s, still not starting with Windows" ($ok -and (Running 'DataHUD Lite') -eq 0 -and -not (Test-Path $le) -and -not (Starts 'DataHUD') -and -not (Starts 'DataHUD Lite'))
+        $keptFull = "$root\DataHUD Lite\Other Version\DataHUD.exe"; Check 'the full one is kept for switching back' (Test-Path $keptFull)
+        Remove-ItemProperty "HKCU:\$key\Run" 'DataHUD Lite'; Rename-Item "$Work\feed" 'gone'; Remove-Item "$Work\df\update.txt" -ea 0; $at = Get-Date; $p = Start-Process $le $go -PassThru; $ok = Wait { $p.HasExited -and (Running 'DataHUD') -eq 1 }
+        Check "back to full without internet or a download in $([int]((Get-Date) - $at).TotalSeconds) s, still not starting with Windows" ($ok -and (Running 'DataHUD Lite') -eq 0 -and -not (Test-Path $le) -and -not (Starts 'DataHUD') -and -not (Starts 'DataHUD Lite'))
+        Check 'nothing of Lite is left but the kept copy' ((Wait { -not (Test-Path "$root\DataHUD Lite") }) -and (Test-Path "$root\DataHUD\Other Version\DataHUD Lite.exe")); Close
+        $at = Get-Date; $p = Start-Process $fe $go -PassThru; $ok = Wait { $p.HasExited -and (Running 'DataHUD Lite') -eq 1 }; Check "and to Lite again in $([int]((Get-Date) - $at).TotalSeconds) s" ($ok -and (Wait { -not (Test-Path "$root\DataHUD") })); Close
+        Rename-Item "$Work\gone" 'feed'; Remove-Item "$root\DataHUD Lite\Other Version" -Recurse; $p = Start-Process $le $go -PassThru; Check 'Lite downloads the full one when there is no kept copy' (Wait { $p.HasExited -and (Running 'DataHUD') -eq 1 })
         Check 'settings and game history of both are kept' ((Get-Content "$Work\df\settings.txt" -Raw) -match 'Fahrenheit=1' -and (Get-Content "$Work\df\sessions.jsonl")[0] -match 'k')
         Check 'downloads are tidied up' (Wait { -not (Test-Path "$env:TEMP\DataHUD Update") -and -not (Test-Path "$env:TEMP\DataHUD Lite Update") })
+        Close; Go $fe "--uninstall --quiet --data `"$Work\none`""; Check 'removing it takes the kept copy along' (Wait { -not (Test-Path "$root\DataHUD") })
     }
 } finally { Close; Remove-Item "HKCU:\$key" -Recurse -ea 0; Remove-Item $Work -Recurse -Force -ea 0 }
 "failures $bad"

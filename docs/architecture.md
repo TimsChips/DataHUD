@@ -35,7 +35,7 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 - **Graphics card.** It asks Windows, the way Task Manager does: temperature and clock from the graphics kernel (`D3DKMTQueryAdapterInfo`), load and memory from the performance counters. That works for every maker without a maker's library. NVIDIA's own library gave the same numbers, but took about 17 MB of memory. The full version uses the same way for AMD and Intel cards while HWiNFO64 is closed.
 - **CPU temperature and FPS** come from HWiNFO64 when it is open. Windows doesn't share either with ordinary programs. Without it, Lite leaves them out instead of showing blanks.
 - **Updates** work like the full version's, with `DataHUD-Lite.zip`. Its signature is made over the words "DataHUD Lite", the version and the SHA-256, so neither program can be passed off as the other.
-- **One at a time.** Installing either version removes the other but leaves its settings (`OtherOne.cs`). Switch in either menu downloads the other one, checks its signature and lets it take over (`--switch`). An update of the full one turns Lite off. Lite closes when the full one opens, and doesn't start with Windows when that one does.
+- **One at a time.** Installing either version removes the other but leaves its settings (`OtherOne.cs`). Switch in either menu downloads the other one, checks its signature and lets it take over (`--switch`). The one that leaves is kept in the folder `Other Version` of the one that stays, and is used next time unless a newer one is out. An update of the full one turns Lite off. Lite closes when the full one opens, and doesn't start with Windows when that one does.
 
 ## Where Things Are
 

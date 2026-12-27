@@ -111,19 +111,17 @@ public sealed partial class Panel
 
     public void SaySwitched() => Say("You Now Have the Full DataHUD", "It took the place of DataHUD Lite. To go back, right-click the numbers and choose Switch to DataHUD Lite.");
 
-    /// starts: whether this one starts with Windows, so Lite does the same.
-    public void OfferLite(bool starts)
+    /// Switches to DataHUD Lite: to the copy kept from last time, or to a download when there is none or a newer one. starts: whether this one starts with Windows, so Lite does the same. False when it didn't work; the panel then says why.
+    public async Task<bool> SwitchNow(bool starts, OtherOne lite)
     {
-        if (_updating) return;
-        Say("Switch to DataHUD Lite?", "Only the numbers on your taskbar and one small card, in about 20 MB of memory. It replaces this version. Your settings and game history stay, and Lite's menu brings you back.", "Switch", () => _ = SwitchNow(starts), "Cancel");
-    }
-
-    public async Task SwitchNow(bool starts)
-    {
-        if (_updating) return; _updating = true; Say("Switching to DataHUD Lite…", "Downloading.", skip: ""); string? wrong;
-        if (await SelfUpdate.Check(true) is not { } r) wrong = "The DataHUD page didn't answer."; else if (Logic.Newer(SelfUpdate.Mine, r.Version)) wrong = "There is no Lite for this version yet.";
-        else wrong = await SelfUpdate.Get(r, new Progress<double>(p => _newWords.Text = p < 1 ? $"Downloading, {p * 100:0}%." : "Installing. The numbers will be back in a few seconds."), true, starts);
-        _updating = false; if (wrong != null) { Say("DataHUD didn't Switch", wrong + " You still have the full version.", "Try Again", () => _ = SwitchNow(starts)); if (SelfUpdate.Note != "") System.IO.File.WriteAllText(SelfUpdate.Note, wrong); }
+        if (_updating) return false; _updating = true; string? wrong; var look = SelfUpdate.Check(true); var kept = lite.KeptVersion;
+        if (kept != null) await Task.WhenAny(look, Task.Delay(4000)); // no waiting for a slow connection when it is here already
+        var r = kept != null && !look.IsCompleted ? null : await look;
+        if (kept != null && (r == null || !Logic.Newer(r.Version, kept))) wrong = await SelfUpdate.Start(lite.Kept, true, starts);
+        else if (r == null) wrong = "The DataHUD page didn't answer. Check your internet connection."; else if (Logic.Newer(SelfUpdate.Mine, r.Version)) wrong = "There is no Lite for this version yet.";
+        else wrong = await SelfUpdate.Get(r, new Progress<double>(_ => { }), true, starts);
+        _updating = false; if (wrong == null) return true;
+        Say("DataHUD didn't Switch", wrong + " You still have the full version.", "Try Again", () => _ = SwitchNow(starts, lite)); if (SelfUpdate.Note != "") System.IO.File.WriteAllText(SelfUpdate.Note, wrong); return false;
     }
 
     /// Installs HWiNFO64 and sets it up, after a click.

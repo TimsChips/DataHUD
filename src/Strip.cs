@@ -331,6 +331,7 @@ public sealed class Strip : Window
 
     const string Broken = "CLICK TO RESTART HWINFO64", ShortBroken = "CLICK TO RESTART"; // the short one fits a taskbar at the side
     bool _fixing; public bool Fixing { set { _fixing = value; if (_gone > 0) Label(); } }
+    bool _switching; public bool Switching { set { _switching = value; Label(); } }
     object? _cpuTip; // what hovering says while all is well
     bool _hadHeat; int _gone; // seconds without HWiNFO64 after it had worked
     /// Dashes alone don't say what to do, so the label under the CPU does. After a few seconds, so a short gap doesn't flash it, and only if the numbers were there before.
@@ -341,10 +342,10 @@ public sealed class Strip : Window
 
     void Label()
     {
-        bool fix = _hadHeat && _gone >= 4;
-        var (box, _, label) = _items["CPU"]; string word = !fix ? "CPU" : _fixing ? _tall ? "WAIT…" : "RESTARTING HWINFO64…" : _tall ? ShortBroken : Broken; if (label.Text == word) return;
+        bool fix = _switching || _hadHeat && _gone >= 4;
+        var (box, _, label) = _items["CPU"]; string word = !fix ? "CPU" : _switching ? _tall ? "WAIT…" : "SWITCHING…" : _fixing ? _tall ? "WAIT…" : "RESTARTING HWINFO64…" : _tall ? ShortBroken : Broken; if (label.Text == word) return;
         if (label.Text == "CPU") _cpuTip = box.ToolTip;
-        box.ToolTip = !fix ? _cpuTip : _fixing ? "HWiNFO64 is starting. The numbers return in a few seconds." : "HWiNFO64 stopped giving readings. Click to start it again, minimized. Windows may ask for permission.";
+        box.ToolTip = !fix ? _cpuTip : _switching ? "DataHUD Lite is on its way. The numbers return in a few seconds." : _fixing ? "HWiNFO64 is starting. The numbers return in a few seconds." : "HWiNFO64 stopped giving readings. Click to start it again, minimized. Windows may ask for permission.";
         label.Text = word; label.TextWrapping = _tall && fix ? TextWrapping.Wrap : TextWrapping.NoWrap; box.Width = !fix ? Pitch : _tall ? 46 : 142; if (_tall && fix) label.MaxWidth = 46; else Fit("CPU", box, label);
     }
 

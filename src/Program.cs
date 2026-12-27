@@ -136,7 +136,7 @@ public static class Program
         _own = new OwnWindows(_panel, w => { w.ReachChosen += SpanChosen; w.ReadingsReset += Restart; w.SetReach(Reach.Seconds); }, l => { _set.Windows = l; _set.Save(); }, !normal);
         _own.Moved += Hide; app.SessionEnding += (_, _) => _own.Leaving = true;
         BuildTray(app); _own.Restore(_set.Windows);
-        if (!normal && Arg("--feed") is { } feed) { SelfUpdate.Test(feed, Arg("--test-root"), Arg("--test-key"), folder); if (Array.IndexOf(args, "--update-now") >= 0) _ = _panel.UpdateNow(); if (Array.IndexOf(args, "--switch-now") >= 0) _ = _panel.SwitchNow(true); } // developer check
+        if (!normal && Arg("--feed") is { } feed) { SelfUpdate.Test(feed, Arg("--test-root"), Arg("--test-key"), folder); if (Array.IndexOf(args, "--update-now") >= 0) _ = _panel.UpdateNow(); if (Array.IndexOf(args, "--switch-now") >= 0) _ = _panel.SwitchNow(true, new Installer(Arg("--test-root"), Arg("--test-key")).Lite); } // developer check
         if (Rescue.Reopened) _panel.SayReopened(Rescue.FileIn(folder));
         if (!normal && Arg("--crash") is { } crash && !(crash == "once" && Rescue.Reopened))
         {
@@ -152,7 +152,7 @@ public static class Program
         _panel.UpdateSkipped += v => { _set.SkipVersion = v; _set.Save(); };
         _panel.StatsSkipped += v => { _set.SkipStats = v; _set.Save(); };
         if (Arg("--updated") is { } from) { SelfUpdate.Tidy(); _panel.SayUpdated(from); }
-        if (Array.IndexOf(args, "--switched") >= 0) { SelfUpdate.Tidy(); _panel.SaySwitched(); if (normal) app.Dispatcher.BeginInvoke(() => Toggle(true), System.Windows.Threading.DispatcherPriority.ApplicationIdle); }
+        if (Array.IndexOf(args, "--switched") >= 0) { SelfUpdate.Tidy(); if (normal || Arg("--test-root") != null) new Installer(Arg("--test-root"), Arg("--test-key")).Lite.Sweep(); _panel.SaySwitched(); if (normal) app.Dispatcher.BeginInvoke(() => Toggle(true), System.Windows.Threading.DispatcherPriority.ApplicationIdle); }
         if (normal && _set.CheckUpdates)
         {
             // A minute in, so it doesn't slow down starting Windows.
@@ -395,7 +395,7 @@ public static class Program
     {
         bool moved = bar != default && bar != _openOn; // clicking the strip on another monitor brings the panel over
         if (_panel.IsVisible && !moved) { Hide(); return; }
-        _openOn = bar; _panel.Bar = bar; _panel.Near = _strip?.Where(bar);
+        _openOn = bar; _panel.Bar = bar; _panel.Near = _strip?.Where(bar); _panel.Opens = _set.Opens;
         if (_panel.IsVisible) { _panel.Place(); return; }
         // Clicking the icon while open first closes the panel by taking focus; do not reopen it.
         if (activate && DateTime.Now - _hiddenAt < TimeSpan.FromMilliseconds(300)) return;
@@ -497,6 +497,13 @@ public static class Program
         menu.Opening += (_, _) => over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1;
         sub.Add(over);
         Line();
+        var opens = DarkMenu.Sub("Where the Panel Opens", "", true); opens.ToolTipText = "In a corner of the monitor you click on, or right by the numbers."; sub.Add(opens);
+        foreach (var (id, name) in Logic.Corners)
+        {
+            var m = new Forms.ToolStripMenuItem(name) { Checked = _set.Opens == id }; opens.DropDownItems.Add(m);
+            m.Click += (_, _) => { _set.Opens = _panel.Opens = id; _set.Save(); foreach (Forms.ToolStripMenuItem o in opens.DropDownItems) o.Checked = o == m; if (_panel.IsVisible) _panel.Place(); };
+        }
+        Line();
         sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
         sub.Add(start);
@@ -515,7 +522,7 @@ public static class Program
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();
         items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));
-        var small = DarkMenu.Item("Switch to DataHUD Lite…", "\uE8AB", () => { Open(); _panel.OfferLite(_place.Starts); }); small.ToolTipText = "The small version: the numbers and one card, in about 20 MB of memory. You can switch back any time."; items.Add(small);
+        var small = DarkMenu.Item("Switch to DataHUD Lite", "\uE8AB", async () => { if (_strip != null) _strip.Switching = true; bool went = await _panel.SwitchNow(_place.Starts, _place.Lite); if (_strip != null) _strip.Switching = false; if (!went) Open(); }); small.ToolTipText = "Switches right away. Lite is the small version: the numbers and one card, in about 20 MB of memory.\nYour settings and game history stay, and Lite's menu switches back."; items.Add(small);
         items.Add(DarkMenu.Item("Exit", "\uE7E8", () => Leave(app)));
         Panel.MenuAsked += p => p.Hold(menu);
     }

@@ -14,7 +14,7 @@ sealed class Installer
     public Installer(string? root = null, string? key = null)
     {
         _test = root != null; Folder = _test ? Path.Combine(root!, Name) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name); Exe = Path.Combine(Folder, Name + ".exe");
-        _menu = _test ? Path.Combine(root!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); string at = _test ? key + "\\" : @"Software\Microsoft\Windows\CurrentVersion\"; _run = at + "Run"; _apps = at + @"Uninstall\" + Name; Full = new OtherOne("DataHUD", root, key);
+        _menu = _test ? Path.Combine(root!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); string at = _test ? key + "\\" : @"Software\Microsoft\Windows\CurrentVersion\"; _run = at + "Run"; _apps = at + @"Uninstall\" + Name; Full = new OtherOne("DataHUD", Folder, root, key);
     }
     public bool Installed => File.Exists(Exe);
     public bool Here => string.Equals(Environment.ProcessPath, Exe, StringComparison.OrdinalIgnoreCase);
@@ -40,7 +40,7 @@ sealed class Installer
 
     public void Uninstall(string data)
     {
-        CloseRunning(); Starts = false; Registry.CurrentUser.DeleteSubKeyTree(_apps, false); File.Delete(Path.Combine(_menu, Name + ".lnk"));
+        CloseRunning(); Starts = false; Full.Forget(); Registry.CurrentUser.DeleteSubKeyTree(_apps, false); File.Delete(Path.Combine(_menu, Name + ".lnk"));
         foreach (var f in new[] { "settings.txt", "Errors.txt" }.Select(f => Path.Combine(data, f))) File.Delete(f);
         try { if (Directory.Exists(data)) Directory.Delete(data); } catch (IOException) { } // someone put a file of their own there
     }

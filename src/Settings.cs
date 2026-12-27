@@ -22,6 +22,7 @@ public sealed class Settings
     public Dictionary<string, string>? Positions { get; set; } // of the numbers on monitors where they were dragged; null is none
     /// Where the numbers are on this monitor.
     public Spot SpotOn(string monitor) => Spot.Read(Positions != null && Positions.TryGetValue(monitor, out var own) ? own : Position);
+    public string? Opens { get; set; } // where the panel opens; null is the right corner
     public string? Theme { get; set; } // null is the first one
     public string? View { get; set; } // how much the panel shows; null is Look
     public int? Seconds { get; set; } // how far back the charts go; null is 5 minutes

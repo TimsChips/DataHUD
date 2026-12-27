@@ -41,14 +41,14 @@ static class Program
         if (one && Has("--startup") && _place.Full.Starts) return 0; // that one starts with Windows too
         if (one && _place.Full.Open)
         {
-            if (!_normal || Has("--startup") || Has("--updated") || MessageBox.Show("The full DataHUD is open, and only one of the two runs at a time.\n\nSwitch to DataHUD Lite? It replaces the full version. Your settings and game history stay, so you can switch back.", "DataHUD Lite", MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
+            if (!_normal || Has("--startup") || Has("--updated") || !Ask.Yes("Switch to DataHUD Lite?", "The full DataHUD is open, and only one of the two runs at a time. Your settings and game history stay, and Lite's menu switches back.", "Switch")) return 0;
             _place.Starts = _place.Full.Starts; _place.Full.Remove();
         }
         string inst = _normal ? Installer.Name : Installer.Name + Environment.ProcessId; using var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Toggle", out bool first); if (!first) { toggle.Set(); return 0; }
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit");
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); Application.ThreadException += (_, e) => Broke(e.Exception, data); AppDomain.CurrentDomain.UnhandledException += (_, e) => Broke(e.ExceptionObject as Exception, data);
-        _set = new(data); Degrees.F = _set.F; DataHUD.Look.Theme = _set.Theme; _ui = new Control(); _ = _ui.Handle; _card = new(); _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
+        _set = new(data); Degrees.F = _set.F; DataHUD.Look.Theme = _set.Theme; _ui = new Control(); _ = _ui.Handle; _card = new() { Opens = _set.Opens }; _card.Heat += () => _ = GetHeat(); _card.Newer += () => _ = Update(); _ping = new(_set.Ping);
         _strips = new(_set); _strips.Opened += s => Open(s.Bar, s.Pixels); _strips.MenuWanted += s => Menu(s.Pixels); _strips.Toggled += () => { _set.Hidden = !_set.Hidden; _set.Save(); Show(); }; _strips.Fixed += () => _ = Fix();
         _tray = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath), Text = "DataHUD Lite", Visible = _normal }; _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) OpenFirst(); else if (e.Button == MouseButtons.Right) Menu(null); };
         string map = Arg("--map") ?? "Global\\HWiNFO_SENS_SM2"; if (Arg("--feed") is { } feed) Updater.Test(feed, new[] { "--test-root", Arg("--test-root")!, "--test-key", Arg("--test-key")!, "--data", data });
@@ -58,7 +58,7 @@ static class Program
         var sync = new System.Windows.Forms.Timer { Interval = 2000 }; sync.Tick += (_, _) => { if (one && _place.Full.Open) Quit(); else _strips.Sync(); /* only one of the two is used at a time */ }; sync.Start(); _strips.Sync();
         var day = new System.Windows.Forms.Timer { Interval = 30_000 }; day.Tick += (_, _) => { day.Interval = 24 * 3600 * 1000; Updater.Tidy(); if (_set.CheckUpdates) _ = Look(false); }; if (_normal) day.Start();
         if (Has("--heat")) _ui.BeginInvoke(new Action(() => _ = GetHeat(true))); if (Has("--update-now")) _ui.BeginInvoke(new Action(async () => { await Look(false); await Update(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note + "|" + _new?.Version); }));
-        if (Has("--switched")) { Updater.Tidy(); _ui.BeginInvoke(new Action(() => { Say("You now have DataHUD Lite."); if (_normal) OpenFirst(); })); } if (Has("--switch-now")) _ui.BeginInvoke(new Action(async () => { await Switch(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note); }));
+        if (Has("--switched")) { Updater.Tidy(); if (one) _place.Full.Sweep(); _ui.BeginInvoke(new Action(() => { Say("You now have DataHUD Lite."); if (_normal) OpenFirst(); })); } if (Has("--switch-now")) _ui.BeginInvoke(new Action(async () => { await Switch(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note); }));
         Application.Run(); _tray.Visible = false; return 0;
     }
 
@@ -122,8 +122,9 @@ static class Program
         if (_set.Spots.Count > 0) Item("Put Numbers by the Clock", () => Keep(() => _set.Spots.Clear()));
         bool over = _set.OverGames ?? Screen.AllScreens.Length == 1; Item("Show over Full-Screen Games", () => Keep(() => _set.OverGames = !over), over); Item("Use Fahrenheit", () => Keep(() => Degrees.F = _set.F = !_set.F), _set.F);
         var theme = Item("Theme", null); foreach (var (id, name) in new[] { ("Light", "Light"), ("Dark", "Dark"), ("", "Windows Theme") }) Item(name, () => Keep(() => DataHUD.Look.Theme = _set.Theme = id), _set.Theme == id, theme);
+        var opens = Item("Where the Card Opens", null); foreach (var (id, name) in Logic.Corners) Item(name, () => Keep(() => _card.Opens = _set.Opens = id ?? ""), _set.Opens == (id ?? ""), opens);
         if (_place.Installed) Item("Start with Windows", () => _place.Starts = !_place.Starts, _place.Starts); Line();
-        if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD…", () => { if (MessageBox.Show("Switch to the full DataHUD? It adds a panel with charts, apps and game history, and uses about 100 MB of memory instead of 20.\n\nIt downloads 61 MB and replaces Lite. Your settings stay, and its menu switches back.", "DataHUD Lite", MessageBoxButtons.YesNo) == DialogResult.Yes) { OpenFirst(); _ = Switch(); } }); Line(); Item("Exit", Quit);
+        if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD", () => { OpenFirst(); _ = Switch(); }); Line(); Item("Exit", Quit);
         foreach (var i in m.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) ((ToolStripDropDownMenu)i.DropDown).Renderer = m.Renderer; m.HandleCreated += (_, _) => { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); };
         return m;
     }
@@ -145,8 +146,8 @@ static class Program
     static async Task GetHeat(bool agreed = false)
     {
         if (_card.Working) return; bool have = Hwinfo.Find() != null;
-        if (!agreed && MessageBox.Show(have ? "HWiNFO64 is on this PC, but DataHUD Lite can't read it yet.\n\nSet it up now? It will start with Windows, minimized. Windows may ask for permission."
-            : "Windows doesn't share the CPU temperature or FPS. HWiNFO64 reads them. It is a separate program, free for personal use.\n\nInstall it now? It downloads through Windows' own installer, starts with Windows and stays minimized. Windows asks for permission once.", "CPU Temperature and FPS", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (!agreed && !Ask.Yes("CPU Temperature and FPS", have ? "HWiNFO64 is on this PC, but DataHUD Lite can't read it yet. This turns on its sharing and starts it with Windows, minimized. Windows may ask for permission."
+            : "Windows doesn't share these. HWiNFO64 reads them: a separate program, free for personal use. It installs through Windows' own installer, starts with Windows and stays minimized. Windows asks for permission once.", have ? "Set Up" : "Install", _set.Opens)) return;
         if (!_normal) return; // test copies never touch HWiNFO64
         _card.Note = ""; _card.Working = true; _card.Offer = have ? "Setting up HWiNFO64…" : "Installing HWiNFO64, a minute or two…"; Show(); if (!_card.Visible) OpenFirst();
         int code; bool? got = true; if (have) code = await HwinfoSetup.Ask(false, Hwinfo.Running); else (got, code) = await HwinfoSetup.Get();
@@ -172,8 +173,10 @@ static class Program
     static bool _switching;
     static async Task Switch()
     {
-        if (_switching) return; _switching = true; Say("Looking up the full DataHUD…"); string? wrong; var r = await Task.Run(() => Updater.Check(true)); bool starts = _place.Starts;
-        if (r == null) wrong = "Couldn't reach the DataHUD page. Try again later."; else if (Logic.Newer(Updater.Mine, r.Version)) wrong = "There is no full version of this one yet.";
+        if (_switching) return; _switching = true; string? wrong; bool starts = _place.Starts; var kept = _place.Full.KeptVersion; Say(kept == null ? "Looking up the full DataHUD…" : "Opening the full DataHUD…");
+        var look = Task.Run(() => Updater.Check(true)); if (kept != null) await Task.WhenAny(look, Task.Delay(4000)); var r = kept != null && !look.IsCompleted ? null : await look; // no waiting for a slow connection when it is here already
+        if (kept != null && (r == null || !Logic.Newer(r.Version, kept))) wrong = await Task.Run(() => Updater.Start(_place.Full.Kept, true, starts));
+        else if (r == null) wrong = "Couldn't reach the DataHUD page. Try again later."; else if (Logic.Newer(Updater.Mine, r.Version)) wrong = "There is no full version of this one yet.";
         else wrong = await Task.Run(() => Updater.Apply(r, true, starts, p => _ui.BeginInvoke(new Action(() => Say(p < 100 ? $"Downloading the full DataHUD, {p}%" : "Installing. It opens in a few seconds.")))));
         _switching = false; if (wrong != null) Say(wrong);
     }

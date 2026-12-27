@@ -110,7 +110,7 @@ public static class Logic
     /// a number there was lower than the one in the game, and people took it for a wrong ping. While pings get lost or jump, the label says so. The label never starts with that word: "36 DROPS" reads like 36 of them.
     public static (string Value, string Label, string Tip, bool Bad) StripPing(Sample s)
     {
-        var h = s.NetHealth ?? new(s.Ping is { } q ? q < 90 ? "Stable" : "Slow" : "", 0, 0, 0, s.Ping); double? ms = s.Ping ?? (h.Word == "Down" ? null : h.Last);
+        var h = s.NetHealth ?? new(s.Ping != null ? "Stable" : "", 0, 0, 0, s.Ping); double? ms = s.Ping ?? (h.Word == "Down" ? null : h.Last);
         string net = $"Internet ping: {(ms is { } p ? $"{p:0} ms" : "no answer")}, to {(s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}")}";
         string where = !h.Bad ? "" : s.RouterHealth is not { Word: not "" } r ? "" : r.Bad ? "\nYour router has trouble too, so look at your Wi-Fi or cable first." : "\nYour router answers fine, so it's probably your internet provider.";
         string more = h.Bad ? "\n\n" + Trouble(h) + where : "";
@@ -302,6 +302,15 @@ public static class Logic
 
     /// An auto-hidden taskbar keeps a sliver on its monitor. The rest lies outside, which can be on top of a monitor next to it.
     public static bool Tucked(System.Drawing.Rectangle bar, System.Drawing.Rectangle screen) { var on = System.Drawing.Rectangle.Intersect(bar, screen); return (long)on.Width * on.Height * 2 < (long)bar.Width * bar.Height; }
+
+    /// Where the panel opens: in the right corner (null), the Left one, or by the Numbers. The corner is the one at the taskbar, and it is given up only when the numbers themselves are there.
+    public static (double X, double Y) Opens(string? where, (double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)
+    {
+        if (where == "Numbers") return Beside(room, strip, w, h);
+        bool above = strip.Y + strip.H <= room.Y; double x = where == "Left" ? room.X + 12 : Math.Max(room.X, room.X + room.W - w - 12), y = above ? room.Y + 12 : Math.Max(room.Y, room.Y + room.H - h - 12);
+        return x < strip.X + strip.W && x + w > strip.X && y < strip.Y + strip.H && y + h > strip.Y ? Beside(room, strip, w, h) : (x, y);
+    }
+    public static readonly (string? Id, string Name)[] Corners = { (null, "Right Corner"), ("Left", "Left Corner"), ("Numbers", "By the Numbers") };
 
     /// Where the panel opens so it doesn't cover the strip: above or below it, or next to it when there is no room.
     public static (double X, double Y) Beside((double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)

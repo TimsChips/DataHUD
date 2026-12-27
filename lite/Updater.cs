@@ -63,6 +63,17 @@ static class Updater
         for (int n; (n = from.Read(b, 0, b.Length)) > 0;) { to.Write(b, 0, n); if (to.Length > most) throw new IOException("too big"); if (a.ContentLength > 0 && (int)(to.Length * 100 / a.ContentLength) is var now && now != shown && now < 100) percent?.Invoke(shown = now); }
     }
 
+    /// Starts a program that takes this one's place. Returns only when that went wrong.
+    public static string Start(string exe, bool full, bool starts)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, (full ? "--switch " + (starts ? "1 " : "0 ") : "--apply ") + string.Join(" ", _test.Select(a => a.StartsWith("--") ? a : "\"" + a + "\""))) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            p.WaitForExit(60_000); return "The new version couldn't be installed."; // normally this copy is closed long before that
+        }
+        catch (System.ComponentModel.Win32Exception) { return "Windows wouldn't let the new version start."; }
+    }
+
     /// Downloads and checks the new version and starts it. It closes this copy itself. Returns what went wrong, or null.
     /// full: it is the full DataHUD, which then takes this one's place. starts: whether it should start with Windows, as this one did.
     public static string? Apply(Release r, bool full = false, bool starts = true, Action<int>? percent = null)
@@ -75,8 +86,7 @@ static class Updater
             using var held = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read); using (var h = SHA256.Create()) if (!BitConverter.ToString(h.ComputeHash(held)).Replace("-", "").Equals(r.Sha256, StringComparison.OrdinalIgnoreCase)) return "The download arrived damaged.";
             held.Position = 0; string exe = Path.Combine(folder, name); percent?.Invoke(100);
             using (var z = new ZipArchive(held, ZipArchiveMode.Read, true)) { if (z.Entries.FirstOrDefault(e => e.Name == name) is not { } found) return "The download has no program in it."; found.ExtractToFile(exe); }
-            using var p = Process.Start(new ProcessStartInfo(exe, (full ? "--switch " + (starts ? "1 " : "0 ") : "--apply ") + string.Join(" ", _test.Select(a => a.StartsWith("--") ? a : "\"" + a + "\""))) { UseShellExecute = false, WorkingDirectory = folder });
-            if (p.WaitForExit(60_000)) { } return "The new version couldn't be installed."; // normally this copy is closed long before that
+            return Start(exe, full, starts);
         }
         catch (WebException) { return "Check your internet connection and try again."; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception) { return "Windows wouldn't let the new version start, or your drive is full."; }

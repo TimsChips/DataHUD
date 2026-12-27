@@ -23,7 +23,7 @@ public sealed class Installer
         _menu = _test ? Path.Combine(testRoot!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         string root = _test ? $@"{testKey}\" : @"Software\Microsoft\Windows\CurrentVersion\";
         _run = root + "Run"; _apps = root + "Uninstall";
-        Exe = Path.Combine(Folder, "DataHUD.exe"); Lite = new OtherOne("DataHUD Lite", testRoot, testKey);
+        Exe = Path.Combine(Folder, "DataHUD.exe"); Lite = new OtherOne("DataHUD Lite", Folder, testRoot, testKey);
     }
 
     public bool Installed => File.Exists(Exe);
@@ -79,7 +79,7 @@ public sealed class Installer
         CloseRunning();
         using (var k = Registry.CurrentUser.OpenSubKey(_run, true)) k?.DeleteValue("DataHUD", false);
         Registry.CurrentUser.DeleteSubKeyTree(_apps + @"\DataHUD", false);
-        File.Delete(Path.Combine(_menu, "DataHUD.lnk")); Desktop = false;
+        File.Delete(Path.Combine(_menu, "DataHUD.lnk")); Desktop = false; Lite.Forget();
         if (data != null)
             foreach (var f in new[] { "settings.json", "settings.json.bak", "settings set aside.json", "sessions.jsonl", "fun.json", Carry.Name, "DataHUD Errors.txt" }.Select(f => Path.Combine(data, f)).Where(File.Exists))
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
