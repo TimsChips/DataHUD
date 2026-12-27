@@ -218,7 +218,7 @@ public sealed partial class Panel
                 Button copy = SmallButton("Copy All"), update = SmallButton("Windows Update"); foreach (var b in new[] { copy, update }) { b.FontSize = 11; b.Padding = new Thickness(9, 3, 9, 4); }
                 copy.ToolTip = "Copies everything on this tab as text, handy when asking for help."; update.ToolTip = "Opens Windows Update in Settings."; update.Visibility = LinksOn ? Visibility.Visible : Visibility.Hidden; _links.Add(new(update));
                 copy.Click += (_, _) => { try { System.Windows.Clipboard.SetText(DeviceText()); copy.Content = "Copied"; } catch (COMException) { copy.Content = "Try Again"; } }; // another app can hold the clipboard
-                update.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true });
+                update.Click += (_, _) => Go("ms-settings:windowsupdate");
                 var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { update, copy } }; DockPanel.SetDock(right, Dock.Right); head.Children.Add(right);
             }
             s.Children.Add(head);

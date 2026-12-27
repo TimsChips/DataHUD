@@ -152,7 +152,7 @@ With one monitor, the numbers stay on top of full-screen games, unless you hide 
 
 ## The Right-Click Menu
 
-![The menu with Extra Windows, Taskbar Settings and Settings](docs/images/menu.png)
+![The menu with Extra Windows, Where the Panel Opens, Taskbar Settings and Settings](docs/images/menu.png)
 
 Right-click the numbers, or an empty spot of the panel.
 
@@ -167,7 +167,7 @@ Click the pencil to change these:
 - **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
 - **Warning Colors:** three more sets for people who see colors differently: Red-Green Friendly, Blue-Yellow Friendly and High Contrast. The dot also has its own shape for each warning. In Lite they are in the right-click menu.
 - **Taskbar:** choose which numbers show, and where. They fit a taskbar at the bottom, top, left or right, or any spot on the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
-- **Where the panel opens:** in the right corner of the monitor you click on, the left one, or by the numbers. Right-click, Taskbar Settings.
+- **Where the panel opens:** in the right corner of the monitor you click on, the left one, or by the numbers. Click the pencil, then Taskbar, or right-click the numbers.
 - **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)

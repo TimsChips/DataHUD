@@ -47,6 +47,7 @@ public sealed class HeavyLog
     public List<Work> Past { get; } = new();
     public List<Work> Now => _seen.Values.Where(w => w.On).OrderByDescending(w => w.Start).ToList();
     public bool Keep = true;
+    bool _unread; // the file was locked at the start, so Past lacks what is in it
 
     public HeavyLog(string folder)
     {
@@ -54,10 +55,17 @@ public sealed class HeavyLog
         try
         {
             if (!File.Exists(_file)) { if (File.Exists(_file + ".new")) File.Move(_file + ".new", _file); else return; } // stopped halfway through a change
-            foreach (var line in File.ReadLines(_file)) try { if (JsonSerializer.Deserialize<Work>(line) is { App.Length: > 0 } w && w.End >= w.Start) Past.Add(w); } catch (JsonException) { }
+            if (Read() is not { } saved) { _unread = true; return; } Past.AddRange(saved);
             if (Past.Count > Most + 100) { Past.RemoveRange(0, Past.Count - Most); Write(false); } // the oldest go, so it never grows without end
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    List<Work>? Read()
+    {
+        if (SessionLog.Lines(_file) is not { } lines) return null; var all = new List<Work>();
+        foreach (var line in lines) try { if (JsonSerializer.Deserialize<Work>(line) is { App.Length: > 0 } w && w.End >= w.Start) all.Add(w); } catch (JsonException) { }
+        return all;
     }
 
     /// Once a second. skip says which programs are games, or never to be saved.
@@ -101,7 +109,11 @@ public sealed class HeavyLog
     /// Deletes one, or all of them with null. The old file goes to the Recycle Bin.
     public bool Delete(Work? one, bool recycle = true)
     {
-        var was = Past.ToList(); if (one == null) Past.Clear(); else Past.Remove(one);
+        if (one != null && _unread && File.Exists(_file)) // writing only what is known would lose the rest
+        {
+            if (Read() is not { } saved) return false; Past.RemoveAll(p => saved.Any(s => s.App == p.App && s.Start == p.Start)); Past.InsertRange(0, saved); _unread = false;
+        }
+        var was = Past.ToList(); if (one == null) Past.Clear(); else Past.RemoveAll(p => p == one || p.App == one.App && p.Start == one.Start);
         if (Write(recycle)) return true; Past.Clear(); Past.AddRange(was); return false;
     }
 }

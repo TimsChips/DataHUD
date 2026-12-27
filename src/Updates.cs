@@ -69,7 +69,7 @@ public sealed partial class Panel
     public void SayReopened(string file) => Say("DataHUD Reopened Itself", "It ran into a problem and closed, so it started again. If this keeps happening, send the error file to the person who gave you DataHUD.",
         System.IO.File.Exists(file) ? "Show Error File" : "", () => Rescue.Show(file));
 
-    static void OpenPage() => Process.Start(new ProcessStartInfo(Hwinfo.Page) { UseShellExecute = true });
+    static void OpenPage() => Go(Hwinfo.Page);
 
     /// asked: the user chose Check for Updates, so always answer. Otherwise only speak up when there is something new.
     /// DataHUD itself comes first. HWiNFO64 gets its turn the next time.
@@ -106,7 +106,7 @@ public sealed partial class Panel
     public void SayUpdated(string from)
     {
         if (from == "failed") Say("DataHUD didn't Update", "The new version couldn't be copied, so you still have the old one. Right-click the numbers and choose Check for Updates to try again.");
-        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { _new.Visibility = Visibility.Collapsed; Process.Start(new ProcessStartInfo(SelfUpdate.Page) { UseShellExecute = true }); });
+        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { _new.Visibility = Visibility.Collapsed; Go(SelfUpdate.Page); });
     }
 
     public void SaySwitched() => Say("You Now Have the Full DataHUD", "It took the place of DataHUD Lite. To go back, right-click the numbers and choose Switch to DataHUD Lite.");

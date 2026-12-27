@@ -153,6 +153,22 @@ public sealed partial class Panel
         return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, label, words, _inks }, Margin = new Thickness(0, 0, 0, 6) };
     }
 
+    // ---- where the panel opens ----
+
+    readonly StackPanel _opens = new() { Orientation = Orientation.Horizontal };
+    public event Action<string?>? OpensChosen;
+    UIElement BuildOpens()
+    {
+        foreach (var (id, name) in Logic.Corners)
+        {
+            var b = SmallButton(name); b.Tag = id ?? ""; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0);
+            b.Click += (_, _) => { SetOpens(id); OpensChosen?.Invoke(id); }; _opens.Children.Add(b);
+        }
+        SetOpens(null);
+        return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, T("Where the Panel Opens", 13, Text, true), Words("On the monitor you click on. The panel moves there right away."), _opens }, Margin = new Thickness(0, 0, 0, 10) };
+    }
+    public void SetOpens(string? id) { foreach (Button b in _opens.Children) b.Background = (string)b.Tag == (id ?? "") ? Theme.Button : Raised; }
+
     // ---- where the numbers are ----
 
     public event Action<Spot>? SpotChosen;

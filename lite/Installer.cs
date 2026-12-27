@@ -41,8 +41,9 @@ sealed class Installer
     public void Uninstall(string data)
     {
         CloseRunning(); Starts = false; Full.Forget(); Registry.CurrentUser.DeleteSubKeyTree(_apps, false); File.Delete(Path.Combine(_menu, Name + ".lnk"));
-        foreach (var f in new[] { "settings.txt", "Errors.txt" }.Select(f => Path.Combine(data, f))) File.Delete(f);
-        try { if (Directory.Exists(data)) Directory.Delete(data); } catch (IOException) { } // someone put a file of their own there
+        if (!Directory.Exists(data)) return; // nothing was ever saved
+        foreach (var f in new[] { "settings.txt", "settings.txt.new", "Errors.txt" }.Select(f => Path.Combine(data, f))) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // in use: the program itself still goes
+        try { Directory.Delete(data); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // someone put a file of their own there
     }
     string Leftover => _test ? Folder + " Removed" : Path.Combine(Path.GetTempPath(), Name + " Removed");
 

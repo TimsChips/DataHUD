@@ -20,5 +20,8 @@ for ($i = 0; $i -lt 80; $i++) { Start-Sleep -Milliseconds 250; if ($p.HasExited 
 Check "updated itself in $([int]((Get-Date) - $t).TotalSeconds) s" ((Get-Item $exe).VersionInfo.ProductVersion -eq $Version -and $p.HasExited -and @(Mine).Count -eq 1)
 Check 'settings and start choice kept' ((Get-Content "$Work\data\settings.txt" -Raw) -match 'Fahrenheit=1' -and (Get-ItemProperty "HKCU:\$key\Run").'DataHUD Lite' -eq 'mine' -and (Get-ItemProperty "HKCU:\$key\Uninstall\DataHUD Lite").DisplayVersion -eq $Version)
 Remove-Item "$Work\data\update.txt" -ea 0; Start-Process $exe "--uninstall --quiet $test" -Wait; Start-Sleep 1; Check 'removed cleanly' (-not (Test-Path $exe) -and -not (Test-Path "$root\DataHUD Lite") -and -not (Test-Path "$Work\data") -and -not (Test-Path "HKCU:\$key\Uninstall\DataHUD Lite") -and -not (Get-ItemProperty "HKCU:\$key\Run").'DataHUD Lite' -and -not (Test-Path "$root\Start Menu\DataHUD Lite.lnk") -and @(Mine).Count -eq 0)
+# Someone who never changed a setting has no data folder; the program still has to go.
+Expand-Archive $New "$Work\new"; $fresh = (Get-ChildItem "$Work\new" -Recurse -Filter '*.exe').FullName; $none = $test -replace 'data"$', 'none"'
+Start-Process $fresh "--setup --quiet $none" -Wait; $there = Test-Path $exe; Start-Process $exe "--uninstall --quiet $none" -Wait; Start-Sleep 1; Check 'removed without a data folder' ($there -and -not (Test-Path "$root\DataHUD Lite") -and -not (Test-Path "$Work\none"))
 Mine | ForEach-Object { Stop-Process -Id $_.Id -Force }; Remove-Item "HKCU:\$key" -Recurse; Start-Sleep 1; Remove-Item $Work -Recurse -Force; Remove-Item "$env:TEMP\DataHUD Lite Update" -Recurse -Force -ea 0
 "failures $bad"; exit $bad

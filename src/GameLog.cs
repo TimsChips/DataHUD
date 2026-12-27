@@ -56,10 +56,10 @@ public sealed class GameLog
     /// League of Legends writes down its own ping every ten seconds. Rows from before the last half minute don't count.
     public static double? League(string text, DateTime now)
     {
-        var lines = text.Split('\n'); if (lines[0].Length < 19 || !DateTime.TryParseExact(lines[0][..19], "yyyy-MM-ddTHH-mm-ss", null, System.Globalization.DateTimeStyles.None, out var start)) return null;
+        var lines = text.Split('\n'); if (lines[0].Length < 19 || !DateTime.TryParseExact(lines[0][..19], "yyyy-MM-ddTHH-mm-ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var start)) return null;
         for (int i = lines.Length - 2; i > 0; i--) // the last line may be half written
         {
-            var c = lines[i].Split(','); if (c.Length < 12 || !long.TryParse(c[0], out long ms) || !double.TryParse(c[8], out double ping)) continue;
+            var c = lines[i].Split(','); if (c.Length < 12 || !long.TryParse(c[0], out long ms) || !double.TryParse(c[8], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ping)) continue;
             return Math.Abs((now - start).TotalSeconds - ms / 1000.0) < 35 && ping is > 0 and < 5000 ? ping : null;
         }
         return null;

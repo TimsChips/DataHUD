@@ -86,8 +86,14 @@ public sealed class SessionLog
         _file = Path.Combine(folder, "sessions.jsonl"); Work = new HeavyLog(folder);
         try { if (!File.Exists(_file) && File.Exists(_file + ".new")) File.Move(_file + ".new", _file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stopped halfway through Delete
         if (!File.Exists(_file)) return;
-        foreach (var line in File.ReadLines(_file))
-            try { if (JsonSerializer.Deserialize<Session>(line) is { } s) Past.Add(s); } catch (JsonException) { }
+        foreach (var line in Lines(_file) ?? Array.Empty<string>())
+            try { if (JsonSerializer.Deserialize<Session>(line) is { App.Length: > 0 } s) Past.Add(s); } catch (JsonException) { }
+    }
+
+    /// All lines of a file, or null when it stays locked, for example by a backup or a virus scan. Waits a second at most.
+    internal static string[]? Lines(string file)
+    {
+        for (int i = 0; ; i++) try { return File.ReadAllLines(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 5) return null; System.Threading.Thread.Sleep(200); }
     }
 
     public void Add(Sample s, Verdict v, string app, DateTime now, IReadOnlyList<AppUse>? apps = null, bool fullScreen = false)

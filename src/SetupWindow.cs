@@ -73,7 +73,7 @@ public sealed class SetupWindow : Window
 
     static TextBlock Note(string text) { var t = Panel.T(text, 12, Panel.Dim); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(2, 12, 2, 0); return t; }
 
-    static void Open(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true });
+    static void Open(string what) => Panel.Go(what);
 
     // ---- install ----
 

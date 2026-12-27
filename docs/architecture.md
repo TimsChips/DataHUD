@@ -58,12 +58,15 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Degrees.cs` | Celsius or Fahrenheit. Everything is measured and saved in Celsius; only what is shown or typed changes |
 | `Traffic.cs` | What each app sent and received, as Windows counts it for its Data Usage page |
 | `Menu.cs` | The look of the right-click menu |
+| `Glow.cs` | Fades the light on a menu line in and out. Shared with Lite |
+| `Steer.cs` | Keeps a submenu open while the mouse is on its way to it. Shared with Lite |
 | `GameWatch.cs` | When a game starts and ends, for windows that open only in games |
 | `PingPlace.cs` | Asks 1.1.1.1 which city it answers from |
 | `Sections.cs` | Cards, Theme and Taskbar, the three parts of editing |
 | `Since.cs` | Lowest, average and highest since Reset Readings |
 | `Reach.cs` | How far back the charts go, up to an hour |
 | `Theme.cs`, `Scene.cs` | The themes, and what moves behind the cards |
+| `WarnColors.cs`, `Sign.cs` | The warning colors, also for color-blind people, and the shape of each warning. The colors are shared with Lite |
 | `HeavyApps.cs` | Notices other programs that keep the CPU or graphics card busy, saves them to `heavy apps.jsonl`, and shows them on Sessions |
 | `SessionLog.cs` | Notices games and saves their numbers, unless Save Game History is off |
 | `Updates.cs`, `SelfUpdate.cs` | Updates of HWiNFO64 and DataHUD |
@@ -90,5 +93,5 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 - Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Lite then shows it only with HWiNFO64.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.
-- The game server is found only for games that use TCP or name the server in their log. Windows doesn't keep the address for UDP, which most shooters use. For those DataHUD shows no game ping, because the connections it can see lead to login, lobby or chat servers.
+- The game server is found only for games that use TCP, name the server in their log, or, on Windows 11, tie their UDP connection to one server, as Photon games such as PEAK can. For other UDP games, which most shooters are, Windows doesn't keep the address. For those DataHUD shows no game ping, because the connections it can see lead to login, lobby or chat servers.
 - The free HWiNFO64 stops sharing readings after 12 hours, until it is restarted.

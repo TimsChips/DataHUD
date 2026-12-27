@@ -328,7 +328,7 @@ public sealed partial class Panel : Window
         _hint.Margin = new Thickness(2, 8, 0, 0);
         var top = new StackPanel { Children = { new Grid { Children = { BuildSections(), done } }, new Grid { Children = { _hint, BuildFresh() } } } }; done.HorizontalAlignment = HorizontalAlignment.Right;
         _names = new NameRows("Names on the Taskbar", "What shows under each number you added, up to 6 characters.", 6, 74, Save);
-        _stripBox = EditBox(BuildWays(), T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildInk());
+        _stripBox = EditBox(BuildWays(), T("Taskbar Strip", 13, Text, true), Words("The numbers on your Windows taskbar. Click to show or hide, drag to reorder."), _chips, _open, _picker, _names, BuildSpots(), BuildOpens(), BuildInk());
         _themeBox = EditBox(T("Theme", 13, Text, true), BuildThemes(), BuildCute(), BuildOpacity(), BuildAccess()); Theme.Changed.On(_dot, () => { _dot.Gem = Theme.Now; _dot.InvalidateVisual(); });
         _desk.Content = new StackPanel { Children = { _themeBox, _stripBox, BuildFun() } };
         var bar = new Border { BorderBrush = Theme.Button, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 9, 9, 9), Margin = new Thickness(0, 0, 0, 8), Child = top };

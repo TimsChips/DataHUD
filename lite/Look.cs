@@ -59,7 +59,12 @@ sealed class MenuLook : ToolStripProfessionalRenderer
 {
     readonly Look _l;
     public MenuLook(Look l) : base(new Table(l)) { _l = l; RoundedEdges = false; }
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? _l.Ink : _l.Dim; base.OnRenderItemText(e); }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        double lit = Glow.Of(e.Item); if (lit <= 0) return; float k = e.Item.Height / 28f; e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Look.Fill(e.Graphics, new(4 * k, 1.5f * k, Math.Min(e.Item.Width, e.ToolStrip.Width - e.Item.Bounds.X) - 8 * k, e.Item.Height - 3 * k), 5 * k, Glow.Mix(_l.Tile, _l.Lit, lit));
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? _l.Ink : _l.Dim; var r = e.TextRectangle; e.TextRectangle = new(r.X, 0, r.Width, e.Item.Height); e.TextFormat |= TextFormatFlags.VerticalCenter; base.OnRenderItemText(e); }
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = _l.Dim; base.OnRenderArrow(e); }
     protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
     {

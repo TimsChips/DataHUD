@@ -465,6 +465,7 @@ public static class Program
         items.Add(DarkMenu.Head("DataHUD", SelfUpdate.Mine)); Line();
         items.Add(DarkMenu.Item("Open DataHUD", "\uE9D9", () => Toggle(true), "Ctrl+Alt+S"));
         var windows = DarkMenu.Sub("Extra Windows", "\uE8A7"); windows.DropDownItems.Add(_pin); items.Add(windows);
+        windows.DropDown.Closing += (_, e) => { if (_ticked && e.CloseReason == Forms.ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true; _ticked = false; }; // only a tick: the list stays
         menu.Opening += (_, _) => FillWindows(windows);
         items.Add(DarkMenu.Item("Customize", "\uE70F", () => { Open(); _panel.Customize(true); }));
         var fun = DarkMenu.Item("Fun", "\uE76E", () => { Open(); _panel.Customize(true); _panel.ChooseSection(Section.Fun); }); fun.ToolTipText = "A hamster and other nonsense. Off until you turn it on there."; items.Add(fun);
@@ -483,7 +484,7 @@ public static class Program
         {
             System.IO.Directory.CreateDirectory(DataFolder);
             try { if (_strip != null) System.IO.File.WriteAllText(System.IO.Path.Combine(DataFolder, "taskbar.txt"), "Where your taskbars and the numbers are, in pixels. Useful when the numbers sit in an odd place.\r\n\r\n" + _strip.Positions()); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DataFolder) { UseShellExecute = true });
+            Panel.Go(DataFolder);
         }));
         Line();
         var bar = DarkMenu.Sub("Taskbar Settings", "\uE90E", true); items.Add(bar); sub = bar.DropDownItems;
@@ -497,17 +498,15 @@ public static class Program
         menu.Opening += (_, _) => over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1;
         sub.Add(over);
         Line();
-        var opens = DarkMenu.Sub("Where the Panel Opens", "", true); opens.ToolTipText = "In a corner of the monitor you click on, or right by the numbers."; sub.Add(opens);
-        foreach (var (id, name) in Logic.Corners)
-        {
-            var m = new Forms.ToolStripMenuItem(name) { Checked = _set.Opens == id }; opens.DropDownItems.Add(m);
-            m.Click += (_, _) => { _set.Opens = _panel.Opens = id; _set.Save(); foreach (Forms.ToolStripMenuItem o in opens.DropDownItems) o.Checked = o == m; if (_panel.IsVisible) _panel.Place(); };
-        }
-        Line();
         sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
         sub.Add(start);
         var button = _iconLine = Option("Show App Icon on Taskbar", _set.TaskbarApp, x => { _set.TaskbarApp = x; AppButton(app, x); _panel.SetWay(Panel.OnTaskbar, x); }, "Puts DataHUD on the taskbar like your other apps, such as File Explorer. Click it to open or close the panel."); items.Insert(items.IndexOf(bar), button); // in the menu itself: one step deeper, people didn't find it
+        var opens = DarkMenu.Sub("Where the Panel Opens", "\uE737", true); opens.ToolTipText = "In a corner of the monitor you click on, or right by the numbers."; items.Insert(items.IndexOf(bar), opens);
+        foreach (var (id, name) in Logic.Corners) { var m = new Forms.ToolStripMenuItem(name) { Tag = id ?? "" }; opens.DropDownItems.Add(m); m.Click += (_, _) => OpenAt(id); }
+        void OpenAt(string? id) { _set.Opens = _panel.Opens = id; _set.Save(); ShowOpens(); if (_panel.IsVisible) _panel.Place(); }
+        void ShowOpens() { foreach (Forms.ToolStripMenuItem o in opens.DropDownItems) o.Checked = (string)o.Tag! == (_set.Opens ?? ""); _panel.SetOpens(_set.Opens); }
+        ShowOpens(); _panel.OpensChosen += OpenAt;
         var icon = new Forms.ToolStripMenuItem("Desktop Shortcut") { Checked = _place.Desktop, ToolTipText = "Puts a DataHUD icon on your desktop. It opens and closes the panel." }; sub.Add(icon);
         void Icon(bool on) { _place.Desktop = on; ShowIcon(); }
         void ShowIcon() { icon.Checked = _place.Desktop; _panel.SetWay(Panel.OnDesktop, icon.Checked); }
@@ -566,21 +565,21 @@ public static class Program
         if (all.Count < Forms.Screen.AllScreens.Length)
         {
             var m = new Forms.ToolStripMenuItem("Missing a Monitor?") { ToolTipText = "The numbers need a taskbar there. This opens Windows Settings: under Taskbar Behaviors, turn on Show My Taskbar on All Displays." };
-            m.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }); Add(m);
+            m.Click += (_, _) => Panel.Go("ms-settings:taskbar"); Add(m);
         }
     }
 
     /// The Extra Windows menu lists every window, open or waiting for a game, with its choices.
+    static bool _forGames, _ticked;
     static void FillWindows(Forms.ToolStripMenuItem to)
     {
         var d = to.DropDownItems; while (d.Count > 1) { var old = d[1]; d.RemoveAt(1); old.Dispose(); }
         if (_own == null) return; var list = _own.List().ToList(); bool room = list.Count < OwnWindows.Most;
-        foreach (var (text, games) in new[] { ("New Window", false), ("New Window for Games", true) })
-        {
-            var add = DarkMenu.Sub(text); add.Enabled = room; add.ToolTipText = games ? "Opens by itself when a game starts and closes when the game does." : "Stays open until you close it.";
-            foreach (int i in Panel.TabOrder) { int n = i; add.DropDownItems.Add(DarkMenu.Item(Panel.TabNames[n], "", () => _own.New(n, games))); }
-            d.Add(add);
-        }
+        // The tabs stand in this list itself. In a list of their own, one step deeper, they were easy to lose on the way.
+        d.Add(new Forms.ToolStripSeparator()); d.Add(new Forms.ToolStripMenuItem(room ? "New Window" : $"New Window ({OwnWindows.Most} is the Most)") { Enabled = false });
+        var only = new Forms.ToolStripMenuItem("Open Only in Games") { Checked = _forGames, Enabled = room, ToolTipText = "Tick this, then choose a tab: its window opens when a game starts and closes when the game does." };
+        only.MouseDown += (_, _) => _ticked = true; only.Click += (_, _) => only.Checked = _forGames = !_forGames; d.Add(only); // Windows Forms asks whether to close before it tells of the click
+        foreach (int i in Panel.TabOrder) { int n = i; var add = DarkMenu.Item(Panel.TabNames[n], "", () => { bool games = _forGames; _forGames = false; _own.New(n, games); }); add.Enabled = room; add.ToolTipText = "Opens this tab in a window of its own."; d.Add(add); }
         if (list.Count == 0) return;
         d.Add(new Forms.ToolStripSeparator());
         foreach (var w in list)

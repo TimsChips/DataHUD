@@ -307,6 +307,7 @@ C("glance words",Logic.HeatWord(50,80,92).Item1=="Nice and Cool"&&Logic.HeatWord
     C("Windows says where a tied UDP socket goes",!can||GameServer.Room(tied,owner5056,null)?.ToString()=="192.0.2.7"); C("only Photon's game port counts",GameServer.Room(new[]{new Tcp.Link(1,false,System.Net.IPAddress.Parse("9.9.9.9"),5055),new Tcp.Link(1,false,System.Net.IPAddress.Parse("9.9.9.8"),443)},new uint[]{1},null)==null&&GameServer.Room(tied,new uint[]{4},null)==null); }
   C("an Unreal log is found from the game's folder",GameLog.Beside(@"D:\g\Conan Exiles\ConanSandbox\Binaries\Win64","L") is var bs&&bs[0]==@"D:\g\Conan Exiles\ConanSandbox\Saved\Logs\ConanSandbox.log"&&bs[1]==@"L\ConanSandbox\Saved\Logs\ConanSandbox.log"&&GameLog.Beside(@"D:\g\Other","L").Length==0&&GameLog.Beside("","L").Length==0);
   C("League's own ping, only while it is new",GameLog.League(lol,at.AddSeconds(35))==47&&GameLog.League(lol,at.AddSeconds(90))==null&&GameLog.League("",at)==null);
+  { var was=System.Globalization.CultureInfo.CurrentCulture; try { foreach(var c in new[]{"de-DE","fr-FR","th-TH","ar-SA"}){ System.Globalization.CultureInfo.CurrentCulture=new(c); C("League's ping on a PC set to "+c,GameLog.League(lol.Replace(",47,",",47.5,"),at.AddSeconds(35)) is 47.5); } } finally { System.Globalization.CultureInfo.CurrentCulture=was; } }
   C("League's ping as on screen, not the log's",GameLog.Shown("a,network.rtt_average,b\r\n1,0.040100,2\r\n1,0.043907,2\r\n1,0.0")==43&&GameLog.Shown("a,b\n1,2\n")==null&&GameLog.Shown("")==null&&GameLog.Shown("network.rtt_average\n0\n")==null);
   C("ping measured by the game itself",Logic.StripPing(new Sample{GamePing=47,ServerOf="League of Legends"}).Tip.Contains("measured by League"));
   var gs=new GameServer(); gs.Look("",_=>5); C("no game, no game ping",gs.Ping==null&&gs.Name=="");
@@ -342,6 +343,10 @@ C("glance words",Logic.HeatWord(50,80,92).Item1=="Nice and Cool"&&Logic.HeatWord
   C("only Windows' own app shortcuts lead somewhere",HwinfoSetup.LeadsTo(Environment.ProcessPath!)==""&&HwinfoSetup.LeadsTo(@"C:\no such file.exe")=="");
   C("a very old HWiNFO64 is noticed, a slightly old one isn't",Logic.FarBehind("6.40-4330","8.70")&&Logic.FarBehind("7.72-5355","8.70")&&!Logic.FarBehind("8.52-5900","8.70")&&!Logic.FarBehind("8.70-6150","8.70")&&!Logic.FarBehind(null,"8.70")&&!Logic.FarBehind("6.40",null)&&!Logic.FarBehind("","8.70"));
   C("numbers dragged to another monitor leave the old one",string.Join(",",Logic.MoveMonitor(new[]{"m","a"},true,new string[0],"a","m"))=="a"&&string.Join(",",Logic.MoveMonitor(new[]{"m","a"},true,new[]{"m"},"a","m"))=="a"&&string.Join(",",Logic.MoveMonitor(new[]{"m","a","b"},false,new[]{"z"},"m","b"))=="z,m,a");
+  C("a menu line fades in and out, also from halfway",Glow.At(0,true,0)==0&&Glow.At(0,true,Glow.In)==1&&Glow.At(0,true,30) is >0.3 and <0.6&&Glow.At(1,false,0)==1&&Glow.At(1,false,999)==0&&Glow.At(0.5,false,0)==0.5&&Glow.At(0.5,true,40)>0.5);
+  { var flyout=new System.Drawing.Rectangle(400,100,200,400); var gone=new System.Drawing.Point(300,120); bool Way(int x,int y)=>Steer.Toward(gone,new(x,y),flyout);
+    C("a menu waits while the mouse heads for its submenu",Way(350,200)&&Way(390,440)&&Way(320,122)&&!Way(300,160)&&!Way(280,160)&&!Way(310,200)&&!Way(350,60)&&!Way(500,200));
+    var toLeft=new System.Drawing.Rectangle(0,100,200,400); C("also to the left",Steer.Toward(gone,new(250,200),toLeft)&&!Steer.Toward(gone,new(350,200),toLeft)); }
   C("a drag whose release got lost ends by itself",Logic.DragOver(1500,false)&&!Logic.DragOver(1500,true)&&!Logic.DragOver(300,false));
   C("numbers stay over games on one monitor only",Logic.StaysOver(null,1,true,false)&&!Logic.StaysOver(null,2,true,false)&&!Logic.StaysOver(null,1,false,false)&&!Logic.StaysOver(null,1,true,true)&&!Logic.StaysOver(false,1,true,false)&&Logic.StaysOver(true,2,true,false)&&!Logic.StaysOver(true,1,true,true));
   C("older setting for games is kept",Logic.Chosen(null,false)==null&&Logic.Chosen(null,true)==true&&Logic.Chosen(false,true)==false);
@@ -355,6 +360,14 @@ C("glance words",Logic.HeatWord(50,80,92).Item1=="Nice and Cool"&&Logic.HeatWord
   bool Starts(string app,string? draws){ g.Finish(); for(int i=0;i<12;i++) g.Add(N(gpu:90) with{Fps=60,Drawing=draws},new(Level.Good,"x",""),app,at.AddSeconds(i)); bool on=g.Current!=null; g.Finish(); return on; }
   C("code and nothing in front are no games",!Starts("python",null)&&!Starts("Idle",null)&&!Starts("rider64",null)&&!Starts("Cursor","Cursor"));
   C("only the program that draws is the game",!Starts("SomeTool","Game")&&Starts("Game","Game")&&Starts("Game",null)); System.IO.Directory.Delete(d,true); }
+{ string d=System.IO.Path.Combine(args[0],"locked"); System.IO.Directory.CreateDirectory(d); string sf=System.IO.Path.Combine(d,"sessions.jsonl"), hf=System.IO.Path.Combine(d,"heavy apps.jsonl"); string L(string a,int day)=>$"{{\"App\":\"{a}\",\"Start\":\"2026-01-0{day}T00:00:00\",\"End\":\"2026-01-0{day}T01:00:00\"}}";
+  System.IO.File.WriteAllLines(sf,new[]{L("A",1),"{\"App\":null}","{}",L("B",2)}); System.IO.File.WriteAllLines(hf,new[]{L("x",1),L("y",2),L("z",3)}); SessionLog heldLog; HeavyLog hl;
+  System.IO.FileStream Hold(string f)=>new(f,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.None);
+  using(Hold(sf)) using(Hold(hf)) heldLog=new SessionLog(d); hl=heldLog.Work; C("a locked history doesn't stop the start",heldLog.Past.Count==0&&hl.Past.Count==0);
+  var h1=Hold(sf); _=System.Threading.Tasks.Task.Run(()=>{ System.Threading.Thread.Sleep(300); h1.Dispose(); }); C("a short lock is waited out, nameless games are skipped",new SessionLog(d).Past.Count==2);
+  var ws=new DateTime(2026,1,5); int k=0; for(;k<100;k++) hl.Add(new[]{new AppUse("w",50,1,80)},N(),ws.AddSeconds(k),_=>false); hl.Finish(); var mine=hl.Past.Single();
+  using(Hold(hf)) C("deleting waits for the file",!hl.Delete(mine,false)&&hl.Past.Count==1);
+  C("deleting one keeps what could not be read",hl.Delete(mine,false)&&hl.Past.Select(w=>w.App).SequenceEqual(new[]{"x","y","z"})&&new HeavyLog(d).Past.Count==3); System.IO.Directory.Delete(d,true); }
 { string d=System.IO.Path.Combine(args[0],"heavy"); System.IO.Directory.CreateDirectory(d); var h=new HeavyLog(d); var at=new DateTime(2026,1,5,9,0,0); int sec=0; Func<string,bool> nope=_=>false;
   void Works(int secs,Func<string,bool> skip,params AppUse[] a){ for(int i=0;i<secs;i++) h.Add(a,N(ct:70,gt:55),at.AddSeconds(sec++),skip); }
   var py=new AppUse("python",50,3,80); var idle=new AppUse("python",0.5,3,0); var web=new AppUse("chrome",HeavyLog.CpuHard+5,2,0); var quiet=new AppUse("notepad",1,0.1,0);

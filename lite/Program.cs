@@ -108,13 +108,13 @@ static class Program
 
     static void Open(IntPtr bar, Rectangle at) { if (_card.Visible) { _card.Close_(); return; } if (DateTime.Now - _card.HiddenAt < TimeSpan.FromMilliseconds(300)) return; _card.Open(bar, at, _normal && !Strip.GameInFront()); } // never pull focus out of a full-screen game
     static void OpenFirst() { var (bar, at) = _strips.First(); Open(bar, at); }
-    static void Site(string page) => Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose();
+    static void Site(string page) { try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { } } // no browser set up
     static ContextMenuStrip? _menu;
 
     static ContextMenuStrip Build(float k)
     {
         var look = DataHUD.Look.For(DataHUD.Look.AppsLight); var font = DataHUD.Look.Type(12.5 * k); var m = new ContextMenuStrip { Renderer = new MenuLook(look), Font = font, ShowImageMargin = true, ImageScalingSize = new((int)(16 * k), (int)(16 * k)) };
-        ToolStripMenuItem Item(string s, Action? go, bool? on = null, ToolStripMenuItem? under = null) { var i = new ToolStripMenuItem(s.Replace("&", "&&")) { Checked = on == true, Font = font, Padding = new(0, (int)(2 * k), 0, (int)(2 * k)) }; if (go != null) i.Click += (_, _) => go(); (under?.DropDownItems ?? m.Items).Add(i); return i; }
+        ToolStripMenuItem Item(string s, Action? go, bool? on = null, ToolStripMenuItem? under = null) { var i = new ToolStripMenuItem(s.Replace("&", "&&")) { Checked = on == true, Font = font, Padding = new(0, (int)(3 * k), 0, (int)(3 * k)) }; if (go != null) i.Click += (_, _) => go(); (under?.DropDownItems ?? m.Items).Add(i); return i; }
         void Keep(Action change) { change(); _set.Save(); _strips.Sync(); Show(); } void Line() => m.Items.Add(new ToolStripSeparator());
         Item("Open DataHUD Lite", OpenFirst); Item(_set.Hidden ? "Show Numbers" : "Hide Numbers", () => Keep(() => _set.Hidden = !_set.Hidden)); Line();
         var numbers = Item("Numbers on the Taskbar", null); foreach (var (id, name) in Numbers) Item(name, () => Keep(() => { if (!_set.Off.Remove(id) && _set.Off.Count < Numbers.Length - 1) _set.Off.Add(id); if (id == "PING") _ping.On = _set.Ping = !_set.Off.Contains(id); }), !_set.Off.Contains(id), numbers);
@@ -126,7 +126,7 @@ static class Program
         var opens = Item("Where the Card Opens", null); foreach (var (id, name) in Logic.Corners) Item(name, () => Keep(() => _card.Opens = _set.Opens = id ?? ""), _set.Opens == (id ?? ""), opens);
         if (_place.Installed) Item("Start with Windows", () => _place.Starts = !_place.Starts, _place.Starts); Line();
         if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD", () => { OpenFirst(); _ = Switch(); }); Line(); Item("Exit", Quit);
-        foreach (var i in m.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) ((ToolStripDropDownMenu)i.DropDown).Renderer = m.Renderer; m.HandleCreated += (_, _) => { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); };
+        foreach (var i in m.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) { ((ToolStripDropDownMenu)i.DropDown).Renderer = m.Renderer; Steer.Watch(i.DropDown); } Steer.Watch(m); m.HandleCreated += (_, _) => { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); };
         return m;
     }
 

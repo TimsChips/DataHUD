@@ -81,7 +81,7 @@ public sealed class Installer
         Registry.CurrentUser.DeleteSubKeyTree(_apps + @"\DataHUD", false);
         File.Delete(Path.Combine(_menu, "DataHUD.lnk")); Desktop = false; Lite.Forget();
         if (data != null)
-            foreach (var f in new[] { "settings.json", "settings.json.bak", "settings set aside.json", "sessions.jsonl", "fun.json", Carry.Name, "DataHUD Errors.txt" }.Select(f => Path.Combine(data, f)).Where(File.Exists))
+            foreach (var f in new[] { "settings.json", "settings.json.bak", "settings set aside.json", "sessions.jsonl", "sessions.jsonl.new", "heavy apps.jsonl", "heavy apps.jsonl.new", "fun.json", Carry.Name, "taskbar.txt", "DataHUD Errors.txt" }.Select(f => Path.Combine(data, f)).Where(File.Exists))
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
     }
 
