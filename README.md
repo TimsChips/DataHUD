@@ -6,6 +6,43 @@ Your PC's temperatures, frame rate and bottlenecks, always in view on the Window
 
 A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a game, the ping is the one to the game's own server. Click it for a panel that shows what is hot, what is holding the PC back and how your last game ran.
 
+## Install
+
+There are two versions. Not sure? Start with Lite; you can get the other one any time.
+
+| | Download | What you get |
+|---|---|---|
+| **DataHUD Lite** | [**DataHUD-Lite.zip**](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), 0.1 MB | The numbers on your taskbar and one card. Uses little memory. |
+| **DataHUD** | [**DataHUD-Setup.zip**](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Setup.zip), 61 MB | The numbers, the full panel, game history and every sensor. |
+
+1. Download one of them, right-click the zip and choose **Extract All**.
+2. Open **DataHUD Lite** or **DataHUD Setup** in the new folder and choose **Install**.
+3. Full version only: if you don't have HWiNFO64 yet, choose **Install HWiNFO64** on the next page, and Yes when Windows asks for permission.
+
+[Compare the two versions](#two-versions) or see [what's new](https://github.com/TimsChips/DataHUD/releases/latest).
+
+### Windows Will Probably Warn You Once
+
+When you open DataHUD Setup or DataHUD Lite, a blue box may say **Windows protected your PC**. That is expected. Windows shows it for apps it doesn't know yet. DataHUD is made by one person, isn't signed, and few people have downloaded it. The box doesn't mean Windows found a virus.
+
+If you downloaded it from this page and want to go on, choose **More info**, then **Run anyway**:
+
+![Drawing of the Windows warning in two steps: choose More info, then Run anyway](docs/images/warning.png)
+
+*This is a drawing. Yours may look a little different.* You should see it only when you first install; updates come through DataHUD itself.
+
+**If your antivirus says it found a threat,** that is something else. Leave it blocked, don't turn your antivirus off, and tell the person who sent you DataHUD.
+
+### Good to Know
+
+- **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
+- **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
+- **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
+- **Updates:** DataHUD offers new versions itself and installs one only when you choose Update. From 1.0.6 on it also refuses an update that isn't signed with its maker's private key.
+- **Needs** 64-bit Windows 10 or 11. Lite needs Windows 10 from version 1903 on. Both have been used on Windows 11 with an AMD processor and an NVIDIA card. Lite also read the AMD graphics built into that processor. Other hardware has only been simulated.
+
+## The Dot and the Glow
+
 The dot changes color when something is worth a look. Prefer a clean taskbar? Click the small arrow to hide the numbers behind a soft glow, which changes color too. Rest the mouse on the glow to peek at them.
 
 | | Numbers showing | Numbers hidden |
@@ -33,38 +70,7 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 
 \* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 80% less for Lite. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there.
 
-Not sure? Start with Lite. You can get the other one any time; Lite steps aside while the full one is open.
-
-## Install
-
-**DataHUD Lite:** download **DataHUD-Lite.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest), right-click it, choose Extract All, open **DataHUD Lite** and choose Install. That's all.
-
-**DataHUD:**
-
-1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
-2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
-3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
-4. Choose Yes when Windows asks for permission to install HWiNFO64.
-
-### Windows Will Probably Warn You Once
-
-When you open DataHUD Setup or DataHUD Lite, a blue box may say **Windows protected your PC**. That is expected. Windows shows it for apps it doesn't know yet. DataHUD is made by one person, isn't signed, and few people have downloaded it. The box doesn't mean Windows found a virus.
-
-If you downloaded it from this page and want to go on, choose **More info**, then **Run anyway**:
-
-![Drawing of the Windows warning in two steps: choose More info, then Run anyway](docs/images/warning.png)
-
-*This is a drawing. Yours may look a little different.* You should see it only when you first install; updates come through DataHUD itself.
-
-**If your antivirus says it found a threat,** that is something else. Leave it blocked, don't turn your antivirus off, and tell the person who sent you DataHUD.
-
-### Good to Know
-
-- **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
-- **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
-- **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
-- **Updates:** DataHUD offers new versions itself and installs one only when you choose Update. From 1.0.6 on it also refuses an update that isn't signed with its maker's private key.
-- **Needs** 64-bit Windows 10 or 11. Lite needs Windows 10 from version 1903 on. Both have been used on Windows 11 with an AMD processor and an NVIDIA card. Lite also read the AMD graphics built into that processor. Other hardware has only been simulated.
+Have both? Lite steps aside while the full one is open.
 
 ## Three Ways to Look
 
