@@ -273,14 +273,19 @@ public static class Logic
     /// Whether FPS has something to say. Windows' own desktop and apps draw frames too, sometimes over 100 a second, and that is no game.
     public static bool ShowsFps(double? fps, bool game) => fps > 0 && game;
 
-    /// Where the strip has to end: at the clock, or at the weather when Windows shows that next to the clock.
-    public static double End(double right, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>
-        weather is { } w && w.L < right && !taken.Any(t => t.L > w.L + 2 && t.R > w.R && t.L < right) && taken.Any(t => t.R <= w.L + 8) ? w.L : right;
+    /// Where the strip has to end: at the clock, or at the weather and news button when Windows shows that next to the clock.
+    /// Only the side it is on counts. Comparing it with the icons by the clock went wrong by a fraction of a pixel, or while icons were still loading after signing in.
+    public static double End(double right, double middle, (double L, double R)? weather) => Beside(weather, middle) is { } w ? Math.Min(right, w.L) : right;
 
-    /// The same on the other monitors, where the clock is only known from a list of icons. Windows can list some there that nobody sees, left of the weather.
-    /// The weather always sits right next to the clock's side, so on the right half of the taskbar it decides.
-    public static double EndBeside(double right, double middle, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>
-        weather is { } w && w.L >= right && w.L > middle ? w.L : End(right, taken, weather);
+    /// The same on the other monitors, where the clock is only known from a list of icons. Windows can list some there that nobody sees, left of the weather, so there the weather decides.
+    public static double EndBeside(double right, double middle, (double L, double R)? weather) => Beside(weather, middle) is { } w ? w.L : right;
+
+    /// The weather, if it is on the clock's half of the taskbar. With the app buttons in the middle, Windows puts it at the other end.
+    static (double L, double R)? Beside((double L, double R)? weather, double middle) => weather is { } w && (w.L + w.R) / 2 > middle ? w : null;
+
+    /// Whether a taskbar button is the weather and news. Its name is known, but a later Windows may change it, so a button that is no app and sits right next to the clock counts too.
+    public static bool IsWeather(string id, string kind, double gap, double height) => id == "WidgetsButton" || id.Contains("Widget") || kind.Contains("Widget")
+        || gap >= -height && gap < height / 2 && !kind.Contains("TaskListButton") && !id.StartsWith("Appid") && !id.Contains("verflow") && !kind.Contains("verflow") && id is not ("StartButton" or "SearchButton" or "TaskViewButton" or "SystemTrayIcon" or "");
 
     /// The weather button without a long empty stretch at its left end, which Windows can count in. Its picture may not be listed, so there is always room left for one.
     public static (double L, double R) Filled((double L, double R) button, IEnumerable<(double L, double R)> inside, double height)

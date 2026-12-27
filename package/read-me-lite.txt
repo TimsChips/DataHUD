@@ -2,6 +2,8 @@ DataHUD Lite
 ------------
 The small version of DataHUD: your PC's most important numbers on the Windows taskbar, and one card with
 the last five minutes. It is made for people who want the numbers and nothing else.
+Did you want the full DataHUD, with its panel and tabs? Get DataHUD-Setup.zip from
+https://github.com/TimsChips/DataHUD
 
 
 Install

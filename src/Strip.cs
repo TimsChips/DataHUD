@@ -124,8 +124,7 @@ public sealed class Strip : Window
         double right = main && GetWindowRect(FindWindowEx(bar, IntPtr.Zero, "TrayNotifyWnd", null), out var t) && (tall ? t.T : t.L) is var tray && tray > from && tray < end ? tray
             : !main && Strips.Edge(bar) is { } e && e > middle && e <= end ? e
             : end - (int)((main ? 230 : 110) * k);
-        var taken = Strips.Taken(bar) ?? new(); var weather = Strips.Weather(bar);
-        right = main ? Logic.End(right, taken, weather) : Logic.EndBeside(right, middle, taken, weather);
+        if (main) Strips.Clock(bar, right); var weather = Strips.Weather(bar); right = main ? Logic.End(right, middle, weather) : Logic.EndBeside(right, middle, weather);
         return (from + 8 * k, right - 6 * k - size);
     }
 

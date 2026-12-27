@@ -8,18 +8,15 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 
 ## Install
 
-There are two versions. Not sure? Start with Lite; you can get the other one any time.
+### [⬇ Download DataHUD](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Setup.zip)
 
-| | Download | What you get |
-|---|---|---|
-| **DataHUD Lite** | [**DataHUD-Lite.zip**](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), 0.1 MB | The numbers on your taskbar and one card. Uses little memory. |
-| **DataHUD** | [**DataHUD-Setup.zip**](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Setup.zip), 61 MB | The numbers, the full panel, game history and every sensor. |
+1. Right-click **DataHUD-Setup.zip**, the file you just downloaded, and choose **Extract All**.
+2. Open **DataHUD Setup** in the new folder and choose **Install**.
+3. If you don't have HWiNFO64 yet, choose **Install HWiNFO64** on the next page, and Yes when Windows asks for permission.
 
-1. Download one of them, right-click the zip and choose **Extract All**.
-2. Open **DataHUD Lite** or **DataHUD Setup** in the new folder and choose **Install**.
-3. Full version only: if you don't have HWiNFO64 yet, choose **Install HWiNFO64** on the next page, and Yes when Windows asks for permission.
+The link always gets the newest version straight from this project's [releases](https://github.com/TimsChips/DataHUD/releases/latest), where you can also read what's new.
 
-[Compare the two versions](#two-versions) or see [what's new](https://github.com/TimsChips/DataHUD/releases/latest).
+*Only want the numbers, with no panel, tabs or game history? There is a smaller, separate version: [DataHUD Lite](#two-versions).*
 
 ### Windows Will Probably Warn You Once
 
@@ -53,14 +50,16 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 
 ## Two Versions
 
-**DataHUD Lite** is for people who want the numbers and nothing else. It sits on the taskbar the same way, and a click opens one card with the last five minutes.
+**DataHUD** is the one most people want: the numbers, the full panel and everything on this page.
+
+**DataHUD Lite** is only the numbers on the taskbar, and one card with the last five minutes when you click them. It is for PCs where every bit of memory counts. Nothing else on this page is in it.
 
 ![DataHUD Lite: its card right after installing, with HWiNFO64, and with an overheating CPU, and its numbers on the taskbar](docs/images/lite.png)
 
 | | DataHUD | DataHUD Lite |
 |---|---|---|
 | **Download** | 61 MB | **0.1 MB** |
-| **Memory in use*** | about 80 to 115 MB | **about 17 MB** |
+| **Memory in use*** | about 80 to 105 MB | **about 20 MB** |
 | **CPU and GPU load, RAM, GPU temperature, ping** | Yes | Yes |
 | **CPU temperature and FPS** | With HWiNFO64, which Setup offers | With HWiNFO64, only if you want them |
 | **Warning colors, hidden glow, light and dark** | Yes | Yes |
@@ -68,9 +67,9 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 | **Updates itself after a click, signed** | Yes | Yes |
 | **Game history, heavy apps, game ping, every sensor, apps, Inspect, themes, alerts, extra windows** | Yes | No |
 
-\* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 80% less for Lite. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there.
+\* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 75 to 80% less for Lite, counted the way Task Manager does. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there.
 
-Have both? Lite steps aside while the full one is open.
+To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), extract it, open **DataHUD Lite** and choose Install. If you have both, Lite steps aside while the full one is open.
 
 ## Three Ways to Look
 

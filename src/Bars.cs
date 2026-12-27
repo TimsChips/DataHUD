@@ -43,10 +43,37 @@ public sealed partial class Strips
     struct Display { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id, Key; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, uint n, ref Display d, uint flags);
 
+    static readonly long _began = Environment.TickCount64;
+    /// After signing in, Windows adds its buttons one by one, so the first two minutes the taskbars are looked at more often.
+    static bool Settling => Environment.TickCount64 - _began < 120_000;
+
     static void LookNow()
     {
-        _looked = Environment.TickCount64; try { foreach (var b in Others()) FindEdge(b); bool all = _wantGaps || _ticks++ % 3 == 0; foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) if (b != IntPtr.Zero && (all || Tight.ContainsKey(b) || Widgets.ContainsKey(b))) FindTaken(b); } catch (Exception) { } finally { long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : 10000, -1); }
+        try
+        {
+            long now = Environment.TickCount64;
+            if (_due || now - _looked > 9500 || Settling)
+            {
+                _due = false; _looked = now; foreach (var b in Others()) FindEdge(b);
+                bool all = _wantGaps || Settling || _ticks++ % 3 == 0; foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) if (b != IntPtr.Zero && (all || Tight.ContainsKey(b) || Widgets.ContainsKey(b))) FindTaken(b);
+            }
+            else foreach (var b in News.Keys) if (NewsMoved(b)) FindTaken(b);
+        }
+        catch (Exception) { }
+        finally { long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 3000 : News.IsEmpty ? 10000 : 1500, -1); }
     }
+
+    /// The weather and news button and where it was. It gets wider and narrower with every headline, so just this one is asked again and again, which is quick.
+    static readonly ConcurrentDictionary<IntPtr, (AutomationElement Button, System.Windows.Rect At)> News = new();
+    static bool NewsMoved(IntPtr bar)
+    {
+        if (!News.TryGetValue(bar, out var n)) return false; var before = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try { return n.Button.Current.BoundingRectangle != n.At; } catch (Exception) { return true; } finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
+    }
+
+    static readonly ConcurrentDictionary<IntPtr, double> Clocks = new();
+    /// Where the clock's side starts. When icons come or go there, everything next to it moves too, so it is looked at again soon.
+    public static void Clock(IntPtr bar, double at) { if (Clocks.TryGetValue(bar, out var was) && was == at) return; Clocks[bar] = at; Crowded(); }
 
     static List<IntPtr> Others()
     {
@@ -56,14 +83,14 @@ public sealed partial class Strips
     }
 
     /// A taskbar moved or changed its size: what was known about it is wrong now, so it is looked at again right away.
-    public static void Changed(IntPtr bar) { Edges.TryRemove(bar, out int _); Buttons.TryRemove(bar, out _); Widgets.TryRemove(bar, out _); _lookAt = Environment.TickCount64 + 400; _ticks = 0; LookTimer.Change(400, -1); }
+    public static void Changed(IntPtr bar) { Edges.TryRemove(bar, out int _); Buttons.TryRemove(bar, out _); Widgets.TryRemove(bar, out _); News.TryRemove(bar, out _); _lookAt = Environment.TickCount64 + 400; _due = true; _ticks = 0; LookTimer.Change(400, -1); }
 
-    static long _lookAt, _looked;
+    static long _lookAt, _looked; static volatile bool _due = true;
     /// A window opened or closed, so the taskbar may have a button more or less. Looks soon, but not more than once in three seconds however many there are.
     public static void Crowded()
     {
         long now = Environment.TickCount64; if (_lookAt > now) return;
-        long wait = Math.Max(1200, _looked + 3000 - now); _lookAt = now + wait; _ticks = 0; LookTimer.Change(wait, -1);
+        long wait = Math.Max(1200, _looked + 3000 - now); _lookAt = now + wait; _due = true; _ticks = 0; LookTimer.Change(wait, -1);
     }
 
     public static int? Edge(IntPtr bar) => Edges.TryGetValue(bar, out var x) ? x : null;
@@ -107,20 +134,21 @@ public sealed partial class Strips
     static void FindTaken(IntPtr bar) => Measure(bar, (all, to) =>
     {
         var l = new List<(double L, double R)>(); var tray = new List<(double L, double R)>(); (double L, double R)? weather = null; var note = new List<string>();
-        foreach (AutomationElement i in all.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)))
+        var found = all.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>().Select(i => (i, r: i.Current.BoundingRectangle, id: i.Current.AutomationId ?? "", kind: i.Current.ClassName ?? "")).Where(x => !x.r.IsEmpty && x.r.Width > 0 && x.r.Height > 0).Select(x => (x.i, x.r, x.id, x.kind, at: to(x.r))).ToList();
+        bool level = GetWindowRect(bar, out var m) && !Logic.Tall(m.R - m.L, m.B - m.T); double thick = level ? m.B - m.T : m.R - m.L, clock = found.Where(x => x.id == "SystemTrayIcon").Select(x => x.at.L).DefaultIfEmpty(double.MaxValue).Min();
+        var news = found.OrderByDescending(x => x.id == "WidgetsButton").FirstOrDefault(x => Logic.IsWeather(x.id, x.kind, clock - x.at.R, thick));
+        foreach (var (i, r, id, _, at) in found)
         {
-            var r = i.Current.BoundingRectangle; if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) continue;
-            var at = to(r); string id = i.Current.AutomationId;
-            if (id == "WidgetsButton")
+            if (i == news.i)
             {
                 var inside = i.FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(x => x.Current.BoundingRectangle).Where(x => !x.IsEmpty).Select(to).ToList();
-                weather = GetWindowRect(bar, out var m) && !Logic.Tall(m.R - m.L, m.B - m.T) ? Logic.Filled(at, inside, m.B - m.T) : at;
-                note.Add($"weather {at.L:0} to {at.R:0}, inside: {string.Join(", ", inside.Select(x => $"{x.L:0} to {x.R:0}"))}");
+                weather = level ? Logic.Filled(at, inside, thick) : at; News[bar] = (i, r);
+                note.Add($"weather {at.L:0} to {at.R:0}{(id == "WidgetsButton" ? "" : " (" + id + ")")}, inside: {string.Join(", ", inside.Select(x => $"{x.L:0} to {x.R:0}"))}");
             }
             if (id == "SystemTrayIcon") { tray.Add(at); note.Add($"icon {at.L:0} to {at.R:0}{(i.Current.IsOffscreen ? ", not visible" : "")}"); } else l.Add(at);
         }
         l.AddRange(tray.Where(t => weather is not { } w || t.R > w.R)); // icons left of the weather are ones nobody sees
-        if (weather is { } known) Widgets[bar] = known; else Widgets.TryRemove(bar, out _); Buttons[bar] = l;
+        if (weather is { } known) Widgets[bar] = known; else { Widgets.TryRemove(bar, out _); News.TryRemove(bar, out _); } Buttons[bar] = l;
         if (GetWindowRect(bar, out var b)) Notes[bar] = $"taskbar {b.L},{b.T} to {b.R},{b.B}\r\n  " + string.Join("\r\n  ", note);
     });
 

@@ -58,8 +58,8 @@ sealed class Strip : Form
         bool tall = IsTall(b); double k = K, from = tall ? b.T : b.L, end = tall ? b.B : b.R, middle = (from + end) / 2;
         double right = _main && GetWindowRect(FindWindowEx(Bar, IntPtr.Zero, "TrayNotifyWnd", null), out var t) && (tall ? t.T : t.L) is var tray && tray > from && tray < end ? tray
             : !_main && Strips.Edge(Bar) is { } e && e > middle && e <= end ? e : end - (int)((_main ? 230 : 110) * k);
-        var taken = Strips.Taken(Bar) ?? new(); var weather = Strips.Weather(Bar);
-        return (from + 8 * k, (_main ? Logic.End(right, taken, weather) : Logic.EndBeside(right, middle, taken, weather)) - 6 * k - size);
+        if (_main) Strips.Clock(Bar, right); var weather = Strips.Weather(Bar);
+        return (from + 8 * k, (_main ? Logic.End(right, middle, weather) : Logic.EndBeside(right, middle, weather)) - 6 * k - size);
     }
 
     double SizeOf(IEnumerable<Cell> cells) { double n = cells.Sum(Room); return _tall ? 7 + 12 + n + 24 : 7 + 11 + n + 24; }
