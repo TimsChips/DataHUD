@@ -894,7 +894,7 @@ public sealed partial class Panel : Window
     Rect Area()
     {
         if (Bar == default) return SystemParameters.WorkArea;
-        var w = System.Windows.Forms.Screen.FromHandle(Bar).WorkingArea; double k = VisualTreeHelper.GetDpi(this).DpiScaleX; return new Rect(w.X / k, w.Y / k, w.Width / k, w.Height / k);
+        var w = Strips.ScreenOf(Bar).WorkingArea; double k = VisualTreeHelper.GetDpi(this).DpiScaleX; return new Rect(w.X / k, w.Y / k, w.Width / k, w.Height / k);
     }
 
     /// How large the user wants the panel's text: 1, or a bit more.

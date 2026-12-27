@@ -270,18 +270,41 @@ public static class Logic
     /// Windows' accessibility layer counts in real pixels. Windows hands an app scaled ones on a monitor whose scale differs from the main one. The taskbar is known both ways, so it is the ruler.
     public static double Scaled(double x, double realL, double realR, double l, double r) => realR <= realL ? x : l + (x - realL) * (r - l) / (realR - realL);
 
-    /// Whether FPS has something to say. Windows' own desktop also draws a few frames now and then, and that is no game.
-    public static bool ShowsFps(double? fps, bool game) => fps > 0 && (game || fps >= 10);
+    /// Whether FPS has something to say. Windows' own desktop and apps draw frames too, sometimes over 100 a second, and that is no game.
+    public static bool ShowsFps(double? fps, bool game) => fps > 0 && game;
 
     /// Where the strip has to end: at the clock, or at the weather when Windows shows that next to the clock.
     public static double End(double right, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>
         weather is { } w && w.L < right && !taken.Any(t => t.L > w.L + 2 && t.R > w.R && t.L < right) && taken.Any(t => t.R <= w.L + 8) ? w.L : right;
+
+    /// The same on the other monitors, where the clock is only known from a list of icons. Windows can list some there that nobody sees, left of the weather.
+    /// The weather always sits right next to the clock's side, so on the right half of the taskbar it decides.
+    public static double EndBeside(double right, double middle, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>
+        weather is { } w && w.L >= right && w.L > middle ? w.L : End(right, taken, weather);
+
+    /// The weather button without a long empty stretch at its left end, which Windows can count in. Its picture may not be listed, so there is always room left for one.
+    public static (double L, double R) Filled((double L, double R) button, IEnumerable<(double L, double R)> inside, double height)
+    {
+        var seen = inside.Where(i => i.R - i.L > 1 && i.L >= button.L - 1 && i.R <= button.R + 1 && i.R - i.L < (button.R - button.L) * 0.95).ToList();
+        return seen.Count > 0 && seen.Min(i => i.L) is var first && first - button.L > height * 1.5 ? (first - height * 1.2, button.R) : button;
+    }
+
+    /// A taskbar on the left or right side of the screen. Windows 11 26H2 has them again.
+    public static bool Tall(double w, double h) => h > w;
+
+    /// A maximized window with the title bar and frame of Windows. Full-screen games and videos have neither.
+    public static bool JustMaximized(bool zoomed, long style) => zoomed && (style & 0xC40000) == 0xC40000;
+
+    /// An auto-hidden taskbar keeps a sliver on its monitor. The rest lies outside, which can be on top of a monitor next to it.
+    public static bool Tucked(System.Drawing.Rectangle bar, System.Drawing.Rectangle screen) { var on = System.Drawing.Rectangle.Intersect(bar, screen); return (long)on.Width * on.Height * 2 < (long)bar.Width * bar.Height; }
 
     /// Where the panel opens so it doesn't cover the strip: above or below it, or next to it when there is no room.
     public static (double X, double Y) Beside((double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)
     {
         double left = room.X + 12, right = room.X + room.W - w - 12, top = room.Y + 12, bottom = Math.Max(room.Y, room.Y + room.H - h - 12), end = strip.Y + strip.H;
         double x = Math.Max(left, Math.Min(right, strip.X + strip.W / 2 - w / 2)); bool high = strip.Y + strip.H / 2 < room.Y + room.H / 2;
+        double level = Math.Max(top, Math.Min(bottom, strip.Y + strip.H / 2 - h / 2));
+        if (strip.X + strip.W <= room.X) return (left, level); if (strip.X >= room.X + room.W) return (right, level); // the taskbar is at the side
         if (end <= room.Y || strip.Y >= room.Y + room.H) return (x, high ? top : bottom); // the strip is on the taskbar
         if (high && end + 8 + h + 12 <= room.Y + room.H) return (x, end + 8);
         if (!high && strip.Y - 8 - h >= top) return (x, strip.Y - 8 - h);

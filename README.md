@@ -6,6 +6,14 @@ Your PC's temperatures, frame rate and bottlenecks, always in view on the Window
 
 A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a game, the ping is the one to the game's own server. Click it for a panel that shows what is hot, what is holding the PC back and how your last game ran.
 
+The dot changes color when something is worth a look. Prefer a clean taskbar? Click the small arrow to hide the numbers behind a soft glow, which changes color too. Rest the mouse on the glow to peek at them.
+
+| | Numbers showing | Numbers hidden |
+|---|---|---|
+| **All good** | <img src="docs/images/strip-good.png" width="320" alt="Numbers with a green dot"> | <img src="docs/images/strip-good-hidden.png" width="320" alt="A soft white glow instead of the numbers"> |
+| **Worth a look** | <img src="docs/images/strip-warn.png" width="320" alt="Numbers with a yellow dot, CPU at 87 degrees"> | <img src="docs/images/strip-warn-hidden.png" width="320" alt="A soft yellow glow"> |
+| **Overheating** | <img src="docs/images/strip-hot.png" width="320" alt="Numbers with a red dot, CPU at 96 degrees"> | <img src="docs/images/strip-hot-hidden.png" width="320" alt="A soft red glow"> |
+
 ## Install
 
 1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
@@ -113,7 +121,7 @@ Click the pencil to change these:
 - **Cards:** move, hide or change them, and add any sensor.
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
 - **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
-- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
+- **Taskbar:** choose which numbers show, and where. They fit a taskbar at the bottom, top, left or right, or any spot on the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
 - **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)

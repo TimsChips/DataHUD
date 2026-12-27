@@ -59,7 +59,11 @@ Using It
 - Drag the numbers to move them: along the taskbar, anywhere on the screen, or to another monitor that has a taskbar.
   They then leave the monitor they came from. To see them on both, tick both under Taskbar Settings.
   Each monitor keeps its own spot. By the Clock, or a click under Taskbar in the pencil, moves them on every one.
+- Is your taskbar on the left or right side? Then the numbers stack below each other. If your taskbar hides itself,
+  they hide and come back with it.
 - Can't find the numbers? Right-click the DataHUD icon by the clock, then Taskbar Settings, Bring Numbers Back.
+- Do they sit in an odd place? Right-click them and choose Open Game History Folder. That writes taskbar.txt there,
+  a short list of positions. Send it to the person who gave you DataHUD.
 - Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
   Turn off Show Warning Colors to keep the strip white even when something overheats.
 - Click the pencil at the top of the panel to customize. Cards moves and hides cards, Theme changes the colors,

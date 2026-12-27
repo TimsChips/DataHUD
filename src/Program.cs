@@ -273,7 +273,8 @@ public static class Program
         if (SessionLog.IsGame(filling)) { _played.Add(filling); if (_lastApp == "") _lastApp = filling; }
         if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if (front == drawn || Strip.GameInFront() || _log.Past.Any(p => p.App == front)) _played.Add(front); } // only something drawing frames can be a game
         Logic.LastUsed(_games, s.Fps > 0 && SessionLog.IsGame(front) ? front : "", SessionLog.IsGame(filling) ? filling : "", SessionLog.IsGame(drawn) ? drawn : "");
-        s.Played = _played.Contains(s.ServerOf); s.InGame = _log.Current != null || _played.Contains(front) || _played.Contains(filling) || _played.Contains(drawn);
+        s.Played = _played.Contains(s.ServerOf); s.InGame = _log.Current != null || _played.Contains(front) || _played.Contains(filling) || _played.Contains(drawn)
+            || s.Fps >= 10 && drawn == "" && SessionLog.IsGame(front); // HWiNFO64 doesn't always name the program that draws
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) if (p.IsVisible) p.Update(s, v, History, raw); else p.Rest(s, v, History, raw);
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
@@ -479,6 +480,7 @@ public static class Program
         items.Add(DarkMenu.Item("Open Game History Folder", "\uE838", () =>
         {
             System.IO.Directory.CreateDirectory(DataFolder);
+            try { if (_strip != null) System.IO.File.WriteAllText(System.IO.Path.Combine(DataFolder, "taskbar.txt"), "Where your taskbars and the numbers are, in pixels. Useful when the numbers sit in an odd place.\r\n\r\n" + _strip.Positions()); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DataFolder) { UseShellExecute = true });
         }));
         Line();
