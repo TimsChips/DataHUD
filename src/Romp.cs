@@ -83,7 +83,7 @@ public sealed partial class Critters : Canvas
     public void Send(string name, double wait = 0, bool wild = false, bool? left = null, double? pace = null)
     {
         if (!IsVisible || ActualWidth < 50 || !SystemParameters.ClientAreaAnimation) return; // Windows is set to show no animations
-        double speed = pace ?? name switch { "Snail" => wild ? 60 : 24, "Hamster" => 120, "Cat" => 95, "T. Rex" => 75, _ => 70 }; if (wild) speed = 90 + speed * 0.7 + Dice.Next(60); if (_small) speed = Math.Max(speed, 80);
+        double speed = pace ?? (wild && name == "Snail" ? 60 : Pace(name)); if (wild) speed = 90 + speed * 0.7 + Dice.Next(60); if (_small) speed = Math.Max(speed, 80);
         double dot = _small ? 2 : name == "T. Rex" ? 5 : wild ? Dice.Next(2, 5) : 3; var pic = Sprites.Picture(name, dot);
         var c = new One { Name = name, Pic = pic, Speed = speed, Left = left ?? Dice.Next(2) == 0, Wait = wait, Way = wild || _small ? Way.Out : Way.In, Time = 22 + Dice.Next(20), Next = _small ? ActualWidth / speed * (0.3 + 0.4 * Dice.NextDouble()) : 1.5 + 2 * Dice.NextDouble(), Tripped = wild || _small };
         c.X = c.Left ? ActualWidth + pic.Width / 2 + 4 : -pic.Width / 2 - 4; c.Y = Ground; if (wild) c.Next = 1e9;
@@ -95,6 +95,18 @@ public sealed partial class Critters : Canvas
     /// Developer check: pokes whoever is there.
     public void PokeFirst() { if (_here.Count > 0) Poke(_here[0]); }
 
+    /// Developer check: how many seconds and falls until someone has left a panel of this size, without showing anything. Stops at 300 seconds.
+    public (double Seconds, int Falls) Stay(string name, bool left, double wide, double high)
+    {
+        Measure(new(wide, high)); Arrange(new(0, 0, wide, high)); double time = 0; int falls = 0; _mute = true;
+        var c = new One { Name = name, Pic = Sprites.Picture(name, 3), Speed = Pace(name), Left = left, Way = Way.In, Time = 22 + Dice.Next(20), Next = 2, X = left ? wide + 30 : -30, Y = Ground };
+        while (time < 300) { var was = c.Way; if (!Step(c, Frame)) break; time += Frame; if (c.Way == Way.Fall && was != Way.Fall) falls++; }
+        Clear(); _mute = false; return (time, falls);
+    }
+    static double Pace(string name) => name switch { "Snail" => 24, "Hamster" => 120, "Cat" => 95, "T. Rex" => 75, _ => 70 };
+
+    bool _mute;
+
     void Poke(One c)
     {
         if (c.Words != null || c.Way is Way.Fall or Way.Away) return;
@@ -104,7 +116,7 @@ public sealed partial class Critters : Canvas
 
     void Say(One c, string words)
     {
-        if (_small) return; if (c.Words != null) Hush(c);
+        if (_small || _mute) return; if (c.Words != null) Hush(c);
         c.Words = new Border { Background = Theme.Raised, BorderBrush = Theme.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 5, 9, 6), Child = Panel.T(words, 12.5, Panel.Text), MaxWidth = ActualWidth - 16, IsHitTestVisible = false };
         Children.Add(c.Words); c.Words.Measure(new(ActualWidth - 16, 200)); Place(c);
     }
@@ -161,7 +173,7 @@ public sealed partial class Critters : Canvas
         if (c.Way == Way.Fall)
         {
             c.Drop += 900 * t; c.Y += c.Drop * t; c.Turned -= c.Turned * Math.Min(1, t * 6); if (c.Y < Ground) return true;
-            c.Y = Ground; c.Turned = 0; c.X = Math.Clamp(c.X, Loop.Bend, Math.Max(Loop.Bend, w - Loop.Bend)); c.S = c.X - Loop.Bend; c.Way = Way.Round; Begin(c, ("trip", 1.8, Dice.Next(2) == 0 ? "ow" : "I meant to do that")); return true;
+            c.Y = Ground; c.Turned = 0; c.X = Math.Clamp(c.X, Loop.Bend, Math.Max(Loop.Bend, w - Loop.Bend)); c.S = c.X - Loop.Bend; c.Way = c.Time <= 0 ? Way.Out : Way.Round; /* time to go: up the same wall again would only end in the next fall */ Begin(c, ("trip", 1.8, Dice.Next(2) == 0 ? "ow" : "I meant to do that")); return true;
         }
         c.Time -= t; c.Next -= t;
         if (c.Act == null && c.Next <= 0) { var all = Acts.Of[c.Name]; int n = Dice.Next(all.Length + Acts.Any.Length); Begin(c, n < all.Length ? all[n] : Acts.Any[n - all.Length]); c.Next = _small ? 1e9 : c.Long + 1.5 + 4 * Dice.NextDouble(); }
