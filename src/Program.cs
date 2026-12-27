@@ -110,12 +110,14 @@ public static class Program
             _strip.FixClicked += s => Fix(s, normal, Arg("--fix"));
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
         }
-        void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.Spot = at; }
-        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put;
+        void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Positions = null; Placed(at); } // on every monitor
+        void PutOn(string monitor, Spot at) { (_set.Positions ??= new())[monitor] = at.Write(); Placed(at); }
+        void Placed(Spot at) { _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.SpotOn = _set.SpotOn; }
+        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.SpotOn = _set.SpotOn; _strip.Moved += PutOn;
             _strip.Crossed += (from, to, at) =>
             {
                 var off = Logic.MoveMonitor(Strips.Monitors().Select(m => m.Id).ToList(), _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>(), from, to);
-                _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null; ShowMonitors(); Put(at);
+                _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null; (_set.Positions ??= new())[to] = at.Write(); _strip.SpotOn = _set.SpotOn; ShowMonitors(); PutOn(to, at);
             }; } _panel.SpotChosen += Put;
         _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
         _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
@@ -271,7 +273,7 @@ public static class Program
         if (SessionLog.IsGame(filling)) { _played.Add(filling); if (_lastApp == "") _lastApp = filling; }
         if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if (front == drawn || Strip.GameInFront() || _log.Past.Any(p => p.App == front)) _played.Add(front); } // only something drawing frames can be a game
         Logic.LastUsed(_games, s.Fps > 0 && SessionLog.IsGame(front) ? front : "", SessionLog.IsGame(filling) ? filling : "", SessionLog.IsGame(drawn) ? drawn : "");
-        s.Played = _played.Contains(s.ServerOf);
+        s.Played = _played.Contains(s.ServerOf); s.InGame = _log.Current != null || _played.Contains(front) || _played.Contains(filling) || _played.Contains(drawn);
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) if (p.IsVisible) p.Update(s, v, History, raw); else p.Rest(s, v, History, raw);
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
@@ -344,7 +346,7 @@ public static class Program
     {
         bool Has(string n) => Array.IndexOf(args, n) >= 0;
         if (arg("--apply") is { } old) { SelfUpdate.Apply(old, arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
-        if (arg("--hwinfo") is { } job) { Environment.ExitCode = job == "first" ? HwinfoSetup.Prepare(arg("--sid") ?? "") : HwinfoSetup.Run(job == "new", arg("--sid") ?? "", job == "again"); return true; }
+        if (arg("--hwinfo") is { } job) { Environment.ExitCode = job == "get" ? HwinfoSetup.GetNow(arg("--sid") ?? "") : HwinfoSetup.Run(job == "new", arg("--sid") ?? "", job == "again"); return true; }
         if (arg("--ini") is { } ini) { HwinfoSetup.Apply(ini, Has("--had"), Has("--again")); return true; } // developer check
         if (arg("--taskxml") is { } xml) { System.IO.File.WriteAllText(xml, HwinfoSetup.TaskXml(@"C:\Program Files\HWiNFO64\HWiNFO64Launcher.exe", arg("--sid") ?? "")); return true; } // developer check
         string? stopped = arg("--stopped");

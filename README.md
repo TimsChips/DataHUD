@@ -11,7 +11,7 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
 2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
 3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
-4. Choose Yes when Windows asks for permission: once to set up HWiNFO64 and once to install it.
+4. Choose Yes when Windows asks for permission to install HWiNFO64.
 
 ### Windows Will Probably Warn You Once
 

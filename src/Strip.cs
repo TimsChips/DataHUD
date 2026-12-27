@@ -93,7 +93,7 @@ public sealed class Strip : Window
 
     public event Action<Spot>? Moved;
     Spot _spot = Spot.Clock;
-    public Spot Spot { set { _spot = value; if (IsVisible) Place(); } }
+    public Spot Spot { get => _spot; set { _spot = value; if (IsVisible) Place(); } }
     /// While dragging: the taskbar of the monitor it is over. Zero when the drag is over.
     public event Action<IntPtr>? Onto;
     /// Dropped on another monitor.
@@ -400,7 +400,7 @@ public sealed class Strip : Window
                 _items[id].value.Set(n, u);
             }
         }
-        _pingOn = s.PingOn; ShowBox("PING"); _noFps = s.Fps > 0 ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); // a loading screen of a few seconds changes nothing
+        _pingOn = s.PingOn; ShowBox("PING"); _noFps = Logic.ShowsFps(s.Fps, s.InGame) ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); // a loading screen of a few seconds changes nothing
     }
 
     public void Place()

@@ -10,7 +10,7 @@ Install
 2. Open the new folder and double-click DataHUD Setup.
 3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
    To get it yourself instead, take the installer, not the portable version, and keep the choices it suggests.
-4. Choose Yes when Windows asks for permission: once to set up HWiNFO64 and once to install it.
+4. Choose Yes when Windows asks for permission to install HWiNFO64.
 
 Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
 If you trust the person who sent it, choose More info, then Run anyway.
@@ -58,7 +58,7 @@ Using It
   To choose which monitors show the numbers, or to hide them, right-click them, choose Taskbar Settings and tick them there.
 - Drag the numbers to move them: along the taskbar, anywhere on the screen, or to another monitor that has a taskbar.
   They then leave the monitor they came from. To see them on both, tick both under Taskbar Settings.
-  By the Clock puts them back. The pencil has the same spots under Taskbar.
+  Each monitor keeps its own spot. By the Clock, or a click under Taskbar in the pencil, moves them on every one.
 - Can't find the numbers? Right-click the DataHUD icon by the clock, then Taskbar Settings, Bring Numbers Back.
 - Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
   Turn off Show Warning Colors to keep the strip white even when something overheats.

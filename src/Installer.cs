@@ -110,7 +110,7 @@ public sealed class Installer
 public static class HwinfoSetup
 {
     /// Run's answers.
-    public const int Done = 0, Failed = 1, NotInstalled = 3, NoPermission = 5;
+    public const int Done = 0, Failed = 1, NotInstalled = 3, NoPermission = 5, NoWinget = 7;
     const string Task = "HWiNFO";
     static readonly (string key, int value)[] Share = { ("SensorsSM", 1) };
     static readonly (string key, int value)[] Quiet = { ("SensorsSM", 1), ("SensorsOnly", 1), ("OpenSystemSummary", 0), ("ShowWelcomeAndProgress", 0), ("MinimalizeMainWnd", 1), ("MinimalizeSensors", 1), ("MinimalizeSensorsClose", 1), ("Autorun", 1),
@@ -218,15 +218,54 @@ public static class HwinfoSetup
         catch (Exception) { return Failed; } // it is then set up after installing, as for people who already had it
     }
 
-    /// Permission and settings first, then the install. Got is null when this PC has no winget.
+    /// The administrator part of a first install or of replacing a very old one: settings, install and start with one permission.
+    /// Windows' own installer checks the maker's file against its published fingerprint before running it.
+    public static int GetNow(string sid)
+    {
+        if (Winget() is not { } winget) return NoWinget;
+        string? before = Hwinfo.Version; bool ready = Prepare(sid) == Done;
+        int code = 1;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(winget, Hwinfo.Get + " --disable-interactivity") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory });
+            if (p != null) { if (p.WaitForExit(600_000)) code = p.ExitCode; else p.Kill(true); }
+        }
+        catch (System.ComponentModel.Win32Exception) { }
+        bool got = Hwinfo.Find() != null && (code == 0 || Hwinfo.Version != before);
+        if (Hwinfo.Find() == null) return NotInstalled;
+        if (got && !ready) return Run(true, sid);
+        Thread.Sleep(2000); // its installer may be opening it
+        if (!Hwinfo.Running) try { Tasks().GetTask(Task).Run(null); } catch (Exception) { if (got) return Failed; }
+        for (int i = 0; i < 20 && !Hwinfo.Running; i++) Thread.Sleep(500);
+        return got ? Done : NotInstalled;
+    }
+
+    /// Windows' own installer, by its full path, and only when that leads to Microsoft's protected folder: it is going to run as administrator.
+    static string? Winget()
+    {
+        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
+        return LeadsTo(file).Contains(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"WindowsApps\Microsoft.DesktopAppInstaller_"), StringComparison.OrdinalIgnoreCase) ? file : null;
+    }
+
+    /// The program behind one of Windows' app shortcuts, or "".
+    public static string LeadsTo(string file)
+    {
+        using var h = CreateFile(file, 0, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); if (h.IsInvalid) return "";
+        var b = new byte[16384]; if (!DeviceIoControl(h, 0x900A8, IntPtr.Zero, 0, b, b.Length, out int n, IntPtr.Zero) || n < 12 || BitConverter.ToUInt32(b, 0) != 0x8000001B) return "";
+        return Encoding.Unicode.GetString(b, 12, n - 12).Split('\0').FirstOrDefault(x => x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) ?? "";
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string file, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr template);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint code, IntPtr i, int il, byte[] o, int ol, out int n, IntPtr over);
+
+    /// Installs HWiNFO64 and sets it up, with one permission. Only ever after a click. Got is null when this PC has no winget.
     public static async System.Threading.Tasks.Task<(bool? Got, int Code)> Get()
     {
         if (!await Hwinfo.CanInstall()) return (null, NotInstalled);
-        if (await Ask("first") == NoPermission) return (false, NoPermission);
-        if (await Hwinfo.Install() is not true) return (false, NotInstalled); // after a failed update the old one is still there, and is started again below
-        await System.Threading.Tasks.Task.Delay(2000); // its installer may be opening it
-        if (!Hwinfo.Running) await Hwinfo.Start();
-        return (true, Ready() ? Done : await Ask(true));
+        int code = await Ask("get");
+        if (code != NoWinget) return (code is Done or Failed && Hwinfo.Find() != null, code);
+        // Someone else's password gave the permission, and that account has no winget: the old way, in a window, with a second permission.
+        if (await Hwinfo.Install() is not true) return (false, NotInstalled);
+        await System.Threading.Tasks.Task.Delay(2000); return (true, await Ask(true));
     }
 
     static void Close()

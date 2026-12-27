@@ -18,6 +18,7 @@ public record Sample
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
+    public bool InGame; // a game is open
     public bool Played; // that program is surely a game, and not just something that draws frames
     public NetStats? Net; public NetHealth? NetHealth, GameHealth, RouterHealth; // the last minute
     public bool PingOn;
@@ -265,6 +266,12 @@ public static class Logic
 
     /// Room on the taskbar left of "right", up to the last button there.
     public static double Room(double from, double right, IEnumerable<(double L, double R)> taken) => right - taken.Where(t => t.L < right && t.R <= right + 12).Select(t => t.R).Append(from).Max();
+
+    /// Windows' accessibility layer counts in real pixels. Windows hands an app scaled ones on a monitor whose scale differs from the main one. The taskbar is known both ways, so it is the ruler.
+    public static double Scaled(double x, double realL, double realR, double l, double r) => realR <= realL ? x : l + (x - realL) * (r - l) / (realR - realL);
+
+    /// Whether FPS has something to say. Windows' own desktop also draws a few frames now and then, and that is no game.
+    public static bool ShowsFps(double? fps, bool game) => fps > 0 && (game || fps >= 10);
 
     /// Where the strip has to end: at the clock, or at the weather when Windows shows that next to the clock.
     public static double End(double right, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>

@@ -115,9 +115,9 @@ public sealed class SetupWindow : Window
     void Offer(string? wrong = null)
     {
         Page(wrong == null ? "One More Step" : "HWiNFO64 wasn't Installed", wrong ?? "DataHUD is installed. CPU temperature, FPS and most sensors come from HWiNFO64, a free app from another maker.");
-        _body.Children.Add(Card(Row("\uE896", "Install HWiNFO64", "Windows' own installer (winget) gets the newest version, in a small window you can follow.").row,
+        _body.Children.Add(Card(Row("\uE896", "Install HWiNFO64", "Windows' own installer (winget) gets the newest version from its maker and checks that it's genuine.").row,
             Row(Chip, "Then It Stays Out of the Way", "It shares its readings with DataHUD and starts with Windows, minimized. You only see its icon by the clock.").row,
-            Row("\uE8D7", "Choose Yes Twice", "Windows asks for permission to set it up, and again to install it.").row));
+            Row("\uE8D7", "Choose Yes Once", "Windows asks for permission to install it and set it up.").row));
         var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Its license")) { Foreground = Theme.Accent, Focusable = false }; link.Click += (_, _) => Open("https://www.hwinfo.com/files/license.pdf");
         var t = Note("HWiNFO64 is free for personal use. "); t.Inlines.Add(link); t.Inlines.Add(" applies when you install it."); _body.Children.Add(t);
         Add("Later", Close); Add("Get It Myself", Guide); Add("Install HWiNFO64", () => _ = GetHwinfo(), true); _look.Start();
@@ -129,13 +129,13 @@ public sealed class SetupWindow : Window
         Page("Your HWiNFO64 is Very Old", $"DataHUD is installed. It reads your sensors through HWiNFO64, and this PC has {Logic.Short(have)}. The newest is {newest}.");
         _body.Children.Add(Card(Row("\uE896", "Update HWiNFO64", "Old versions miss sensors of newer hardware. Windows' own installer (winget) puts the newest one in its place.").row,
             Row(Chip, "Then It Stays Out of the Way", "It shares its readings with DataHUD and starts with Windows, minimized. You only see its icon by the clock.").row,
-            Row("\uE8D7", "Choose Yes Twice", "Windows asks for permission to set it up, and again to install it.").row));
+            Row("\uE8D7", "Choose Yes Once", "Windows asks for permission to install it and set it up.").row));
         Add("Keep the Old One", () => { if (ready) Finished(HwinfoSetup.Done); else _ = SetUp(); }); Add("Update HWiNFO64", () => _ = GetHwinfo(), true);
     }
 
     async Task GetHwinfo()
     {
-        _busy = true; var (stats, _) = Working("Downloading and installing it in its own window", false); stats.Text = Check; stats.Foreground = Panel.Colors[Level.Good];
+        _busy = true; var (stats, _) = Working("Downloading, installing and setting it up", false); stats.Text = Check; stats.Foreground = Panel.Colors[Level.Good];
         var (got, code) = await HwinfoSetup.Get(); _busy = false; Activate();
         if (got == true) Finished(code); else if (got == null) Guide(); else Offer(code == HwinfoSetup.NoPermission ? "Windows needs your permission first. Try again and choose Yes when it asks." : "It was stopped, or the download didn't finish. Try again, or get it yourself from its maker's page.");
     }
@@ -159,7 +159,7 @@ public sealed class SetupWindow : Window
 
     (TextBlock, TextBlock) Working(string hwinfo, bool ready)
     {
-        Page("Installing…", ready || hwinfo.EndsWith("next") ? "This takes a few seconds." : "Choose Yes when Windows asks for permission.");
+        Page("Installing…", ready || hwinfo.EndsWith("next") ? "This takes a few seconds." : hwinfo.StartsWith("Downloading") ? "Choose Yes when Windows asks for permission. This can take a minute or two." : "Choose Yes when Windows asks for permission.");
         var a = Row(Wait, "DataHUD", "Copying the program"); var b = Row(ready ? Check : Wait, "HWiNFO64", hwinfo);
         if (ready) b.mark.Foreground = Panel.Colors[Level.Good];
         _body.Children.Add(Card(a.row, b.row));
@@ -229,7 +229,7 @@ public sealed class SetupWindow : Window
 
     public void Show(string page)
     {
-        if (page == "old") Old("6.40-4330", "8.70", false); else if (page == "busy") Working("Turning on sharing", false); else if (page == "offer") Offer(); else if (page == "nothing") Offer("It was stopped, or the download didn't finish. Try again, or get it yourself from its maker's page."); else if (page == "getting") Working("Downloading and installing it in its own window", false); else if (page == "guide") Guide(); else if (page == "found") Found(); else if (page == "done") Finished(0); else if (page == "problem") Finished(HwinfoSetup.NoPermission); else if (page == "removed") Removed(false);
+        if (page == "old") Old("6.40-4330", "8.70", false); else if (page == "busy") Working("Turning on sharing", false); else if (page == "offer") Offer(); else if (page == "nothing") Offer("It was stopped, or the download didn't finish. Try again, or get it yourself from its maker's page."); else if (page == "getting") Working("Downloading, installing and setting it up", false); else if (page == "guide") Guide(); else if (page == "found") Found(); else if (page == "done") Finished(0); else if (page == "problem") Finished(HwinfoSetup.NoPermission); else if (page == "removed") Removed(false);
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int what, ref int value, int size);

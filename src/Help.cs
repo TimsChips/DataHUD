@@ -45,12 +45,13 @@ public static class Hwinfo
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
+    public const string Get = "install --silent --id REALiX.HWiNFO --exact --source winget --accept-source-agreements";
     /// Installs it with Windows' own installer (winget), in a window people can follow and close. Only ever after a click. Null when this PC has no winget.
-    public static async Task<bool?> Install(string job = "install --silent")
+    public static async Task<bool?> Install()
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("winget.exe", job + " --id REALiX.HWiNFO --exact --source winget --accept-source-agreements") { UseShellExecute = true });
+            using var p = Process.Start(new ProcessStartInfo("winget.exe", Get) { UseShellExecute = true });
             if (p != null) await p.WaitForExitAsync();
         }
         catch (System.ComponentModel.Win32Exception) { return null; }
@@ -147,7 +148,7 @@ public sealed partial class Panel
         (string title, string words, string go) = now switch
         {
             Hwinfo.State.Closed => ("HWiNFO64 isn't Running", "CPU temperature, FPS and most sensors come from it. Start it and they'll be back in a few seconds.", "Start HWiNFO64"),
-            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission twice. It's free for personal use.", "Install HWiNFO64"),
+            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission once. It's free for personal use.", "Install HWiNFO64"),
             Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
             Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it, minimized, gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),

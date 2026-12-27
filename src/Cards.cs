@@ -175,7 +175,7 @@ public sealed partial class Panel
         }
         map.Children.Add(_ownSpot);
         var frame = new Border { Child = map, Background = Theme.Back, BorderBrush = Theme.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 14, 0), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        _spotName = T("", 12, Text, true); var tip = Words("Click a spot, or drag the numbers there yourself. They work anywhere on the taskbar or the screen, and take the same spot on every monitor."); tip.TextWrapping = TextWrapping.Wrap;
+        _spotName = T("", 12, Text, true); var tip = Words("Click a spot, or drag the numbers there yourself. They work anywhere on the taskbar or the screen. A click here moves them on every monitor, a drag only on that one."); tip.TextWrapping = TextWrapping.Wrap;
         var row = Cols(new[] { MapW + 16, 0 }, frame, new StackPanel { Children = { _spotName, tip } }); row.Margin = new Thickness(0, 6, 0, 8); SetSpot(Spot.Clock);
         return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, T("Position", 13, Text, true), row }, Margin = new Thickness(0, 0, 0, 2) };
     }
