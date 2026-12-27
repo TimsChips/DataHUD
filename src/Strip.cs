@@ -94,6 +94,13 @@ public sealed class Strip : Window
     public event Action<Spot>? Moved;
     Spot _spot = Spot.Clock;
     public Spot Spot { set { _spot = value; if (IsVisible) Place(); } }
+    /// While dragging: the taskbar of the monitor it is over. Zero when the drag is over.
+    public event Action<IntPtr>? Onto;
+    /// Dropped on another monitor.
+    public event Action<IntPtr, Spot>? Crossed;
+    IntPtr _onto; bool _aside;
+    /// Out of the way while the numbers of another monitor are dragged over this one, so they are never there twice.
+    public bool Aside { set { if (value == _aside) return; _aside = value; if (value) Hide(); else Place(); } }
     POINT? _grab; System.Drawing.Rectangle _from; bool _moving, _plate; long _dragged;
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
@@ -104,42 +111,48 @@ public sealed class Strip : Window
     POINT MouseAt(IntPtr l) { var p = new POINT { X = (short)(l.ToInt64() & 0xFFFF), Y = (short)(l.ToInt64() >> 16 & 0xFFFF) }; ClientToScreen(_hwnd, ref p); return p; }
 
     /// The stretch of taskbar the strip can sit on, for its left edge.
-    (double From, double To) Along(RECT b, double k, double w)
+    (double From, double To) Along(RECT b, double k, double w, IntPtr bar)
     {
-        int right = _main && GetWindowRect(FindWindowEx(Bar, IntPtr.Zero, "TrayNotifyWnd", null), out var t) && t.L > b.L ? t.L
-            : !_main && Strips.Edge(Bar) is { } e && e > (b.L + b.R) / 2 && e <= b.R ? e
-            : b.R - (int)((_main ? 230 : 110) * k);
+        bool main = bar == Bar ? _main : Strips.IsMain(bar);
+        double right = main && GetWindowRect(FindWindowEx(bar, IntPtr.Zero, "TrayNotifyWnd", null), out var t) && t.L > b.L ? t.L
+            : !main && Strips.Edge(bar) is { } e && e > (b.L + b.R) / 2 && e <= b.R ? e
+            : b.R - (int)((main ? 230 : 110) * k);
+        right = Logic.End(right, Strips.Taken(bar) ?? new(), Strips.Weather(bar));
         return (b.L + 8 * k, right - 6 * k - w);
     }
 
     /// The part of the screen it can sit on, for its top left corner.
-    (double L, double T, double R, double B) Across(double k, double w, double h)
+    (double L, double T, double R, double B) Across(double k, double w, double h, IntPtr bar)
     {
-        var a = System.Windows.Forms.Screen.FromHandle(Bar).WorkingArea; return (a.Left + 8 * k, a.Top + 8 * k, a.Right - 8 * k - w, a.Bottom - 8 * k - h);
+        var a = System.Windows.Forms.Screen.FromHandle(bar).WorkingArea; return (a.Left + 8 * k, a.Top + 8 * k, a.Right - 8 * k - w, a.Bottom - 8 * k - h);
     }
 
     void Drag(POINT from, POINT to)
     {
         double k = VisualTreeHelper.GetDpi(this).DpiScaleX; int dx = to.X - from.X, dy = to.Y - from.Y;
         if (!_moving && Math.Max(Math.Abs(dx), Math.Abs(dy)) < 8 * k) return; // still a click
-        if (!GetWindowRect(Bar, out var b)) return;
-        _moving = true; _dragged = Environment.TickCount64; Cursor = System.Windows.Input.Cursors.SizeAll; double w = _from.Width, h = _from.Height, x = _from.X + dx, y = _from.Y + dy;
+        if (Strips.BarAt(to.X, to.Y) is var there && there != IntPtr.Zero && there != _onto) { _onto = there; Onto?.Invoke(there); }
+        if (_onto == IntPtr.Zero) _onto = Bar;
+        if (!GetWindowRect(_onto, out var b)) return;
+        _moving = true; _dragged = Environment.TickCount64; Cursor = System.Windows.Input.Cursors.SizeAll; var now = Pixels; // another monitor can have another scale, which makes it bigger or smaller on the way
+        double w = now.Width, h = now.Height, x = to.X - (from.X - _from.X) * w / Math.Max(1, _from.Width), y = to.Y - (from.Y - _from.Y) * h / Math.Max(1, _from.Height);
         if (to.Y >= b.T && to.Y <= b.B)
         {
-            var (lo, hi) = Along(b, k, w); x = Math.Max(lo, Math.Min(hi, x)); Plate(false);
+            var (lo, hi) = Along(b, k, w, _onto); x = Math.Max(lo, Math.Min(hi, x)); Plate(false);
             _spot = new(true, Logic.Share(x, lo, hi, 20 * k, false), 0); Move(x, (b.T + b.B - h) / 2.0, k);
         }
         else
         {
-            var a = Across(k, w, h); x = Math.Max(a.L, Math.Min(a.R, x)); y = Math.Max(a.T, Math.Min(a.B, y)); Plate(true);
+            var a = Across(k, w, h, _onto); x = Math.Max(a.L, Math.Min(a.R, x)); y = Math.Max(a.T, Math.Min(a.B, y)); Plate(true);
             _spot = new(false, Logic.Share(x, a.L, a.R, 20 * k, true), Logic.Share(y, a.T, a.B, 20 * k, false)); Move(x, y, k);
         }
     }
 
     void LetGo()
     {
-        bool moved = _moving; _moving = false; _grab = null; ReleaseCapture(); if (!moved) return;
-        Cursor = null; Place(); var at = _spot; Dispatcher.BeginInvoke(() => Moved?.Invoke(at));
+        bool moved = _moving; var to = _onto; _moving = false; _grab = null; _onto = IntPtr.Zero; ReleaseCapture(); if (!moved) return;
+        Cursor = null; var at = _spot; if (to != IntPtr.Zero && to != Bar) Hide(); else { to = Bar; Place(); }
+        Dispatcher.BeginInvoke(() => { if (to != Bar) Crossed?.Invoke(to, at); else Moved?.Invoke(at); Onto?.Invoke(IntPtr.Zero); });
     }
 
     void Move(double x, double y, double k)
@@ -393,6 +406,7 @@ public sealed class Strip : Window
     public void Place()
     {
         if (_moving) { if (Logic.DragOver(Environment.TickCount64 - _dragged, Held)) LetGo(); return; }
+        if (_aside) return;
         var cover = IntPtr.Zero;
         if (!Wanted || !GetWindowRect(Bar, out var b) || ((cover = Covered(b)) != IntPtr.Zero && !Logic.StaysOver(OverGames, System.Windows.Forms.Screen.AllScreens.Length, OfGame(cover), _hidden))) { if (IsVisible) Hide(); return; }
         if (!IsVisible) Show();
@@ -400,12 +414,12 @@ public sealed class Strip : Window
         var (dx, dy) = Logic.Drift(Environment.TickCount64 / 60000);
         if (_spot.OnBar)
         {
-            var (lo, hi) = Along(b, k, w); if (_spot.X == 1) { FitIn(lo, hi + w, k); hi += w - ActualWidth * k; } else if (_tucked.Count > 0) FitIn(0, 1e9, k);
+            var (lo, hi) = Along(b, k, w, Bar); if (_spot.X == 1) { FitIn(lo, hi + w, k); hi += w - ActualWidth * k; } else if (_tucked.Count > 0) FitIn(0, 1e9, k);
             double x = lo + _spot.X * (hi - lo);
             if (_spot.X == 0) x = Strips.Taken(Bar) is { } taken ? Logic.Gap(lo, hi + w, w, taken) ?? hi : lo; // next to what is already there
             Move(x + (x >= hi ? -dx : dx), (b.T + b.B - h) / 2.0 + dy, k);
         }
-        else { var a = Across(k, w, h); Move(a.L + _spot.X * (a.R - a.L) + (_spot.X == 1 ? -dx : dx), a.T + _spot.Y * (a.B - a.T) + (_spot.Y == 1 ? -dy : dy), k); }
+        else { var a = Across(k, w, h, Bar); Move(a.L + _spot.X * (a.R - a.L) + (_spot.X == 1 ? -dx : dx), a.T + _spot.Y * (a.B - a.T) + (_spot.Y == 1 ? -dy : dy), k); }
         if (!_plate) Look(b);
         for (var up = GetWindow(_hwnd, 3); up != IntPtr.Zero; up = GetWindow(up, 3)) // is the taskbar or the game above us?
             if (up == Bar || up == cover) { SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); break; }

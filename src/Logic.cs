@@ -155,6 +155,17 @@ public static class Logic
         return (show, off.Where(m => !all.Contains(m)).Concat(all.Where(m => !on.Contains(m))).ToList()); // one that isn't connected now keeps its choice
     }
 
+    /// The numbers were dragged to another monitor: they leave the one they came from, and are never on one twice.
+    public static List<string> MoveMonitor(IReadOnlyList<string> all, bool every, ICollection<string> off, string from, string to)
+    {
+        var on = ShowOn(all, every, off); on.Remove(from); if (!on.Contains(to)) on.Add(to);
+        return off.Where(m => !all.Contains(m)).Concat(all.Where(m => !on.Contains(m))).ToList();
+    }
+
+    /// Years behind: a whole number older, like 6.40 when 8.70 is out. Such a version doesn't know newer hardware.
+    public static bool FarBehind(string? have, string? newest) => Major(have) is { } a && Major(newest) is { } b && a < b;
+    static int? Major(string? v) => int.TryParse((v ?? "").Trim().Split('.', ',', '-', ' ')[0], out var n) ? n : null;
+
     /// What people call their monitors, from where they stand in Windows' display settings. Counted from the left when two would get the same name.
     public static List<string> MonitorNames(IReadOnlyList<System.Drawing.Rectangle> all)
     {
@@ -254,6 +265,10 @@ public static class Logic
 
     /// Room on the taskbar left of "right", up to the last button there.
     public static double Room(double from, double right, IEnumerable<(double L, double R)> taken) => right - taken.Where(t => t.L < right && t.R <= right + 12).Select(t => t.R).Append(from).Max();
+
+    /// Where the strip has to end: at the clock, or at the weather when Windows shows that next to the clock.
+    public static double End(double right, IEnumerable<(double L, double R)> taken, (double L, double R)? weather) =>
+        weather is { } w && w.L < right && !taken.Any(t => t.L > w.L + 2 && t.R > w.R && t.L < right) && taken.Any(t => t.R <= w.L + 8) ? w.L : right;
 
     /// Where the panel opens so it doesn't cover the strip: above or below it, or next to it when there is no room.
     public static (double X, double Y) Beside((double X, double Y, double W, double H) room, (double X, double Y, double W, double H) strip, double w, double h)

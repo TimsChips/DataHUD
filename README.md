@@ -11,7 +11,7 @@ A slim strip shows CPU and GPU temperature and load, RAM, FPS and ping. In a gam
 1. Download **DataHUD-Setup.zip** from the [latest release](https://github.com/TimsChips/DataHUD/releases/latest).
 2. Right-click the zip, choose Extract All, and open **DataHUD Setup**.
 3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
-4. Choose Yes when Windows asks for permission: once to install HWiNFO64 and once to set it up.
+4. Choose Yes when Windows asks for permission: once to set up HWiNFO64 and once to install it.
 
 ### Windows Will Probably Warn You Once
 
@@ -113,7 +113,7 @@ Click the pencil to change these:
 - **Cards:** move, hide or change them, and add any sensor.
 - **Theme:** pick one of 40: 20 colors, 8 that move and one for each birthstone. Until you do, DataHUD is dark or light like Windows.
 - **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
-- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Icon on the Taskbar** puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
+- **Taskbar:** choose which numbers show, and where. They fit anywhere on the taskbar or the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
 - **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 
 ![The Light, Mint, Aurora and Sapphire themes](docs/images/themes.png)

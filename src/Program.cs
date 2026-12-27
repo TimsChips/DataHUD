@@ -28,7 +28,7 @@ public static class Program
     static volatile bool _seen, _seenApps; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
     static Panel _panel = null!; static Fun? _fun; static Installer _place = null!; static int _minute;
     static Forms.NotifyIcon _tray = null!;
-    static Forms.ToolStripMenuItem _pin = null!;
+    static Forms.ToolStripMenuItem _pin = null!, _iconLine = null!;
     static bool _fill;
     static DateTime _hiddenAt, _alertedAt;
     static Level? _iconLevel;
@@ -55,7 +55,7 @@ public static class Program
         // Test runs (--shot, --data, --bars) keep to themselves; a normal start replaces a copy from another folder.
         bool normal = shot == null && Arg("--data") == null && Arg("--bars") == null;
         string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName, inst = normal ? me : me + Environment.ProcessId;
-        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit");
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit"); using var iconOn = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".IconOn"); using var iconOff = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".IconOff");
         if (normal) ReplaceOtherCopies(me, quit);
 
         // Starting the app a second time just toggles the panel of the running one.
@@ -111,7 +111,12 @@ public static class Program
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
         }
         void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.Spot = at; }
-        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put; } _panel.SpotChosen += Put;
+        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Spot = Spot.Read(_set.Position); _strip.Moved += Put;
+            _strip.Crossed += (from, to, at) =>
+            {
+                var off = Logic.MoveMonitor(Strips.Monitors().Select(m => m.Id).ToList(), _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>(), from, to);
+                _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null; ShowMonitors(); Put(at);
+            }; } _panel.SpotChosen += Put;
         _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
         _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
         void Size(int v) { _panel.SetTextSize(v); if (_strip != null) _strip.Big = v / 100.0; }
@@ -137,6 +142,7 @@ public static class Program
             Rescue.Break(crash, app.Dispatcher);
         }
 
+        foreach (var (asked, on) in new[] { (iconOn, true), (iconOff, false) }) ThreadPool.RegisterWaitForSingleObject(asked, (_, _) => app.Dispatcher.BeginInvoke(() => _iconLine.Checked = on), null, -1, false); // from Setup's last page
         ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(() => Toggle(true)), null, -1, false);
 
         ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => Leave(app)), null, -1, true);
@@ -338,7 +344,7 @@ public static class Program
     {
         bool Has(string n) => Array.IndexOf(args, n) >= 0;
         if (arg("--apply") is { } old) { SelfUpdate.Apply(old, arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
-        if (arg("--hwinfo") is { } job) { Environment.ExitCode = HwinfoSetup.Run(job == "new", arg("--sid") ?? "", job == "again"); return true; }
+        if (arg("--hwinfo") is { } job) { Environment.ExitCode = job == "first" ? HwinfoSetup.Prepare(arg("--sid") ?? "") : HwinfoSetup.Run(job == "new", arg("--sid") ?? "", job == "again"); return true; }
         if (arg("--ini") is { } ini) { HwinfoSetup.Apply(ini, Has("--had"), Has("--again")); return true; } // developer check
         if (arg("--taskxml") is { } xml) { System.IO.File.WriteAllText(xml, HwinfoSetup.TaskXml(@"C:\Program Files\HWiNFO64\HWiNFO64Launcher.exe", arg("--sid") ?? "")); return true; } // developer check
         string? stopped = arg("--stopped");
@@ -488,7 +494,7 @@ public static class Program
         sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
         sub.Add(start);
-        var button = Option("Show App Icon on Taskbar", _set.TaskbarApp, x => { _set.TaskbarApp = x; AppButton(app, x); _panel.SetWay(Panel.OnTaskbar, x); }, "Puts DataHUD on the taskbar like your other apps, such as File Explorer. Click it to open or close the panel."); bar.DropDownItems.Insert(bar.DropDownItems.IndexOf(hide), button);
+        var button = _iconLine = Option("Show App Icon on Taskbar", _set.TaskbarApp, x => { _set.TaskbarApp = x; AppButton(app, x); _panel.SetWay(Panel.OnTaskbar, x); }, "Puts DataHUD on the taskbar like your other apps, such as File Explorer. Click it to open or close the panel."); items.Insert(items.IndexOf(bar), button); // in the menu itself: one step deeper, people didn't find it
         var icon = new Forms.ToolStripMenuItem("Desktop Shortcut") { Checked = _place.Desktop, ToolTipText = "Puts a DataHUD icon on your desktop. It opens and closes the panel." }; sub.Add(icon);
         void Icon(bool on) { _place.Desktop = on; ShowIcon(); }
         void ShowIcon() { icon.Checked = _place.Desktop; _panel.SetWay(Panel.OnDesktop, icon.Checked); }

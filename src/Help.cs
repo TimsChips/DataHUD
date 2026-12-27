@@ -34,7 +34,16 @@ public static class Hwinfo
         return places.Select(p => Path.Combine(p, "HWiNFO64.EXE")).FirstOrDefault(File.Exists);
     }
 
+    /// The version that is installed, or null.
+    public static string? Version { get { try { return Find() is { } exe ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null; } catch (IOException) { return null; } } }
+
     public static State Check(bool sharing, bool cpuTemp) => sharing ? cpuTemp ? State.Fine : State.NoCpuTemp : Running ? State.NotSharing : Find() != null ? State.Closed : State.Missing;
+
+    public static async Task<bool> CanInstall()
+    {
+        try { using var p = Process.Start(new ProcessStartInfo("winget.exe", "--version") { UseShellExecute = false, CreateNoWindow = true }); if (p != null) await p.WaitForExitAsync(); return p?.ExitCode == 0; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
 
     /// Installs it with Windows' own installer (winget), in a window people can follow and close. Only ever after a click. Null when this PC has no winget.
     public static async Task<bool?> Install(string job = "install --silent")

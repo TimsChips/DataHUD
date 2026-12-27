@@ -10,7 +10,7 @@ Install
 2. Open the new folder and double-click DataHUD Setup.
 3. Choose Install. If you don't have HWiNFO64 yet, choose Install HWiNFO64 on the next page.
    To get it yourself instead, take the installer, not the portable version, and keep the choices it suggests.
-4. Choose Yes when Windows asks for permission: once to install HWiNFO64 and once to set it up.
+4. Choose Yes when Windows asks for permission: once to set up HWiNFO64 and once to install it.
 
 Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
 If you trust the person who sent it, choose More info, then Run anyway.
@@ -31,8 +31,9 @@ What Setup Does
 - Installs DataHUD and starts it with Windows.
 - Offers to install HWiNFO64 with Windows' own installer (winget) if you don't have it. It does so only when you choose
   Install HWiNFO64, or you can get it yourself from its maker. DataHUD gets CPU temperature and FPS from it.
-- Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized.
-  Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
+  If you have one that is years old, Setup offers to replace it with the newest.
+- Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized. You never
+  need to open it. Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
   HWiNFO64 runs as administrator, which it needs to read the sensors.
 
 
@@ -55,7 +56,8 @@ Using It
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
   To choose which monitors show the numbers, or to hide them, right-click them, choose Taskbar Settings and tick them there.
-- Drag the numbers to move them: along the taskbar, or anywhere on the screen.
+- Drag the numbers to move them: along the taskbar, anywhere on the screen, or to another monitor that has a taskbar.
+  They then leave the monitor they came from. To see them on both, tick both under Taskbar Settings.
   By the Clock puts them back. The pencil has the same spots under Taskbar.
 - Can't find the numbers? Right-click the DataHUD icon by the clock, then Taskbar Settings, Bring Numbers Back.
 - Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
@@ -93,7 +95,8 @@ Using It
 - On a small screen the panel scrolls. Esc goes one step back and closes it.
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
 - DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
-  itself only when you choose Update, only with a file signed by its maker. For HWiNFO64 it opens the download page.
+  itself only when you choose Update, only with a file signed by its maker. For HWiNFO64 it opens the download
+  page, or offers to replace one that is years old.
   Right-click the strip to check yourself, or to turn off Check for Updates at Start.
 - The Sessions tab shows the FPS and temperatures of your saved games. Click one to see how it went from start to end,
   what held it back and how it compares with the last time you played it. Games saved by older versions have no charts.
@@ -103,8 +106,8 @@ Using It
   time, and Never Save This Game leaves the game out from now on.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
-- Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Right-click the strip, choose Taskbar
-  Settings and then Show App Icon on Taskbar. Or click the pencil, then Taskbar: there is a Desktop Shortcut too. Both
+- Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Right-click the strip and choose
+  Show App Icon on Taskbar. Setup's last page offers it too. The pencil, then Taskbar, also has a Desktop Shortcut. Both
   open and close the panel. Ctrl+Alt+S does too.
 - When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many. Point at it to see
   which. They come back when there is room. The two temperatures always stay.

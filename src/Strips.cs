@@ -34,6 +34,8 @@ public sealed class Strips
     public string TextColor { set { _ink = value; foreach (var s in _all) s.TextColor = value; } }
     double _big = 1; public double Big { set { _big = value; foreach (var s in _all) s.Big = value; } }
     public event Action<Spot>? Moved;
+    /// The numbers were dragged from one monitor to another.
+    public event Action<string, string, Spot>? Crossed;
     Spot _spot = Spot.Clock;
     static volatile bool _wantGaps; int _ticks;
     /// Taskbars with little room left are looked at every 10 seconds, the others every 30.
@@ -66,7 +68,7 @@ public sealed class Strips
         _wanted = wanted; _overGames = overGames; _every = every; _off = off ?? Array.Empty<string>();
         Sync();
         new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sync(), Dispatcher.CurrentDispatcher).Start();
-        _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); bool all = _wantGaps || _ticks++ % 3 == 0; foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) if (b != IntPtr.Zero && (all || Tight.ContainsKey(b))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
+        _edgeTimer = new Timer(_ => { try { foreach (var b in Others()) FindEdge(b); bool all = _wantGaps || _ticks++ % 3 == 0; foreach (var b in Others().Append(FindWindow("Shell_TrayWnd", null))) if (b != IntPtr.Zero && (all || Tight.ContainsKey(b) || Widgets.ContainsKey(b))) FindTaken(b); } catch (Exception) { } finally { _edgeTimer!.Change(10000, -1); } }, null, 0, -1);
     }
 
     void Sync()
@@ -81,6 +83,8 @@ public sealed class Strips
         {
             var s = new Strip(b, b == main);
             s.Clicked += () => Clicked?.Invoke(s); s.FixClicked += () => FixClicked?.Invoke(s); s.Fixing = _fixing != null; s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(x); s.Spot = _spot;
+            s.Onto += bar => { foreach (var o in _all) if (o != s) o.Aside = o.Bar == bar; };
+            s.Crossed += (to, at) => { _spot = at; foreach (var o in _all) if (o != s) o.Spot = at; Crossed?.Invoke(Id(s.Bar), Id(to), at); };
             s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
             _all.Add(s);
         }
@@ -108,13 +112,25 @@ public sealed class Strips
     /// Where the taskbar has buttons, or null while that isn't known yet.
     public static List<(double L, double R)>? Taken(IntPtr bar) => Buttons.TryGetValue(bar, out var x) ? x : null;
 
+    static readonly ConcurrentDictionary<IntPtr, (double L, double R)> Widgets = new();
+    /// The weather button of Windows. With the app buttons on the left, it sits right next to the clock, and changes its width with the weather.
+    public static (double L, double R)? Weather(IntPtr bar) => Widgets.TryGetValue(bar, out var x) ? x : null;
+
+    /// The taskbar on the monitor at this spot, or zero when that monitor has none.
+    public static IntPtr BarAt(int x, int y)
+    {
+        var there = System.Windows.Forms.Screen.FromPoint(new(x, y)).DeviceName;
+        return Others().Prepend(FindWindow("Shell_TrayWnd", null)).FirstOrDefault(b => b != IntPtr.Zero && System.Windows.Forms.Screen.FromHandle(b).DeviceName == there);
+    }
+    public static bool IsMain(IntPtr bar) => bar == FindWindow("Shell_TrayWnd", null);
+
     static void FindTaken(IntPtr bar)
     {
         try
         {
-            var l = new List<(double L, double R)>();
-            foreach (AutomationElement i in AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))) { var r = i.Current.BoundingRectangle; if (!r.IsEmpty && r.Width > 0) l.Add((r.Left, r.Right)); }
-            Buttons[bar] = l;
+            var l = new List<(double L, double R)>(); (double, double)? weather = null;
+            foreach (AutomationElement i in AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))) { var r = i.Current.BoundingRectangle; if (r.IsEmpty || r.Width <= 0) continue; l.Add((r.Left, r.Right)); if (i.Current.AutomationId == "WidgetsButton") weather = (r.Left, r.Right); }
+            if (weather is { } w) Widgets[bar] = w; else Widgets.TryRemove(bar, out _); Buttons[bar] = l;
         }
         catch (Exception) { } // as below
     }

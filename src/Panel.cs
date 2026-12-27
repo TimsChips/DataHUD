@@ -913,7 +913,8 @@ public sealed partial class Panel : Window
             return Math.Clamp(height / (other + Math.Max(keep, bar + Math.Min(_desk.ExtentHeight, inside))), 0.4, want);
         }
         if (all * 0.94 <= most || body == null) { if (body != null) body.Cap = double.PositiveInfinity; return Math.Clamp(height / all, 0.4, want); }
-        body.Cap = Math.Max(Short, most - rest); return Math.Clamp(height / (rest + body.Cap), 0.4, want);
+        body.Cap = Math.Max(_cardPicker.IsVisible ? 90 : Short, most - rest); // while someone picks a reading for a card, that list is what they look at
+         return Math.Clamp(height / (rest + body.Cap), 0.4, want);
     }
 
     public void Place()

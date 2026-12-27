@@ -61,6 +61,12 @@ public sealed class Installer
         set { try { if (value) { Directory.CreateDirectory(Path.GetDirectoryName(OnDesktop)!); Link(OnDesktop); } else File.Delete(OnDesktop); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { } }
     }
 
+    /// Setup is not the running app, so it asks that one to show or hide its taskbar icon. It may still be starting.
+    public void AskIcon(bool on) => System.Threading.Tasks.Task.Run(() =>
+    {
+        for (int i = 0; i < 40; i++) { if (EventWaitHandle.TryOpenExisting(on ? "DataHUD.IconOn" : "DataHUD.IconOff", out var ask)) { using (ask) ask.Set(); return; } Thread.Sleep(250); }
+    });
+
     /// data is the folder with settings and sessions, when those should go too.
     public void Uninstall(string? data)
     {
@@ -184,7 +190,7 @@ public static class HwinfoSetup
             // HWiNFO saves its settings when it closes, so it has to be closed before they are changed.
             Close(); closed = true;
             if (File.Exists(ini)) File.Copy(ini, ini + ".before-datahud", true);
-            Apply(ini, !fresh, again);
+            Apply(ini, again, again); // from Setup it always comes back minimized: a big window looks like the product people just installed
             if (TaskStarts() is not { } t || !File.Exists(t))
             {
                 string launcher = Path.Combine(folder, "HWiNFO64Launcher.exe");
@@ -196,6 +202,33 @@ public static class HwinfoSetup
         return answer;
     }
 
+    /// Before HWiNFO64 is installed, or a very old one is replaced: puts its settings and startup task in place. Its installer opens it at the end, and without settings that is a big window
+    /// that looks like the product, and that really closes with the X. With them it comes up minimized, and already shares its readings.
+    public static int Prepare(string sid)
+    {
+        try
+        {
+            string folder = Path.GetDirectoryName(Hwinfo.Find()) ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "HWiNFO64"), ini = Path.Combine(folder, "HWiNFO64.INI"); Directory.CreateDirectory(folder);
+            if (Hwinfo.Running) Close(); // it can't be replaced while it runs, and would write its old settings back
+            if (File.Exists(ini)) File.Copy(ini, ini + ".before-datahud", true);
+            Apply(ini, false); if (TaskStarts() is { } t && File.Exists(t)) return Done;
+            Tasks().RegisterTask(Task, TaskXml(Path.Combine(folder, "HWiNFO64.EXE"), sid), 6, null, null, 3, null);
+            return Done;
+        }
+        catch (Exception) { return Failed; } // it is then set up after installing, as for people who already had it
+    }
+
+    /// Permission and settings first, then the install. Got is null when this PC has no winget.
+    public static async System.Threading.Tasks.Task<(bool? Got, int Code)> Get()
+    {
+        if (!await Hwinfo.CanInstall()) return (null, NotInstalled);
+        if (await Ask("first") == NoPermission) return (false, NoPermission);
+        if (await Hwinfo.Install() is not true) return (false, NotInstalled); // after a failed update the old one is still there, and is started again below
+        await System.Threading.Tasks.Task.Delay(2000); // its installer may be opening it
+        if (!Hwinfo.Running) await Hwinfo.Start();
+        return (true, Ready() ? Done : await Ask(true));
+    }
+
     static void Close()
     {
         foreach (var p in Process.GetProcessesByName("HWiNFO64")) using (p) try { p.Kill(); p.WaitForExit(5000); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -203,12 +236,13 @@ public static class HwinfoSetup
     }
 
     /// Starts Run as administrator, after Windows has asked for permission.
-    public static async System.Threading.Tasks.Task<int> Ask(bool fresh, bool again = false)
+    public static async System.Threading.Tasks.Task<int> Ask(bool fresh, bool again = false) => await Ask(fresh ? "new" : again ? "again" : "have");
+    static async System.Threading.Tasks.Task<int> Ask(string job)
     {
         try
         {
             using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
-            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {(fresh ? "new" : again ? "again" : "have")} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--hwinfo {job} --sid {me.User!.Value}") { UseShellExecute = true, Verb = "runas" });
             if (p == null) return Failed;
             await p.WaitForExitAsync(); return p.ExitCode;
         }
