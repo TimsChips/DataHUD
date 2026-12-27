@@ -11,6 +11,7 @@
     <NoWarn>CS0436;CS7022</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="lite/**" />
     <Compile Include="../src/*.cs" Exclude="../src/Program.cs" />
   </ItemGroup>
 </Project>

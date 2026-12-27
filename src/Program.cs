@@ -25,7 +25,7 @@ public static class Program
     static NetMonitor _net = null!;
     static Strips? _strip; static Action<Spot> _put = _ => { };
     static IntPtr _openOn;
-    static volatile bool _seen, _seenApps; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
+    static volatile bool _seen; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
     static Panel _panel = null!; static Fun? _fun; static Installer _place = null!; static int _minute;
     static Forms.NotifyIcon _tray = null!;
     static Forms.ToolStripMenuItem _pin = null!, _iconLine = null!;
@@ -49,7 +49,7 @@ public static class Program
         if (shot == null)
         {
             Rescue.Begin(args);
-            Rescue.Watch(args, folder, () => { if (_tray != null) _tray.Visible = false; _log?.Finish(); });
+            Rescue.Watch(args, folder, () => { if (_tray != null) _tray.Visible = false; _log?.Finish(); _log?.Work.Finish(); });
         }
 
         // Test runs (--shot, --data, --bars) keep to themselves; a normal start replaces a copy from another folder.
@@ -183,7 +183,7 @@ public static class Program
                 {
                     sensors.WantRaw = _seen || _set.Layout?.NeedsRaw == true || Fresh.On; // ready before the All data tab is opened
                     s = sensors.Read(); _net.Fill(s);
-                    if (n % (_seen || _log.Current != null ? 2 : Power.OnBattery ? 15 : 5) == 0) apps = mon.Read(_seenApps); // GPU per app is slower to read, so only when shown
+                    if (n % (_seen || _log.Current != null ? 2 : Power.OnBattery ? 15 : 5) == 0) apps = mon.Read(true);
                 } catch (Exception) { continue; } // skip one bad second, keep running
                 var a = apps; var raw = sensors.LastRaw;
                 app.Dispatcher.BeginInvoke(() => OnSample(s, a, raw));
@@ -231,7 +231,7 @@ public static class Program
             t.Start();
         }
         app.Run();
-        if (shot == null) { _log.Finish(); _fun?.Save(); Carry.Save(folder, History, _panel.PeakShape, _panel.Peaks); }
+        if (shot == null) { _log.Finish(); _log.Work.Finish(); _fun?.Save(); Carry.Save(folder, History, _panel.PeakShape, _panel.Peaks); }
         _tray.Visible = false; _tray.Dispose();
     }
 
@@ -261,7 +261,7 @@ public static class Program
         Reach.Total++; if (History.Count > Reach.Longest) History.RemoveAt(0);
         var v = Logic.Blame(Logic.Judge(History.TakeLast(5).ToList()), apps);
         Panel.KeepDeep(History.Count); var all = Panel.Active.ToList(); var open = all.Where(p => p.IsVisible).ToList();
-        _seen = open.Count > 0; _seenApps = open.Any(p => p.Shown == 3);
+        _seen = open.Count > 0;
         foreach (var p in open)
         {
             if (p.Shown == 3) p.ShowApps(apps, s);
@@ -280,7 +280,7 @@ public static class Program
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
         _net.Games = _games.Where((g, i) => i == 0 || _played.Contains(g)).ToArray();
         bool game = Strip.GameInFront(); _panel.Scene.Paused = (game || Power.OnBattery) && !_shotMode; // on battery a moving theme stands still
-        if (!_shotMode) _log.Add(s, v, front, DateTime.Now, apps, game);
+        if (!_shotMode) { _log.Add(s, v, front, DateTime.Now, apps, game); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || _played.Contains(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
         _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
         if (!_watch.On) _log.Forgive(); // the game that shouldn't be saved has closed
         foreach (var p in open) if (p.Shown == 4) p.ShowSessions(_log);
@@ -508,7 +508,7 @@ public static class Program
         sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
         Line();
         sub.Add(Option("Overheating Alert", _set.AlertHot, x => _set.AlertHot = x, "A Windows notification when something stays too hot for 10 seconds. At most one every 5 minutes."));
-        var keep = Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."); sub.Add(keep); _log.KeepAsked += x => keep.Checked = x;
+        var keep = Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab. Other apps that work your PC hard are saved there too, under Heavy Apps.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."); sub.Add(keep); _log.KeepAsked += x => keep.Checked = x;
         sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nIf a game's ping can't be read, as in Valorant and many other shooters, it shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.\nWhile pings get lost or jump around, it says PING LOSS or PING SPIKES."));
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();

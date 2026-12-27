@@ -22,7 +22,7 @@ public record AppUse(string Name, double Cpu, double Ram, double Gpu, int Count 
 public sealed class AppMonitor
 {
     Dictionary<(long pid, long born), long> _cpu = new();
-    Dictionary<string, CounterSample> _gpu = new();
+    IntPtr _gpu, _use; bool _noGpu;
     long _time;
     IntPtr _buf = Marshal.AllocHGlobal(1 << 20);
     int _size = 1 << 20;
@@ -130,24 +130,15 @@ public sealed class AppMonitor
 
     Dictionary<string, double> ReadGpu(Dictionary<long, string> names)
     {
+        // pid_1234_luid_0x.._0x.._phys_0_eng_0_engtype_3D: one number for each process and part of the card.
         var engines = new Dictionary<(string app, string engine), double>();
-        try
+        if (_gpu == IntPtr.Zero) { if (_noGpu || Perf.PdhOpenQuery(null, IntPtr.Zero, out _gpu) != 0) return new(); _noGpu = Perf.PdhAddEnglishCounter(_gpu, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out _use) != 0; }
+        if (_noGpu || Perf.PdhCollectQueryData(_gpu) != 0) return new();
+        Perf.Values(_use, (name, v) =>
         {
-            var data = new PerformanceCounterCategory("GPU Engine").ReadCategory()["Utilization Percentage"];
-            var now = new Dictionary<string, CounterSample>();
-            if (data != null)
-                foreach (InstanceData d in data.Values)
-                {
-                    now[d.InstanceName] = d.Sample; // pid_1234_luid_0x.._0x.._phys_0_eng_0_engtype_3D
-                    if (!_gpu.TryGetValue(d.InstanceName, out var old)) continue;
-                    var parts = d.InstanceName.Split('_', 3);
-                    if (parts.Length < 3 || !long.TryParse(parts[1], out long pid) || !names.TryGetValue(pid, out var app)) continue;
-                    var k = (app, parts[2]);
-                    engines[k] = engines.GetValueOrDefault(k) + CounterSample.Calculate(old, d.Sample);
-                }
-            _gpu = now;
-        }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { }
+            var parts = name.Split('_', 3); if (parts.Length < 3 || !long.TryParse(parts[1], out long pid) || !names.TryGetValue(pid, out var app)) return;
+            var k = (app, parts[2]); engines[k] = engines.GetValueOrDefault(k) + v;
+        });
         return engines.GroupBy(x => x.Key.app).ToDictionary(g => g.Key, g => Math.Clamp(g.Max(x => x.Value), 0, 100));
     }
 

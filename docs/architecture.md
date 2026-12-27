@@ -27,13 +27,25 @@ No readings, game history or settings leave the PC. The last hour of readings is
 
 The fingerprint comes from GitHub too, so it doesn't protect against someone taking over the account. The signature does: without the maker's private key, a changed release is refused.
 
+## DataHUD Lite
+
+Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the taskbar measuring (`Bars.cs`), the HWiNFO64 setup and the graphics card reading (`Gpu.cs`) with the full version, so a fix there reaches both.
+
+- **Small because of what it doesn't bring.** It runs on the .NET Framework 4.8 that is part of Windows and draws with Windows' own GDI+. Nothing is downloaded besides the program itself.
+- **Graphics card.** It asks Windows, the way Task Manager does: temperature and clock from the graphics kernel (`D3DKMTQueryAdapterInfo`), load and memory from the performance counters. That works for every maker without a maker's library. NVIDIA's own library gave the same numbers, but took about 17 MB of memory. The full version uses the same way for AMD and Intel cards while HWiNFO64 is closed.
+- **CPU temperature and FPS** come from HWiNFO64 when it is open. Windows doesn't share either with ordinary programs. Without it, Lite leaves them out instead of showing blanks.
+- **Updates** work like the full version's, with `DataHUD-Lite.zip`. Its signature is made over the words "DataHUD Lite", the version and the SHA-256, so neither program can be passed off as the other.
+- **Side by side.** When the full DataHUD is open, Lite hides its numbers.
+
 ## Where Things Are
 
 | File | What it does |
 | --- | --- |
 | `Sensors.cs` | Reads HWiNFO64, NVIDIA and Windows |
 | `Logic.cs` | Heat, bottleneck, version and sorting rules |
-| `Strip.cs`, `Strips.cs` | The strips of numbers and where they sit |
+| `Gpu.cs` | Graphics cards of every maker, read through Windows. Shared with Lite |
+| `Strip.cs`, `Strips.cs` | The strips of numbers |
+| `Bars.cs` | Where taskbars, app buttons, the weather and the clock are. Shared with Lite |
 | `Panel.cs` and the tab files | The panel |
 | `Views.cs`, `Traces.cs` | Glance, Look and Inspect, and the larger charts of Inspect |
 | `Inspect.cs` | The nine tabs of Inspect |
@@ -52,9 +64,12 @@ The fingerprint comes from GitHub too, so it doesn't protect against someone tak
 | `Since.cs` | Lowest, average and highest since Reset Readings |
 | `Reach.cs` | How far back the charts go, up to an hour |
 | `Theme.cs`, `Scene.cs` | The themes, and what moves behind the cards |
+| `HeavyApps.cs` | Notices other programs that keep the CPU or graphics card busy, saves them to `heavy apps.jsonl`, and shows them on Sessions |
 | `SessionLog.cs` | Notices games and saves their numbers, unless Save Game History is off |
 | `Updates.cs`, `SelfUpdate.cs` | Updates of HWiNFO64 and DataHUD |
-| `Installer.cs`, `SetupWindow.cs` | Install, uninstall and HWiNFO64 setup |
+| `Installer.cs`, `SetupWindow.cs` | Install and uninstall |
+| `Hwinfo.cs`, `HwinfoSetup.cs` | Finds, installs and sets up HWiNFO64. Shared with Lite |
+| `GameNames.cs` | Programs that draw frames but are no games. Shared with Lite |
 | `Carry.cs` | Keeps charts and peaks across an update or a quick restart |
 | `GameList.cs` | Manage Games: which games are saved, and deleting them |
 | `Plays.cs` | The details of a saved game, and Your Games |
@@ -64,12 +79,14 @@ The fingerprint comes from GitHub too, so it doesn't protect against someone tak
 | `Fun.cs`, `FunBox.cs` | Fun, which is off until someone turns it on |
 | `Critters.cs`, `Romp.cs`, `Gags.cs` | The animals and their acts, how they get around the panel and to the taskbar, and the shenanigans |
 | `Rescue.cs` | Reopens after a crash, up to three times in ten minutes |
+| `lite/` | DataHUD Lite |
 
 ## Known Gaps
 
 - The app isn't signed, so Windows warns when it is first opened.
 - Crashes inside native Windows or driver code aren't caught.
-- Intel processors and AMD cards were simulated, not tried on a real PC.
+- Intel processors, Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
+- Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Lite then shows it only with HWiNFO64.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.
 - The game server is found only for games that use TCP or name the server in their log. Windows doesn't keep the address for UDP, which most shooters use. For those DataHUD shows no game ping, because the connections it can see lead to login, lobby or chat servers.

@@ -1,4 +1,4 @@
-# Builds DataHUD from this code and runs its checks. It publishes nothing; releases are made by hand.
+# Builds DataHUD and DataHUD Lite from this code and runs its checks. It publishes nothing; releases are made by hand.
 name: Build
 
 on:
@@ -35,7 +35,7 @@ jobs:
         run: ./tools/check.ps1
 
   build:
-    name: Build the download
+    name: Build the downloads
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

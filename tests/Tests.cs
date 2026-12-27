@@ -320,4 +320,23 @@ C("glance words",Logic.HeatWord(50,80,92).Item1=="Nice and Cool"&&Logic.HeatWord
   C("processes sort and search",ProcList.Pick(all,"",p=>p.Cpu,false).Select(p=>p.Id).SequenceEqual(new long[]{9,3,5})&&ProcList.Pick(all," CHR ",p=>p.Cpu,false).Count==1&&ProcList.Pick(all,"5",p=>p.Cpu,true).Single().Id==5);
   C("priorities use Windows' words",DeepReader.Priority(8)=="Normal"&&DeepReader.Priority(6)=="Below Normal"&&DeepReader.Priority(13)=="High"&&DeepReader.Priority(24)=="Realtime"&&DeepReader.Priority(4)=="Low");
   C("rates stay short",Panel.Many(43512).n=="43.5"&&Panel.Many(43512).u=="K/s"&&Panel.Many(0).n=="0"&&Panel.Many(2.04).n=="2.0"&&Panel.Many(2.5e6).u=="M/s"); }
+{ string d=System.IO.Path.Combine(args[0],"notgames"); System.IO.Directory.CreateDirectory(d); var g=new SessionLog(d); var at=new DateTime(2026,1,5);
+  bool Starts(string app,string? draws){ g.Finish(); for(int i=0;i<12;i++) g.Add(N(gpu:90) with{Fps=60,Drawing=draws},new(Level.Good,"x",""),app,at.AddSeconds(i)); bool on=g.Current!=null; g.Finish(); return on; }
+  C("code and nothing in front are no games",!Starts("python",null)&&!Starts("Idle",null)&&!Starts("rider64",null)&&!Starts("Cursor","Cursor"));
+  C("only the program that draws is the game",!Starts("SomeTool","Game")&&Starts("Game","Game")&&Starts("Game",null)); System.IO.Directory.Delete(d,true); }
+{ string d=System.IO.Path.Combine(args[0],"heavy"); System.IO.Directory.CreateDirectory(d); var h=new HeavyLog(d); var at=new DateTime(2026,1,5,9,0,0); int sec=0; Func<string,bool> nope=_=>false;
+  void Works(int secs,Func<string,bool> skip,params AppUse[] a){ for(int i=0;i<secs;i++) h.Add(a,N(ct:70,gt:55),at.AddSeconds(sec++),skip); }
+  var py=new AppUse("python",50,3,80); var idle=new AppUse("python",0.5,3,0); var web=new AppUse("chrome",HeavyLog.CpuHard+5,2,0); var quiet=new AppUse("notepad",1,0.1,0);
+  Works(50,nope,py,quiet); C("a short burst is nothing",h.Now.Count==0); Works(30,nope,idle,quiet); C("and is forgotten",h.Now.Count==0&&h.Past.Count==0);
+  Works(300,nope,py,web,quiet); C("two at once, not the quiet one",h.Now.Select(w=>w.App).OrderBy(x=>x).SequenceEqual(new[]{"chrome","python"}));
+  Works(60,nope,idle,quiet); C("a pause doesn't end it",h.Now.Count==2); Works(90,nope,idle,quiet); C("two quiet minutes end it",h.Now.Count==0&&h.Past.Count==2);
+  var w1=h.Past.First(w=>w.App=="python"); C("its numbers",Math.Abs(w1.AvgCpu-50)<4&&Math.Abs(w1.AvgGpu-80)<5&&w1.MaxRam==3&&w1.HotCpu==70&&w1.HotGpu==55&&w1.Minutes is >4.9 and <5.2&&w1.Trail!.Whole);
+  C("saved and read again",new HeavyLog(d).Past.Count==2&&new HeavyLog(d).Past.Any(w=>w.App=="python"&&w.Trail is {Whole:true}));
+  Works(200,a=>a=="python",py); C("games and never saved ones are left out",h.Now.Count==0); Works(100,nope,new AppUse("dwm",60,1,60),new AppUse("DataHUD",60,1,60)); C("Windows and DataHUD itself are left out",h.Now.Count==0);
+  Works(100,nope,py); h.Finish(); C("closing DataHUD saves it",h.Past.Count==3&&h.Now.Count==0); Works(100,nope,py); h.Keep=false; Works(5,nope,py); h.Finish(); C("off saves nothing",h.Past.Count==3); h.Keep=true;
+  var gone=h.Past[0]; C("one deleted",h.Delete(gone,false)&&h.Past.Count==2&&new HeavyLog(d).Past.Count==2); Works(100,nope,py); at=at.AddDays(-2); Works(5,nope,quiet); C("the clock set back ends it",h.Now.Count==0); 
+  string f=System.IO.Path.Combine(d,"heavy apps.jsonl"); System.IO.File.AppendAllText(f,"not json\n{}\n{\"App\":\"x\",\"Start\":\"2026-01-02T00:00:00\",\"End\":\"2026-01-01T00:00:00\"}\nnull\n"); int ok=h.Past.Count; C("broken lines are skipped",new HeavyLog(d).Past.Count==ok);
+  System.IO.File.WriteAllLines(f,Enumerable.Range(0,HeavyLog.Most+200).Select(i=>$"{{\"App\":\"a{i}\",\"Start\":\"2026-01-02T00:00:00\",\"End\":\"2026-01-02T01:00:00\"}}")); var lots=new HeavyLog(d); C("the oldest go",lots.Past.Count==HeavyLog.Most&&lots.Past[^1].App=="a"+(HeavyLog.Most+199)&&System.IO.File.ReadAllLines(f).Length==HeavyLog.Most);
+  C("all deleted",lots.Delete(null,false)&&new HeavyLog(d).Past.Count==0); System.IO.Directory.Delete(d,true); }
+{ var m=new AppMonitor(); m.Read(true); System.Threading.Thread.Sleep(1100); var clock=System.Diagnostics.Stopwatch.StartNew(); var a=m.Read(true); C("reads every program",a.Count>20&&a.All(x=>x.Gpu is >=0 and <=100&&x.Cpu>=0)); Console.WriteLine($"programs read in {clock.ElapsedMilliseconds} ms, busiest on the graphics card: {a.MaxBy(x=>x.Gpu)}"); }
 Console.WriteLine("failures "+bad);

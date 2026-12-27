@@ -51,7 +51,7 @@ public sealed class Sensors
     readonly string _map;
     readonly Counters _cpu = new("Processor Information"), _disk = new("PhysicalDisk"); readonly string[] _cores, _idle;
     readonly double _baseMhz;
-    IntPtr _gpu; int _gpuMisses;
+    IntPtr _gpu; int _gpuMisses; Gpu? _windows;
     double? _vramTotal;
     readonly Dictionary<string, (long rx, long tx)> _net = new();
     long _netTime;
@@ -93,6 +93,8 @@ public sealed class Sensors
         ReadGpu(s); ReadNet(s);
         var raw = new List<Raw>();
         ReadHwinfo(s, raw);
+        // An AMD or Intel card while HWiNFO64 is closed: Windows knows the main numbers too. Not on battery, so the card can sleep.
+        if (_gpu == IntPtr.Zero && s.GpuTemp == null && s.GpuLoad == null && !Power.OnBattery) (_windows ??= new()).Read(s);
         LastRaw = raw;
         return s;
     }

@@ -27,12 +27,7 @@ public sealed class Session
 /// A session starts after 10 s of real graphics load (or on request) and ends 2 minutes after the game was last in front.
 public sealed class SessionLog
 {
-    public static bool IsGame(string app) => !NotGames.Contains(app);
-    static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
-    { "", "explorer", "chrome", "msedge", "firefox", "brave", "opera", "discord", "claude", "code", "steam", "steamwebhelper",
-      "DataHUD", "HWiNFO64", "FanControl", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost", "WindowsTerminal", "powershell", "LockApp", "vlc",
-      "obs64", "Spotify", "mpv", "mpc-hc64", "vivaldi", "librewolf", "zen", "Taskmgr", "SystemSettings", "ApplicationFrameHost", "Photos", "DataHUD Setup",
-      "SnippingTool", "ScreenClippingHost", "ScreenSketch", "TextInputHost", "Notepad", "mspaint", "CalculatorApp", "winword", "excel", "powerpnt", "outlook", "olk", "ms-teams", "slack" };
+    public static bool IsGame(string app) => GameNames.IsGame(app);
     readonly string _file;
     readonly Dictionary<string, double> _others = new();
     int _seconds;
@@ -46,13 +41,15 @@ public sealed class SessionLog
     public List<Session> Past { get; } = new();
     public Session? Current { get; private set; }
 
+    /// Programs that are no games but work the PC hard. The same switch and Never list count for them.
+    public HeavyLog Work { get; }
     bool _keep = true;
     /// Whether games are saved. When off, a game is still followed, because game windows open with it, but nothing is written or listed.
     /// Turned on during a game, it counts from that moment.
     public bool Keep
     {
         get => _keep;
-        set { if (value && !_keep && Current is { } c) { Current = null; Begin(c.App, c.End); } _keep = value; }
+        set { if (value && !_keep && Current is { } c) { Current = null; Begin(c.App, c.End); } _keep = Work.Keep = value; }
     }
     readonly HashSet<string> _never = new(StringComparer.OrdinalIgnoreCase);
     /// Games that are never saved. Like with Keep, they are still followed.
@@ -86,7 +83,7 @@ public sealed class SessionLog
 
     public SessionLog(string folder)
     {
-        _file = Path.Combine(folder, "sessions.jsonl");
+        _file = Path.Combine(folder, "sessions.jsonl"); Work = new HeavyLog(folder);
         try { if (!File.Exists(_file) && File.Exists(_file + ".new")) File.Move(_file + ".new", _file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stopped halfway through Delete
         if (!File.Exists(_file)) return;
         foreach (var line in File.ReadLines(_file))
@@ -99,7 +96,8 @@ public sealed class SessionLog
         if (Current == null)
         {
             // Light games barely load a fast card, so being full screen or saved before counts too.
-            bool game = s.Fps > 0 && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !NotGames.Contains(app) && app != Skipped;
+            // When HWiNFO64 names the program that draws, no other one can be the game.
+            bool game = s.Fps > 0 && (string.IsNullOrEmpty(s.Drawing) || string.Equals(s.Drawing, app, StringComparison.OrdinalIgnoreCase)) && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !GameNames.NotGames.Contains(app) && app != Skipped;
             _warm = game && app == _candidate ? _warm + 1 : game ? 1 : 0;
             _candidate = app;
             if (_warm < 10) return;

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Uses the .NET Framework 4.8 that is part of Windows, straight from its folder, so the download holds nothing but DataHUD Lite itself. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <Net>$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</Net>
+    <FrameworkPathOverride>$(Net)</FrameworkPathOverride>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateSupportedRuntime>true</GenerateSupportedRuntime>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <AppConfig></AppConfig>
+    <AssemblyName>DataHUD Lite</AssemblyName>
+    <RootNamespace>DataHUD</RootNamespace>
+    <AssemblyTitle>DataHUD Lite</AssemblyTitle>
+    <Product>DataHUD Lite</Product>
+    <Company>DataHUD</Company>
+    <Version>1.1.0</Version>
+    <ApplicationIcon>..\src\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$(MSBuildProjectDirectory)=/lite</PathMap>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <NoWarn>$(NoWarn);MSB3270;MSB3644;CS8632;CS0436;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\src\Logic.cs;..\src\Bars.cs;..\src\Hwinfo.cs;..\src\HwinfoSetup.cs;..\src\PingStats.cs;..\src\GameNames.cs;..\src\Gpu.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(Net)\System.dll;$(Net)\System.Core.dll;$(Net)\System.Drawing.dll;$(Net)\System.Windows.Forms.dll;$(Net)\System.Xml.dll;$(Net)\System.Xml.Linq.dll;$(Net)\System.Runtime.Serialization.dll;$(Net)\System.IO.Compression.dll;$(Net)\System.IO.Compression.FileSystem.dll;$(Net)\Microsoft.CSharp.dll;$(Net)\WPF\UIAutomationClient.dll;$(Net)\WPF\UIAutomationTypes.dll;$(Net)\WPF\WindowsBase.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

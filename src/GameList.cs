@@ -16,7 +16,7 @@ public sealed partial class Panel
     public void ManageGames(SessionLog log, bool on)
     {
         if (on) { Customize(false); ChooseView(View.Look); Select(4); }
-        _managing = on; _deleting = _failed = null; _sessionsShown = null; ShowSessions(log); if (on) _sessionsView.ScrollToTop();
+        _managing = on; _heavy = false; _deleting = _failed = null; _sessionsShown = null; ShowSessions(log); if (on) _sessionsView.ScrollToTop();
     }
 
     UIElement GameList(SessionLog log)

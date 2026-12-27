@@ -453,6 +453,7 @@ public sealed partial class Panel : Window
             else if (a[0] == "jump") Jump(a[1]);
             else if (a[0] == "raw") Raws(a[1]);
             else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "manage" && _sessionsView.Tag is SessionLog known) { ManageGames(known, a[1] == "1"); if (a.Length > 2) { _deleting = a[2]; _sessionsShown = null; ShowSessions(known); } }
+            else if (a[0] == "heavy") { _heavy = true; _openNewest = a.Length > 1 && a[1] == "open"; _sessionsShown = null; if (_sessionsView.Tag is SessionLog its) ShowSessions(its); }
             else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
             else if (a[0] == "goback") GoBack();
             else if (a[0] == "fun") FunChosen?.Invoke(a[1].Replace('_', ' ')); else if (a[0] == "send") Critters.Send(a[1].Replace('_', ' ')); else if (a[0] == "poke") Critters.PokeFirst(); else if (a[0] == "play") Critters.Play(a[1], new[] { "Hamster" }); else if (a[0] == "gallery") Critters.Gallery(); else if (a[0] == "play" && _sessionsView.Tag is SessionLog plays) OpenPlay(plays.Past[^int.Parse(a[1])].Start, plays);
@@ -807,13 +808,14 @@ public sealed partial class Panel : Window
             string list = $"manage|{log.Keep}|{_deleting}|{_failed}|{string.Join(",", log.Never)}|{log.Past.Count}|{log.Current?.App}"; if (list == _sessionsShown) return;
             _sessionsShown = list; _playing = null; _sessions.Children.Clear(); _sessions.Children.Add(GameList(log)); return;
         }
+        if (_heavy) { ShowWork(log); return; }
         // Rebuilding closes an open tooltip, so only do it when something shown has changed.
         static string Say(Session s) => $"{s.Start:s} {(s.End - s.Start).TotalMinutes:0} {s.AvgFps:0} {s.UsualLow:0} {s.WorstLow:0} {s.MaxCpu:0} {s.MaxGpu:0} {s.MainLimit} {s.Background} {s.Events.Count}";
         bool playing = log.Current != null && all.Count > 0 && all[0] == log.Current; string game = playing ? Say(all[0]) : "";
         string now = $"{_openPlay:s}|{_onlyGame}|{log.Never.Count}|{Degrees.Unit}|{log.Keep}|{playing}|{all.Count}|{_sessionsMost}|{(all.Count > 0 ? all[playing ? Math.Min(1, all.Count - 1) : 0].Start : default):s}";
         if (now == _sessionsShown && playing && game != _playingShown && _playing is { } old && _sessions.Children.IndexOf(old) is >= 0 and var at) { _sessions.Children.RemoveAt(at); _sessions.Children.Insert(at, _playing = Game(all[0], true)); _playingShown = game; return; }
         if (now == _sessionsShown) return;
-        _sessionsShown = now; _playingShown = game; _playing = null; _sessions.Children.Clear();
+        _sessionsShown = now; _playingShown = game; _playing = null; _sessions.Children.Clear(); _sessions.Children.Add(Halves(log));
         if (all.Count == 0)
         {
             var p = Box();
@@ -867,7 +869,7 @@ public sealed partial class Panel : Window
     void OpenPlay(DateTime? start, SessionLog log) { _openPlay = start; _sessionsShown = null; ShowSessions(log); }
 
     /// Adds older games once the end of the list comes into view.
-    void MoreSessions(SessionLog log) { if (_sessionsView.VerticalOffset > 0 && _sessionsView.VerticalOffset >= _sessionsView.ScrollableHeight - 200 && log.Past.Count + 1 > _sessionsMost) { _sessionsMost += SessionStep; ShowSessions(log); } }
+    void MoreSessions(SessionLog log) { if (_sessionsView.VerticalOffset > 0 && _sessionsView.VerticalOffset >= _sessionsView.ScrollableHeight - 200 && (_heavy ? log.Work.Past.Count : log.Past.Count) + 1 > _sessionsMost) { _sessionsMost += SessionStep; ShowSessions(log); } }
 
     /// Raised when the readings start fresh, so the history and ping stats are cleared too.
     public event Action? ReadingsReset;

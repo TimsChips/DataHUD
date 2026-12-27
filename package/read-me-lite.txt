@@ -1,0 +1,56 @@
+DataHUD Lite
+------------
+The small version of DataHUD: your PC's most important numbers on the Windows taskbar, and one card with
+the last five minutes. It is made for people who want the numbers and nothing else.
+
+
+Install
+-------
+1. Right-click the zip and choose Extract All.
+2. Open the new folder and double-click DataHUD Lite.
+3. Choose Install. That's all: it uses the .NET that is already part of Windows.
+
+Windows may warn about an unknown publisher, because this is a homemade app and isn't signed.
+If you trust the person who sent it, choose More info, then Run anyway.
+If your antivirus blocks DataHUD Lite, leave it blocked and don't turn your antivirus off.
+
+You need 64-bit Windows 11, or Windows 10 from version 1903 on.
+
+
+What It Shows
+-------------
+Right away: GPU temperature, CPU and GPU load, RAM, video memory and internet ping.
+CPU temperature and FPS: Windows doesn't share these. A separate free program called HWiNFO64 reads them.
+Tick the box in Setup, or click Show CPU Temperature and FPS later. Windows asks for permission once, and
+HWiNFO64 then starts with Windows, minimized. If you already have it with sharing on, DataHUD Lite finds it by itself.
+Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Then only their load shows.
+
+
+Using It
+--------
+- Click the numbers: open or close the card. Point at a number to see what it means.
+- Click the small arrow: hide or show the numbers. A soft glow stays, and turns yellow, orange or red with the heat.
+- Drag the numbers along the taskbar to move them. Put Numbers by the Clock in the menu brings them back.
+- Right-click for the menu: which numbers and monitors to use, Fahrenheit, Start with Windows, updates.
+- When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many.
+- With one monitor the numbers stay on top of full-screen games. Show over Full-Screen Games changes that.
+- If the taskbar says CLICK TO RESTART HWINFO64, click it. The free HWiNFO64 stops sharing after 12 hours.
+- If the full DataHUD is open too, DataHUD Lite hides until you close it.
+
+
+Want More?
+----------
+The full DataHUD adds game history, every sensor, per-app use, disks, themes, alerts and much more.
+Get it at https://github.com/TimsChips/DataHUD/releases
+
+
+Privacy
+-------
+DataHUD Lite only reads. It pings 1.1.1.1 every 2 seconds and asks GitHub once a day for a newer version. You can turn
+off both in the menu. Nothing about you or your PC is sent anywhere. It installs updates only when you click Update,
+and only files signed by its maker. Its settings are in Documents\DataHUD Lite.
+
+
+Uninstall
+---------
+Windows Settings > Apps > Installed apps > DataHUD Lite > Uninstall. HWiNFO64 is removed separately in the same list.

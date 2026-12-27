@@ -25,6 +25,8 @@ The newest version is always at https://github.com/TimsChips/DataHUD/releases
 
 You need 64-bit Windows 10 or 11 and an internet connection.
 
+Want only the numbers, with less memory? DataHUD Lite is a separate, much smaller download on the same page.
+
 
 What Setup Does
 ---------------
@@ -108,6 +110,10 @@ Using It
   Manage Games on that tab lists every game, with a check mark for each one that is saved. Uncheck a game to never save it,
   or delete what was saved of it. While you play, Stop Saving This Game in the right-click menu leaves out just this
   time, and Never Save This Game leaves the game out from now on.
+- Heavy Apps, next to Games on the Sessions tab, lists other apps that worked your PC hard for a minute or more:
+  a script, a build, a video export or a browser gone wild. It shows how long, how much CPU, GPU and RAM, and how hot
+  your PC got. Click one for its charts, to delete it, or to never save that app. DataHUD only shows it: it never
+  closes or slows an app. Save Game History turns this off too.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
 - Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Right-click the strip and choose
@@ -172,6 +178,8 @@ When it starts and once a day it asks GitHub for the newest DataHUD, and
 Windows' own installer (winget) for the newest HWiNFO64. You can turn off both in the right-click menu.
 Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures and the busiest
 other app. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
+Heavy Apps are kept there too: the app's name, when it ran, how much it used and the temperatures. The Heavy Apps
+part of Sessions deletes them.
 
 DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64
 supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.

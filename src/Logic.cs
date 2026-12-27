@@ -56,11 +56,11 @@ public static class Logic
     public static List<Level[]> Story(IReadOnlyList<Sample> h)
     {
         var raw = h.Select(Events).ToList();
-        var o = new List<Level[]>(raw.Count); Span<Level> near = stackalloc Level[5];
+        var o = new List<Level[]>(raw.Count); var near = new Level[5];
         for (int i = 0; i < raw.Count; i++)
         {
             var e = (Level[])raw[i].Clone(); int from = Math.Max(0, i - 2), n = Math.Min(raw.Count - 1, i + 2) - from + 1;
-            for (int k = 0; k <= 4; k++) { for (int j = 0; j < n; j++) near[j] = raw[from + j][k]; near[..n].Sort(); e[k] = near[(n - 1) / 2]; }
+            for (int k = 0; k <= 4; k++) { for (int j = 0; j < n; j++) near[j] = raw[from + j][k]; Array.Sort(near, 0, n); e[k] = near[(n - 1) / 2]; }
             o.Add(e);
         }
         return o;
@@ -489,7 +489,7 @@ public static class Logic
             return new(Level.Hot, "CPU is Throttling", "Slowing itself down to cool off.");
         if (s.Count(x => x.GpuThrottle) >= half)
             return new(Level.Hot, "GPU is Throttling", "Slowing itself down to cool off.");
-        if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, "+ (cpuT < CpuLimit ? "close to" : "at") + $" its {LimitText} limit.");
+        if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, "+ (cpuT < CpuLimit ? "close to" : "at") + $" its limit of {LimitText}.");
         if (gpuT >= GpuHot) return new(Level.Hot, "GPU is Overheating", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
         if (A(x => x.GpuMemTemp) >= VramHot) return new(Level.Hot, "Video Memory is Overheating", "Check the graphics card's airflow.");
         if (cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");

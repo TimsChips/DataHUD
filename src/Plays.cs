@@ -86,6 +86,7 @@ public sealed class TrailChart : FrameworkElement
     readonly (string name, IReadOnlyList<short> v, Brush c)[] _lines; readonly double _minutes, _min, _max; readonly string _unit; double _at = -1;
     readonly Func<double, double> _show;
 
+    public TrailChart(double minutes, string unit, params (string name, IReadOnlyList<short> v, Brush c)[] lines) : this(minutes, false, lines) => _unit = unit;
     public TrailChart(double minutes, bool heat, params (string name, IReadOnlyList<short> v, Brush c)[] lines)
     {
         _lines = lines; _minutes = minutes; Height = 92; _show = heat ? c => Degrees.Show(c) : x => x; _unit = heat ? "°" : " FPS";
