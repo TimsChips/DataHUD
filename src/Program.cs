@@ -263,7 +263,7 @@ public static class Program
         Bios.Before = _set.Starts ?? new(); Bios.Found = s => app.Dispatcher.BeginInvoke(() => { if (Bios.With(_set.Starts, s) is { } l) { Bios.Before = _set.Starts = l; _set.Save(); } });
         System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ => Bios.Look());
         System.Threading.Tasks.Task.Delay(15_000).ContinueWith(_ => app.Dispatcher.BeginInvoke(() => Hurry(false))); // also when nothing could be read
-        _shared = new(folder); _panel.TakeShared(_shared, () => { lock (_log.Past) return _log.Past.ToList(); }); if (Arg("--data") != null && Arg("--inbox") is { } fake) Share.Address = fake; // tests only: a pretend inbox on this PC
+        _shared = new(folder); _panel.TakeShared(_shared, () => { lock (_log.Past) return _log.Past.ToList(); }); if (shot != null) Panel.NeverAsk(); if (Arg("--data") != null && Arg("--inbox") is { } fake) Share.Address = fake; // tests only: a pretend inbox on this PC
         _ready = true; app.Run(); Boot.Mark("leaving");
         // From here on a new start is a new copy, which waits until this one has saved. Before, it only told this one to open its panel, and nothing came.
         using var saving = Handover.Hold(inst); opened.Unregister(null); again |= signal.WaitOne(0); signal.Dispose();

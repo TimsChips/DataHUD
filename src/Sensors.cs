@@ -100,6 +100,7 @@ public sealed class Sensors
         bool there = s.HwinfoOk; var theirs = (s.CpuTemp, s.CpuPower, s.Fps, s.Drawing); HwinfoReads = s.HwinfoOk && theirs.CpuTemp != null; bool keep = KeepHwinfo && HwinfoReads; var ours = keep ? new Sample() : s;
         if (_ownPart.Fill(ours)) { if (!keep) s.HwinfoOk = true; Check?.Add(theirs.CpuTemp, theirs.CpuPower, theirs.Fps, theirs.Drawing, ours.CpuTemp, ours.CpuPower, ours.Fps, ours.Drawing); }
         if (s.FpsLow != null) s.LowBy ??= "hwinfo";
+        s.From = Whose(s.CpuTemp != null, !keep && _ownPart.GaveHeat, s.Fps != null, !keep && _ownPart.GaveFps);
         if (s.Drives.Count == 0) { if (_heatAt == 0 || Environment.TickCount64 - _heatAt > 10_000) { _heatAt = Environment.TickCount64; _heat = DriveHeat.All(); } foreach (var (k, v) in _heat) s.Drives[k] = v; }
         // An AMD or Intel card while HWiNFO64 is closed: Windows knows the main numbers too. Not on battery, so the card can sleep.
         // Its load always comes from Windows, which counts the busiest part as Task Manager and the list of apps do.
@@ -109,6 +110,9 @@ public sealed class Sensors
         LastRaw = raw;
         return s;
     }
+
+    /// Who gave the CPU temperature and the FPS, for sharing results.
+    public static string? Whose(bool heat, bool ownHeat, bool fps, bool ownFps) => (heat, fps) switch { (false, false) => null, (true, false) => ownHeat ? "own" : "hwinfo", (false, true) => ownFps ? "own" : "hwinfo", _ => ownHeat != ownFps ? "mixed" : ownHeat ? "own" : "hwinfo" };
 
     bool _resting, _sharing, _bare;
     /// Asking an NVIDIA card can keep it from sleeping, which costs a laptop battery time. HWiNFO64 has its readings anyway, so on battery those will do.

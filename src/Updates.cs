@@ -61,6 +61,7 @@ public sealed partial class Panel
 
     void Say(string title, string words, string go = "", Action? onGo = null, string skip = "OK", Action? onSkip = null, string also = "", Action? onAlso = null)
     {
+        if (_noteOpen) _noteOpen = _askedShare = false; // another message takes the place of the sharing question: that is no answer, so it comes back afterwards
         void Close() => _new.Visibility = Visibility.Collapsed;
         _newTitle.Text = title; _newWords.Text = words; _newGo.Content = go; _newSkip.Content = skip; _go = onGo; _skip = onSkip ?? Close;
         _newGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _newSkip.Visibility = skip == "" ? Visibility.Collapsed : Visibility.Visible;
@@ -86,9 +87,11 @@ public sealed partial class Panel
         {
             var mine = await SelfUpdate.Check(); _statsFailed = mine == null;
             if (_updating) return;
+            while (!asked && _noteOpen && IsVisible) await Task.Delay(1000); // someone is reading the sharing question
             if (mine != null && Logic.Newer(mine.Version, SelfUpdate.Mine) && (asked || mine.Version != skippedStats)) { ShowStats(mine); return; }
         }
-        ShowUpdate(pretend ?? await Updates.Check(), asked, skipped);
+        var found = pretend ?? await Updates.Check(); while (!asked && _noteOpen && IsVisible) await Task.Delay(1000);
+        ShowUpdate(found, asked, skipped);
     }
     bool _statsFailed;
 

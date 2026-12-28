@@ -187,16 +187,17 @@ DataHUD only reads. It never changes your Windows settings, your files or your o
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
 installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
 
-Nothing about you or your PC is sent anywhere, unless you say yes to Share Results. DataHUD asks that once. A no is
-final, and closing the question counts as one. If you say yes, it sends a small report at most once a day: for games
-on its list, minutes played, ping and how it was found, FPS, the size of the game's window, a steady FPS value
-(probably a cap) and GPU load; any other game is only "other game", with its ping and minutes; the result of the
-sensor test; the models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its
-sensors, and the date. Never your name, your files, an account, an address, or anything that links two reports.
-What's Sent? shows it word for word. Share Results in the right-click menu, under Settings, turns it off and deletes
-what wasn't sent yet. Reports go to a small inbox at Cloudflare, run by the maker of DataHUD. Cloudflare sees your IP
-address on the way, as with any website; the inbox doesn't save it. Reports are deleted after 12 months. A single one
-can't be deleted for you, because nothing says which is yours.
+Nothing about you or your PC is sent anywhere, unless you say yes to Share Results. A no is final. Closed without an
+answer, the question comes once more on another day. If you say yes, it sends a small report at most once a day: for
+games on its list, minutes played, ping and how it was found, FPS and what measured it, the size of the game's
+window, a steady FPS value (probably a cap) and GPU load; any other game is only "other game", with its ping and
+minutes; the result of the sensor test; whether temperature and FPS came from DataHUD's own sensors or HWiNFO64; the
+models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its sensors, and the
+date. Never your name, your files, an account, an address, or anything that links two reports. What's Sent? shows it
+word for word. Share Results in the right-click menu, under Settings, turns it off and deletes what wasn't sent yet.
+Reports go to a small inbox at Cloudflare, run by the maker of DataHUD. Cloudflare sees your IP address on the way,
+as with any website; the inbox doesn't save it. Reports are deleted after 12 months. A single one can't be deleted
+for you, because nothing says which is yours.
 DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
 city it answers from. If the server of a game made with Photon, such as PEAK, doesn't answer pings, DataHUD

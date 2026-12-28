@@ -19,6 +19,7 @@ public record Sample
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string? LowBy; // who measured the FPS: "hwinfo" or "own"
+    public string? From; // where CPU temperature and FPS came from this time: "hwinfo", "own", "mixed" or nowhere
     public string Way = ""; public int WaySent, WayLost, WayMoves; // how the game's ping was found, for GamePings.cs
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
     public bool Hosting; // that game runs its match on this PC

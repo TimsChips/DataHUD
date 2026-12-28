@@ -469,7 +469,7 @@ public sealed partial class Panel : Window
             else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "manage" && _sessionsView.Tag is SessionLog known) { ManageGames(known, a[1] == "1"); if (a.Length > 2) { _deleting = a[2]; _sessionsShown = null; ShowSessions(known); } }
             else if (a[0] == "played" && _sessionsView.Tag is SessionLog had) { _moreNormal = a.Length > 2; if (had.Past.Count > 0) OpenPlay(had.Past[^(1 + int.Parse(a[1]))].Start, had); }
             else if (a[0] == "heavy") { _heavy = true; _openNewest = a.Length > 1 && a[1] == "open"; _sessionsShown = null; if (_sessionsView.Tag is SessionLog its) ShowSessions(its); }
-            else if (a[0] == "share") { if (a.Length > 1) { if (a[1] == "yes") _shared?.Set(true); ShowSent(); } else AskSharing(); }
+            else if (a[0] == "share") { if (a.Length > 1) { if (a[1] == "more") { TellMore(); return; } if (a[1] == "yes") _shared?.Set(true); ShowSent(); } else AskSharing(); }
             else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
             else if (a[0] == "goback") GoBack();
             else if (a[0] == "fun") FunChosen?.Invoke(a[1].Replace('_', ' ')); else if (a[0] == "send") Critters.Send(a[1].Replace('_', ' ')); else if (a[0] == "poke") Critters.PokeFirst(); else if (a[0] == "play") Critters.Play(a[1], new[] { "Hamster" }); else if (a[0] == "gallery") Critters.Gallery(); else if (a[0] == "openplay" && _sessionsView.Tag is SessionLog plays && plays.Past.Count >= int.Parse(a[1])) OpenPlay(plays.Past[^int.Parse(a[1])].Start, plays);
@@ -844,7 +844,7 @@ public sealed partial class Panel : Window
 
     public void Update(Sample s, Verdict v, IReadOnlyList<Sample> history, IReadOnlyList<Raw> raw, bool again = false)
     {
-        _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
+        if (IsVisible) OfferSharing(); _raw = raw; _last = (s, v, history, raw); FillExtras(!again); _all = history; history = _seenHistory = Reach.Cut(history); DrawGraphs();
         if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
         _dot.Fill = Colors[v.Level]; _dot.Level = v.Level; _dot.Gem = Theme.Now; _title.Text = Headline(v.Title);
         _detail.Text = v.Detail; // always there, so the panel keeps its height

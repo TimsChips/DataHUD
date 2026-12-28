@@ -244,12 +244,15 @@ DataHUD doesn't touch your games: it doesn't read their memory, add anything to 
 
 ### Sharing Results
 
-**Off unless you say yes to one small question.** It comes once, the first time you open the panel after an install or an update. A no is final, and closing it counts as one. Until you say yes, nothing for it is written down or sent.
+**Off unless you say yes to one small question.** It comes the first time the panel is open after an install or an update. A no is final. If you close the panel without answering, nothing is shared, and it asks once more on another day, then never again. Until you say yes, nothing is sent and no results are saved for it, only whether and when you were asked.
+
+**Said yes in 1.3.0?** Reports now hold a little more, so DataHUD tells you once. Until you press OK, it goes on sending exactly the shorter report, and closing the message keeps it that way.
 
 If you say yes, DataHUD sends a small report at most once a day, at a random time and not during a game:
 
-- **Games on [DataHUD's own list](src/Titles.cs):** the name, minutes played, how the ping was found, what the taskbar said, how high the ping was, lost pings and how often the server changed. If DataHUD's own sensors measured them: average FPS, slowest 1%, the size of the game's window, a steady FPS value (probably a cap) and GPU load. Any other game is only "other game", with its ping and minutes.
+- **Games on [DataHUD's own list](src/Titles.cs):** the name, minutes played, how the ping was found, what the taskbar said, how high the ping was, lost pings and how often the server changed. Average FPS, whether DataHUD's own sensors or HWiNFO64 measured it, the size of the game's window, a steady FPS value (probably a cap) and GPU load. The slowest 1% only if DataHUD's own sensors measured it, because HWiNFO64 counts it a little differently. Any other game is only "other game", with its ping and minutes.
 - **The result of the sensor test,** if you take it.
+- **Where temperature and FPS came from:** DataHUD's own sensors, HWiNFO64 or both.
 - **Your PC:** the models of processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and DataHUD Sensors, and the date.
 
 **What it never holds:** your name, the PC's name, your files, an account, an address, a server's name, or anything that links two reports. Numbers are rounded. A rare processor and graphics card together can still stand out.

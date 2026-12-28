@@ -26,8 +26,8 @@ public sealed class PingGame
 public sealed class GamePings
 {
     public const string FileName = "shared results.json"; public const int Most = 40;
-    /// The answer (null: not asked yet), what it covered, what waits, from when, and when it may go.
-    public sealed class Kept { public bool? Shares { get; set; } public int Covers { get; set; } public List<PingGame> Waiting { get; set; } = new(); public Share.Test? Test { get; set; } public DateTime? From { get; set; } public DateTime? Next { get; set; } }
+    /// The answer (null: none yet), how a no came about ("no" pressed or "closed" twice; 1.3.0 didn't say), when the question was closed without an answer, what a yes covered, whether the longer list was shown, since when it was agreed to, what waits, from when, and when it may go.
+    public sealed class Kept { public bool? Shares { get; set; } public int Covers { get; set; } public string? How { get; set; } public DateTime? ClosedOn { get; set; } public bool Told { get; set; } public DateTime? FullFrom { get; set; } public List<PingGame> Waiting { get; set; } = new(); public Share.Test? Test { get; set; } public Dictionary<string, double> By { get; set; } = new(); public DateTime? From { get; set; } public DateTime? Next { get; set; } }
 
     /// The words for how a ping was found. Anything else is left out, so nothing private can slip in here.
     static readonly HashSet<string> Ways = new() { "own", "log", "photon", "near", "list", "host", "silent", "none" };
@@ -43,22 +43,30 @@ public sealed class GamePings
         try { if (File.Exists(_file)) _k = JsonSerializer.Deserialize<Kept>(File.ReadAllText(_file)) ?? new(); }
         catch (JsonException) { } // broken: it starts again, and asks again
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _unread = true; } // in use: leave it alone, and don't ask
+        _k.By = (_k.By ?? new()).Where(x => x.Key is "own" or "hwinfo" && x.Value is > 0 and < 1e9).ToDictionary(x => x.Key, x => x.Value);
         _k.Waiting = (_k.Waiting ?? new()).Where(g => g is { App: { Length: > 0 and < 100 }, Seconds: > 0 and < 1e9 }).ToList(); foreach (var g in _k.Waiting) { g.Found = (g.Found ?? new()).Where(x => Ways.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value); g.Said ??= new(); g.Pings ??= new(); }
     }
 
     public IReadOnlyList<PingGame> Waiting => _k.Waiting; public bool Answered => _k.Shares != null;
-    public bool Sharing => _k.Shares == true && _k.Covers == Share.Covers;
-    /// One question, once. A no is final. Only a yes to less than what is sent now is asked again.
-    public bool ShouldAsk => Share.Offered && !_unread && (_k.Shares == null || _k.Shares == true && _k.Covers != Share.Covers);
+    public bool Sharing => _k.Shares == true; public bool Full => Sharing && _k.Covers >= Share.Covers;
+    /// One question. No is final. Closed without an answer, it comes once more on another day. A yes to the shorter list is shown the longer one, once.
+    public bool ShouldAsk => Share.Offered && !_unread && _k.Shares == null && !(_k.ClosedOn is { } d && d.Date == Today().Date); public bool ShouldTell => Share.Offered && !_unread && Sharing && !Full && !_k.Told;
+    /// OK to the longer list, from now on: nothing from before goes into it.
+    public void Agree() { if (!Sharing || Full) return; lock (_lock) { _k.Covers = Share.Covers; _k.Told = true; _k.FullFrom = Today(); _k.By = new(); _changed = true; } Save(true); }
+    /// The question was on screen and went away without an answer. Nothing is shared, and the second time that is a no.
+    public void Closed() { if (_k.Shares != null || _unread) return; lock (_lock) { _k = _k.ClosedOn == null ? new() { ClosedOn = Today() } : new() { Shares = false, Covers = Share.Covers, How = "closed", ClosedOn = Today() }; _changed = true; } Save(true); }
+    /// Closed without an answer: the shorter report stays, and nobody asks again.
+    public void StayAsIs() { if (!ShouldTell) return; lock (_lock) { _k.Told = true; _changed = true; } Save(true); }
 
     /// Off deletes what was waiting.
-    public void Set(bool on) { lock (_lock) { _k = on ? new() { Shares = true, Covers = Share.Covers, From = Today(), Next = Today().AddHours(1).AddMinutes(Dice.Next(0, 720)) } : new() { Shares = false, Covers = Share.Covers }; _of = ""; _changed = true; } Save(true); }
+    public void Set(bool on) { lock (_lock) { _k = on ? new() { Shares = true, Covers = Share.Covers, From = Today(), Next = Today().AddHours(1).AddMinutes(Dice.Next(0, 720)) } : new() { Shares = false, Covers = Share.Covers, How = "no" }; _of = ""; _changed = true; } Save(true); }
     public void Tested(SensorCheck c) { if (!Sharing) return; lock (_lock) { _k.Test = Share.Result(c); _changed = true; } Save(true); }
 
     /// Once a second. Only while the game is in front, someone is there and the PC is awake.
     public void Add(Sample s, string front)
     {
-        long now = Clock(), gap = now - _at; _at = now; if (!Sharing || !s.PingOn || !s.Played || front == "" || !front.Equals(s.ServerOf, StringComparison.OrdinalIgnoreCase) || !Ways.Contains(s.Way) || Quiet() > Away) { _of = ""; return; }
+        long now = Clock(), gap = now - _at; _at = now; if (Full && s.From != null) lock (_lock) foreach (string by in new[] { "own", "hwinfo" }) if (s.From == by || s.From == "mixed") _k.By[by] = _k.By.GetValueOrDefault(by) + 1; // written down with the next change, not for its own sake
+        if (!Sharing || !s.PingOn || !s.Played || front == "" || !front.Equals(s.ServerOf, StringComparison.OrdinalIgnoreCase) || !Ways.Contains(s.Way) || Quiet() > Away) { _of = ""; return; }
         double secs = gap is > 0 and <= 3000 ? gap / 1000.0 : 1;
         lock (_lock)
         {
@@ -79,7 +87,7 @@ public sealed class GamePings
     }
 
     /// The report as it stands now.
-    public Share.Report Next(IEnumerable<Session> played) { var pc = ThisPc.Read(); string net; try { net = Adapters.Kind(); } catch (System.Net.NetworkInformation.NetworkInformationException) { net = ""; } string cards = Device.Cards(); lock (_lock) { var from = _k.From ?? Today(); return Share.Make(Share.Rows(_k.Waiting, played.Where(s => s.Start >= from)), _k.Test, Today(), pc.Cpu, cards.Split(", ", StringSplitOptions.RemoveEmptyEntries), net); } }
+    public Share.Report Next(IEnumerable<Session> played) { var pc = ThisPc.Read(); string net; try { net = Adapters.Kind(); } catch (System.Net.NetworkInformation.NetworkInformationException) { net = ""; } string cards = Device.Cards(); lock (_lock) { var from = _k.From ?? Today(); return Share.Make(Share.Rows(_k.Waiting, played.Where(s => s.Start >= from && (s.LowBy == "own" || s.Start >= (_k.FullFrom ?? from))), Full), _k.Test, Today(), pc.Cpu, cards.Split(", ", StringSplitOptions.RemoveEmptyEntries), net, Full ? Share.Source(_k.By) : null); } }
 
     /// Looks every minute whether it is time. At most one report a day, not during a game, and not at the same time for everyone.
     public Task? Mail(bool game, IReadOnlyList<Session> played)
@@ -89,7 +97,7 @@ public sealed class GamePings
         {
             DateTime now = Today(); var mine = _k; List<PingGame> sent; lock (_lock) sent = JsonSerializer.Deserialize<List<PingGame>>(JsonSerializer.Serialize(_k.Waiting))!; var r = Next(list); if (Share.Empty(r)) return;
             var went = await Share.Send(Share.Json(r, false), to).ConfigureAwait(false); if (went == Share.Went.Later) return;
-            lock (_lock) { if (_k != mine) return; Less(_k.Waiting, sent); _k.Test = null; _k.From = now; _changed = true; } Save(true); // turned off meanwhile: nothing is left to change
+            lock (_lock) { if (_k != mine) return; Less(_k.Waiting, sent); _k.Test = null; _k.By = new(); _k.From = now; _changed = true; } Save(true); // turned off meanwhile: nothing is left to change
         });
     }
     /// Takes off what was sent. What was played meanwhile stays for the next one.

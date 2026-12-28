@@ -13,10 +13,12 @@ public sealed class OwnSensors
     Board? _b; FrameRate _rate = new(); long _seen, _tried; int _front, _window; readonly Dictionary<int, (string Name, long At)> _names = new();
     public Func<long> Clock = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); long Utc => Clock();     // another one only in tests
 
+    /// What the last Fill gave, for saying where a reading came from.
+    public bool GaveHeat { get; private set; } public bool GaveFps { get; private set; }
     /// True when the background part gave something.
     public bool Fill(Sample s)
     {
-        long now = Utc; Notice? n = _b?.Read(now); if (n == null && _b != null) { System.Threading.Thread.Sleep(5); n = _b.Read(now = Utc); }     // it was just being written
+        GaveHeat = GaveFps = false; long now = Utc; Notice? n = _b?.Read(now); if (n == null && _b != null) { System.Threading.Thread.Sleep(5); n = _b.Read(now = Utc); }     // it was just being written
         if (n == null) { if (now - _tried < 5000 && now >= _tried) return false; _tried = now; Wake(now); _b?.Dispose(); _b = Board.Open(Sheet, Trust); n = _b?.Read(now); _seen = 0; _rate = new(); _front = _window = 0; if (n == null) return false; }
         if (n.Quarter < _seen - 8) { _seen = 0; _rate = new(); _front = _window = 0; }     // the PC's clock was set back: what was counted lies in the future now
         if (now - _woke > 1_800_000) _again = 30_000;     // it has run well for a while, so the next stop is a new one
@@ -33,7 +35,7 @@ public sealed class OwnSensors
             s.AllFps = _rate.Everyone(n.Quarter).Select(x => (x.Pid, Name: Name(x.Pid), x.Fps)).Where(x => GameNames.IsGame(x.Name) && x.Fps >= 10).GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(g => g.OrderBy(x => x.Pid == _front ? 0 : 1).ThenBy(x => x.Pid).Select((x, i) => (i == 0 ? x.Name : $"{x.Name} {i + 1}", x.Fps))).OrderByDescending(x => x.Fps).ToList();
         }
-        return n.Temp != null || n.Frames.Count > 0;
+        GaveHeat = n.Temp != null; GaveFps = n.Frames.Count > 0; return GaveHeat || GaveFps;
     }
     /// Whose FPS to show: the game in front, or else the game that runs beside a browser or a chat, rather than whatever that draws.
     int Follow(int pid, long quarter)

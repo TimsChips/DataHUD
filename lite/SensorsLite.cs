@@ -25,7 +25,7 @@ static partial class Program
     static async Task GetSensors(bool agreed = false)
     {
         if (_card.Working) return; bool newer = SensorSetup.Outdated, on = SensorSetup.Here && !newer;
-        if (!agreed && !Ask.Yes(newer ? "Update DataHUD Sensors?" : on ? "Remove DataHUD Sensors?" : "CPU Temperature and FPS", newer ? "It adds new readings. Windows asks for permission once." : on ? "CPU temperature and FPS then come from HWiNFO64, if you have it." : "Windows doesn't share these. DataHUD Sensors reads them: a small helper that runs only while DataHUD Lite is open. Windows asks for permission once.", newer ? "Update" : on ? "Remove" : "Turn On", _set.Opens)) return;
+        if (!agreed && !Ask.Yes(newer ? "Update DataHUD Sensors?" : on ? "Remove DataHUD Sensors?" : "CPU Temperature and FPS", newer ? "It adds new readings. Windows asks for permission once." : on ? "CPU temperature and FPS then come from HWiNFO64, if you have it. Windows asks for permission once." : "Windows doesn't share these. DataHUD Sensors reads them: a small helper that runs only while DataHUD Lite is open. Windows asks for permission once.", newer ? "Update" : on ? "Remove" : "Turn On", _set.Opens)) return;
         if (!_normal) return; // test copies change nothing on this PC
         _card.Note = ""; _card.Working = true; _card.Offer = on ? "Removing…" : "Getting DataHUD Sensors…"; Show(); if (!_card.Visible) OpenFirst(); string? wrong = null; int code;
         if (on) code = await SensorSetup.Ask("remove"); else { var got = await Task.Run(() => Updater.Sensors()); wrong = got.Wrong; code = wrong == null ? await SensorSetup.Ask("install", got.Zip, got.Sha) : SensorSetup.Failed; Updater.Tidy(); }

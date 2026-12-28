@@ -60,14 +60,14 @@ public sealed partial class Panel
     static bool _offered; // answered: once each time DataHUD runs is enough
     /// A newer DataHUD can know more than the DataHUD Sensors that is here. It keeps working, so this waits for the panel to be opened and never insists.
     void OfferSensors() { if (_offered || Own || _updating || _new.Visibility == Visibility.Visible || !SensorSetup.Outdated) return; AskSensorsUpdate(); }
-    void AskSensorsUpdate() { Say("DataHUD Sensors Has an Update", $"You have {SensorSetup.Version?.Split('+')[0]}, and this DataHUD was made for {SensorSetup.Newest}. It reads more often. Windows asks for permission once.", "Update", () => { _offered = true; _ = UpdateSensors(); }, "Later", () => { _offered = true; _new.Visibility = Visibility.Collapsed; }); }
+    void AskSensorsUpdate() { Say("DataHUD Sensors Has an Update", $"You have {SensorSetup.Version?.Split('+')[0]}, and this DataHUD was made for {SensorSetup.Newest}. It reads more often. Windows asks for permission once.", "Update", () => { _offered = true; _ = UpdateSensors(); }, "Later", () => { _offered = true; Next(); }); }
     /// Closes the message, and shows what it was in front of.
-    void Next() { _new.Visibility = Visibility.Collapsed; OfferSensors(); }
+    void Next() { _new.Visibility = Visibility.Collapsed; OfferSensors(); OfferSharing(); }
     /// The message in the panel and its buttons, for the checks.
     public (string Title, string Words, string Go, string Skip) Message => _new.Visibility != Visibility.Visible ? ("", "", "", "") : (_newTitle.Text, _newWords.Text, _newGo.Content as string ?? "", _newSkip.Content as string ?? "");
-    public void PressMessage(bool go) { if (go) _go?.Invoke(); else _skip?.Invoke(); }
+    public void PressMessage(bool go) { if (go) _go?.Invoke(); else _skip?.Invoke(); } public void PressThird() => _also?.Invoke(); public string? ThirdButton => _newAlso.Content as string;
 
-    public void AskSensorsOff() => Say("Remove DataHUD Sensors?", "CPU temperature, power and FPS then come from HWiNFO64 again. The driver it uses, PawnIO, stays, because other programs may need it.", "Remove", () => _ = TurnOffSensors(), "Keep");
+    public void AskSensorsOff() => Say("Remove DataHUD Sensors?", "CPU temperature, power and FPS then come from HWiNFO64 again. The driver it uses, PawnIO, stays, because other programs may need it. Windows asks for permission once.", "Remove", () => _ = TurnOffSensors(), "Keep");
     async Task TurnOffSensors()
     {
         if (_updating) return; _updating = true; int code = await SensorSetup.Ask("remove"); _updating = false;

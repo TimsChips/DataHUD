@@ -34,12 +34,18 @@ public static class Tcp
 
     /// Whether one of these programs has a UDP socket open to the network. Windows doesn't say which server it talks to.
     /// With a port, only a socket on that one counts.
+    static byte[]? Table(int family)
+    {
+        if (Pretend != null) return Pretend(family); int room = 0; GetExtendedUdpTable(null, ref room, false, family, 1, 0); if (room == 0) return null;
+        room += 4096; var b = new byte[room]; return GetExtendedUdpTable(b, ref room, false, family, 1, 0) == 0 ? b : null;
+    }
+    /// Only in tests: Windows' list for IPv4 (2) or IPv6 (23). Opening a real port there makes Windows Firewall ask the person at the PC.
+    public static Func<int, byte[]?>? Pretend;
     public static bool Udp(ICollection<uint> owners, int port = 0)
     {
         foreach (var (family, size, len, owner) in new[] { (2, 12, 4, 8), (23, 28, 16, 24) })
         {
-            int room = 0; GetExtendedUdpTable(null, ref room, false, family, 1, 0); if (room == 0) continue;
-            room += 4096; var b = new byte[room]; if (GetExtendedUdpTable(b, ref room, false, family, 1, 0) != 0) continue;
+            if (Table(family) is not { } b) continue;
             for (int i = 0, at = 4; i < BitConverter.ToInt32(b, 0) && at + size <= b.Length; i++, at += size)
                 if (owners.Contains(BitConverter.ToUInt32(b, at + owner)) && (port == 0 || port == (b[at + owner - 4] << 8 | b[at + owner - 3])) && !IPAddress.IsLoopback(new IPAddress(b.AsSpan(at, len)))) return true;
         }
