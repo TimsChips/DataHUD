@@ -40,6 +40,15 @@ public sealed class DarkMenu : ContextMenuStrip
         if (Font.Name != "Segoe UI Variable Text") Font = new Font("Segoe UI", 9.75f); // Windows 10
     }
 
+    /// Windows closes a menu when the window it was opened from goes away. The numbers can: a monitor is unticked in that very menu, or a preview takes their place.
+    /// So a small window that is never seen and always there stands in for them, as Windows' own icons by the clock do it.
+    public static void Front()
+    {
+        if (_front == null) { _front = new NativeWindow(); _front.CreateHandle(new CreateParams { Caption = "DataHUD menu", Style = unchecked((int)0x80000000), ExStyle = 0x80 }); }
+        SetForegroundWindow(_front.Handle);
+    }
+    static NativeWindow? _front; [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
     /// Opens a menu at a point and keeps all of it on the monitor of that point, also right beside the next monitor.
     public static void ShowAt(ContextMenuStrip m, Point at)
     {

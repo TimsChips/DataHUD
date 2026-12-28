@@ -33,14 +33,15 @@ public static class Tcp
     }
 
     /// Whether one of these programs has a UDP socket open to the network. Windows doesn't say which server it talks to.
-    public static bool Udp(ICollection<uint> owners)
+    /// With a port, only a socket on that one counts.
+    public static bool Udp(ICollection<uint> owners, int port = 0)
     {
         foreach (var (family, size, len, owner) in new[] { (2, 12, 4, 8), (23, 28, 16, 24) })
         {
             int room = 0; GetExtendedUdpTable(null, ref room, false, family, 1, 0); if (room == 0) continue;
             room += 4096; var b = new byte[room]; if (GetExtendedUdpTable(b, ref room, false, family, 1, 0) != 0) continue;
             for (int i = 0, at = 4; i < BitConverter.ToInt32(b, 0) && at + size <= b.Length; i++, at += size)
-                if (owners.Contains(BitConverter.ToUInt32(b, at + owner)) && !IPAddress.IsLoopback(new IPAddress(b.AsSpan(at, len)))) return true;
+                if (owners.Contains(BitConverter.ToUInt32(b, at + owner)) && (port == 0 || port == (b[at + owner - 4] << 8 | b[at + owner - 3])) && !IPAddress.IsLoopback(new IPAddress(b.AsSpan(at, len)))) return true;
         }
         return false;
     }
@@ -78,10 +79,19 @@ public static class Tcp
 /// That list has no servers of games that use UDP, as most shooters do. Unless their log names it, there is no game ping.
 public sealed class GameServer
 {
-    public string Name { get; private set; } = ""; public double? Ping { get; private set; } readonly PingHealth _health = new(); public NetHealth? Health => _at == null ? null : _health.Now();
+    public string Name { get; private set; } = ""; public double? Ping { get; private set; } readonly PingHealth _health = new(); public NetHealth? Health => _at == null || _near.ContainsKey(_at) ? null : _health.Now(); // routers skip answers, which is no loss
+    readonly Dictionary<IPAddress, NearPing> _near = new(); // servers that don't answer themselves
+    /// Whether the game runs its match on this PC, so there is no server to ping.
+    public bool Hosting { get; private set; }
+    /// While hosting, the players' ping to this PC, from the few games that write it down.
+    public double[] Guests => _log.Guests;
+    /// An Unreal game without a log that hosts takes players on port 7777, on the PC of whoever opened the lobby. Seen in Abyssus: the port opens when someone joins.
+    public static bool Hosts(string game, ICollection<uint> owners) => Unreal(game) && Tcp.Udp(owners, 7777);
+    static bool Unreal(string game) => System.Text.RegularExpressions.Regex.IsMatch(game, "-(Win64|WinGDK)-Shipping$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// Whether the game is still running.
     public bool Open => _ids.Length > 0;
-    IPAddress? _at, _silent; int _missed; uint[] _ids = Array.Empty<uint>(); string _game = ""; long _asked; readonly GameLog _log = new(); Task<string>? _name;
+    IPAddress? _at, _silent; int _missed; long _tried; readonly HashSet<IPAddress> _spoke = new(); readonly Waking _wake = new(); uint[] _ids = Array.Empty<uint>(); string _game = ""; long _asked; readonly GameLog _log = new(); Task<string>? _name;
 
     /// Web pages, shops and chat use these; a game's own server hardly ever does.
     static bool Ordinary(int port) => port is 80 or 443 or 8080 or 8443 or 5222 or 5223 or 1119; // 1119 is the Battle.net app
@@ -96,28 +106,45 @@ public sealed class GameServer
     /// The room a game made with Photon is in. Photon's own list of ports says which server is the game's: 5056 or 27002. The others are for logging in and finding a room.
     public static IPAddress? Room(IEnumerable<Tcp.Link> tied, ICollection<uint> owners, IPAddress? now, IPAddress? not = null) => Pick(tied.Where(l => l.Port is 5056 or 27002), owners, now, not);
 
-    /// Whether the connections Windows lists can include the game's own server. A game that uses UDP plays over that,
-    /// so what is listed is its login, lobby or chat, often far away. Unreal games always use UDP. RuneLite was checked against the ping it shows.
-    /// EVE Online (exefile) connects to a relay close by, which answers in 5 ms while the game runs in London.
-    public static bool Listed(string game, bool udp) => !game.Equals("exefile", StringComparison.OrdinalIgnoreCase) && (game.Equals("RuneLite", StringComparison.OrdinalIgnoreCase)
-        || !udp && !System.Text.RegularExpressions.Regex.IsMatch(game, "-(Win64|WinGDK)-Shipping$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+    /// Games that are known to play over an ordinary connection, which Windows lists. In any other game what is listed can just as well be its login, lobby or chat, often far away,
+    /// and its ping would pass for the game's: Nightreign's matchmaking server was picked that way. So those get a word and no number. RuneLite was checked against the ping it shows; the others are not tried yet.
+    static readonly HashSet<string> Plain = new(StringComparer.OrdinalIgnoreCase) { "RuneLite", "osclient", "rs2client", "Wow", "WowClassic", "ffxiv_dx11", "Gw2-64", "swtor", "Terraria" };
+
+    /// Whether the connections Windows lists include the game's own server. One that also opens UDP may play over that instead.
+    public static bool Listed(string game, bool udp) => Plain.Contains(game) && (!udp || game.Equals("RuneLite", StringComparison.OrdinalIgnoreCase));
 
     public void Look(string game, Func<string, double?> send)
     {
+        Hosting = false;
         if (game == "") { Forget(); _log.Forget(); _game = ""; _ids = Array.Empty<uint>(); return; }
         if (game != _game || Environment.TickCount64 - _asked > 10_000)
         {
-            if (game != _game) { Forget(); _silent = null; }
+            if (game != _game) { Forget(); _silent = null; _near.Clear(); _spoke.Clear(); }
             _game = game; _asked = Environment.TickCount64; var found = Process.GetProcessesByName(game); _ids = found.Select(p => (uint)p.Id).ToArray(); foreach (var p in found) p.Dispose();
         }
         if (_ids.Length == 0) { Forget(); _log.Forget(); return; }
         _log.Look(game); if (_log.Ping is { } own) { Forget(); Ping = own; return; } // no name: the game measured it
-        if ((_log.Server is { } said && !said.Equals(_silent) ? said : Room(Tcp.Tied(), _ids, _at, _silent) is { } room ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); return; }
+        if (_log.Hosting) { Forget(); Hosting = true; return; }
+        // The internet can have been away for a while. So a server that kept silent gets another try, and so does one that was measured at the router before it.
+        if (Waking.Clock() - _tried > Again) { _tried = Waking.Clock(); _silent = null; foreach (var x in _near.Where(x => x.Value.Failed && x.Value.Worked).Select(x => x.Key).ToList()) _near.Remove(x); }
+        IPAddress? room = null;
+        if ((_log.Server is { } said && !said.Equals(_silent) ? said : (room = Room(Tcp.Tied().Where(l => !(_near.TryGetValue(l.To, out var x) && x.Failed)), _ids, _at, _silent)) != null ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); Hosting = _log.Hosting || _log.Server == null && Hosts(game, _ids); return; }
         if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
         Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
-        var got = send(to.ToString()); _health.Add(got); if (got is { } ms) { Ping = ms; _missed = 0; }
-        else if (++_missed >= 5) { _silent = to; Forget(); } // many servers never answer; try another, or go back to the internet ping
+        if (room != null && _near.TryGetValue(to, out var near)) { Name += " (measured at the last router before it)"; Ping = near.Next(Ping); return; }
+        Heard(to, send(to.ToString()), room != null);
     }
+
+    const int Again = 120_000;
+    /// What a ping to the game's server said. Many servers never answer: then try another, or go back to the internet ping. One that did answer is only out of reach for now.
+    public void Heard(IPAddress to, double? got, bool room)
+    {
+        _at = to; _health.Add(got); if (_wake.See(got).Skip) return;
+        if (got is { } ms) { Ping = ms; _missed = 0; _spoke.Add(to); }
+        else if (++_missed == 2 && room && Ping == null && !_spoke.Contains(to)) _near[to] = new(to);
+        else if (_missed >= 5) { if (!_spoke.Contains(to)) { _silent = to; _tried = Waking.Clock(); } Forget(); }
+    }
+    public bool Silent(IPAddress to) => to.Equals(_silent);
 
     void Forget() { _at = null; _name = null; Name = ""; Ping = null; _missed = 0; _health.Clear(); }
 }

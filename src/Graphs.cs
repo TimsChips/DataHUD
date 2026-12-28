@@ -54,7 +54,7 @@ public sealed partial class Panel
     sealed class Graph
     {
         public required FrameworkElement El; public required Spark Line; public required Num Now, Low, High;
-        public Func<Sample, double?>? Get; public string Unit = "", Format = "0";
+        public Func<Sample, double?>? Get; public string Name = "", Unit = "", Format = "0";
         public readonly List<double?> Kept = new(); // only for readings the user added
 
         public void Show(IReadOnlyList<double?> v, string unit, Func<double, (string n, string u)> write)
@@ -76,11 +76,11 @@ public sealed partial class Panel
         return new Graph { El = row, Line = line, Now = now, Low = low, High = high };
     }
 
-    static Brush ColorOf(string card) => card.EndsWith("/CPU") ? CpuC : card.EndsWith("/GPU") ? GpuC : card.EndsWith("/Game") ? GameC : RamC;
+    static Brush ColorOf(string card) => card.EndsWith("/CPU", StringComparison.Ordinal) ? CpuC : card.EndsWith("/GPU", StringComparison.Ordinal) ? GpuC : card.EndsWith("/Game", StringComparison.Ordinal) ? GameC : RamC;
 
     void AddGraph(Points p, string name, string unit, string format, Func<Sample, double?> get)
     {
-        var g = MakeGraph(T(name, 12.5, Text), ColorOf(p.Id)); g.Get = get; g.Unit = unit; g.Format = format;
+        var g = MakeGraph(T(name, 12.5, Text), ColorOf(p.Id)); g.Name = name; g.Get = get; g.Unit = unit; g.Format = format;
         _graphs.Add(g); p.Add(name, Kind.Row, g.El);
     }
 
@@ -117,6 +117,7 @@ public sealed partial class Panel
     void DrawGraphs()
     {
         if (Shown != 6 || !IsVisible) return;
+        foreach (var g in _graphs) if (g.Name is "CPU Fan" or "Hot Spot" or "Memory Temp" or "RAM Temp" or "Motherboard" or "Case Fan" or "GPU Fan" or "Power") g.El.Visibility = Sensors.Alone && !Customizing && _seenHistory.All(x => g.Get!(x) == null) ? Visibility.Collapsed : Visibility.Visible;
         foreach (var g in _graphs) g.Show(_seenHistory.Select(g.Get!).ToList(), g.Unit, x => Degrees.Write(x, g.Format, g.Unit));
     }
 }

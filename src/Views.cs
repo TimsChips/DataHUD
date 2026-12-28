@@ -73,9 +73,9 @@ public sealed partial class Panel
     public void SetView(View v)
     {
         if (_card != null) EditCard(null);
-        if (v == View.Inspect && Showing != v) { _lookTab = Tab; _deepTab = DeepFrom[Tab]; if (_deepTab != DeepAll) Tab = _lookTab; } else if (Showing == View.Inspect && v != Showing) Tab = _lookTab;
+        if (v == View.Inspect && Showing != v) { _lookTab = Tab; _deepTab = _deepNext ?? DeepFrom[Tab]; } else if (Showing == View.Inspect && v != Showing) Tab = _lookTab;
         if (v != Showing) _editor.MinHeight = 0;
-        Showing = v; CameFrom(-1); MoveAll(v == View.Inspect); Wake(); LightViews(v);
+        Showing = v; CameFrom(v == View.Inspect && _deepNext != null ? _lookTab : -1); _deepNext = null; Wake(); LightViews(v);
         ShowSection();
         foreach (var f in Flows) f.Editing = f.Editing; // shows and hides the cards
         ShowPages(); Hint(); Width = Wide * _zoom; // the window lays itself out at once when its width changes, so the right pages have to be in it by then
@@ -109,7 +109,7 @@ public sealed partial class Panel
         Say("Processor", F(H(s.CpuTemp)), s.CpuTemp == null ? "" : Degrees.Unit, Logic.HeatWord(Lately(x => x.CpuTemp), Logic.CpuWarm, Logic.CpuHot));
         Say("Graphics Card", F(H(s.GpuTemp)), s.GpuTemp == null ? "" : Degrees.Unit, Logic.HeatWord(Lately(x => x.GpuTemp), Logic.GpuWarm, Logic.GpuHot));
         Say("Game", F(s.Fps), s.Fps == null ? "" : "FPS", Logic.FpsWord(s.Fps, s.FpsLow));
-        Say("Memory", F(s.RamUsed / s.RamTotal * 100), "% Full", Logic.RamWord(s.RamUsed / s.RamTotal));
+        Say("Memory", F(s.RamUsed / s.RamTotal * 100), "% Full", Logic.RamWord(s.RamUsed / s.RamTotal, Logic.Tight(s)));
         Say("Internet", F(s.Ping), s.Ping == null ? "" : "ms", s.PingOn ? Logic.PingWord(s.Ping, s.NetHealth?.Word ?? "") : ("Not Measured", Level.Good));
         var (name, use) = _plainTiles["Busiest App"]; name.FontSize = 20; name.Margin = new Thickness(0, 5, 0, 5); name.Set(s.App ?? "–"); use.Text = s.App == null ? "" : $"{s.AppCpu:0}% of the Processor"; use.Foreground = Dim;
     }

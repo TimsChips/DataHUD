@@ -10,10 +10,15 @@ public sealed class Settings
     public bool Strip { get; set; } = true;
     public bool StripOverGames { get; set; } // from older versions, where off was the standard
     public bool? OverGames { get; set; } // null shows the numbers over games on a PC with one monitor
+    public string? GameSpot { get; set; } // of the numbers over full-screen games; null is the usual one
+    public string? GameBack { get; set; } // what is behind them there: Dark, None or Custom; null is a faint shade
+    public string? GameInk { get; set; } // the custom colors there, #AARRGGBB; null is white
+    public string? GameFill { get; set; } // null is the faint shade
     [System.Text.Json.Serialization.JsonIgnore] public bool? Over => Logic.Chosen(OverGames, StripOverGames);
     public bool EveryMonitor { get; set; } = true; // false is only the main one
     public List<string>? OffMonitors { get; set; } // these don't show the numbers; null is none
     public bool StripColors { get; set; } = true;
+    public bool DarkInGames { get; set; } // a dark background for the numbers while a game is open
     public Dictionary<string, Logic.Levels>? HeatLevels { get; set; } // null leaves them all automatic
     public Layout? Layout { get; set; } // null is the standard layout
     public string? StripText { get; set; } // null follows the taskbar
@@ -39,6 +44,7 @@ public sealed class Settings
     public bool Ping { get; set; } = true;
     public bool GroupApps { get; set; } = true; // one row per app in the process lists
     public bool Links { get; set; } = true; // shortcuts to Windows' own settings
+    public string? SensorTest { get; set; } // the comparison with HWiNFO64, see SensorTest.cs; null is not asked yet
     public bool GameHistory { get; set; } = true; // save the numbers of each game
     public List<string>? NeverSave { get; set; } // games left out of it; null is none
     public bool Blur { get; set; }

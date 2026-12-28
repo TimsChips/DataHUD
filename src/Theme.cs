@@ -124,6 +124,8 @@ public sealed class Theme
     /// An unknown name, such as one from a newer version, gives the first theme.
     public static Theme Find(string? name) => All.FirstOrDefault(t => t.Name == name) ?? (name == Secret.Name ? Secret : All[0]);
 
+    /// Developer check: colors something has locked. Has to be empty, or changing the theme crashes.
+    public static string Locked => string.Join(", ", Live.Where(l => l.Value.IsFrozen).Select(l => l.Key));
     public static void Use(string? name)
     {
         Now = Find(name);

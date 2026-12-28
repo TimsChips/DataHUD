@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Threading;
+using Color = System.Windows.Media.Color;
 
 namespace DataHUD;
 
@@ -32,6 +33,27 @@ public sealed partial class Strips
     public bool Switching { set { foreach (var s in _all) s.Switching = value; } }
     /// When a restart was last tried without the numbers coming back.
     public long? TriedAt { get; private set; }
+    Spot? _gameSpot; string _gameBack = ""; /// Where they go over full-screen games, null for the usual spot, and what is behind them there: Dark, None, or nothing for a faint shade.
+    public void InGames(Spot? at, string back, Color ink, Color fill) { _gameSpot = at; _gameBack = back; (_gameInk, _gameFill) = (ink, fill); foreach (var s in _all.Concat(_samples)) { s.GameSpot = at; s.GameBack = back; s.Paint(ink, fill); } }
+    Color _gameInk = GameLook.Ink, _gameFill = GameLook.Fill;
+    public event Action<Spot>? GameMoved; 
+    readonly List<Strip> _samples = new(); DispatcherTimer? _sampled;
+    /// Shows for a few seconds how the numbers look over a game, on every monitor that shows them. Not where a game is open: there the real ones just changed.
+    /// With hold, until EndPreview. A menu that is open stays in front of them.
+    public void Preview(bool hold = false, IntPtr menu = default)
+    {
+        EndPreview(); if (!_wanted) return;
+        foreach (var o in _all.Where(o => !o.InGame).ToList())
+        {
+            var s = new Strip(o.Bar, IsMain(o.Bar), true) { Spot = _spotOn(Id(o.Bar)) }; s.Arrange(_layout); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.Big = _big; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            s.GameMoved += x => { EndPreview(); GameMoved?.Invoke(x); }; if (_gameSpot == null || _gameSpot.Value.OnBar) o.Aside = true; s.Place(); s.Say("Preview: Full-Screen Games Only"); s.Under(menu); _samples.Add(s);
+        }
+        if (hold) return; _sampled = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; _sampled.Tick += (_, _) => EndPreview(); _sampled.Start();
+    }
+    public void EndPreview() { _sampled?.Stop(); _sampled = null; if (_samples.Count == 0) return; foreach (var s in _samples) s.Close(); _samples.Clear(); foreach (var o in _all) o.Aside = false; }
+
+    bool _dark; /// While a game is open and Dark in Games is on.
+    public bool Dark { set { if (value == _dark) return; _dark = value; foreach (var s in _all) s.Dark = value; } }
     public string TextColor { set { _ink = value; foreach (var s in _all) s.TextColor = value; } }
     double _big = 1; public double Big { set { _big = value; foreach (var s in _all) s.Big = value; } }
     /// The numbers were dragged on this monitor.
@@ -71,7 +93,7 @@ public sealed partial class Strips
             s.Clicked += () => Clicked?.Invoke(s); s.FixClicked += () => FixClicked?.Invoke(s); s.Fixing = _fixing != null; s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(Id(s.Bar), x); s.Spot = _spotOn(Id(b));
             s.Onto += bar => { foreach (var o in _all) if (o != s) o.Aside = o.Bar == bar; };
             s.Crossed += (to, at) => Crossed?.Invoke(Id(s.Bar), Id(to), at);
-            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); s.GameMoved += x => GameMoved?.Invoke(x); s.Dark = _dark; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
             _all.Add(s);
         }
         foreach (var s in _all) { s.Wanted = _wanted; s.OverGames = _overGames; s.Place(); }

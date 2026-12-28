@@ -74,9 +74,9 @@ public sealed class Layout
     /// The part of a sensor's name that tells two alike readings apart: "C:" for a drive, else the device.
     public static string ShortSensor(string sensor)
     {
-        if (sensor.EndsWith(":]") && sensor.LastIndexOf('[') is >= 0 and var b) return sensor[(b + 1)..^1];
-        int c = sensor.IndexOf(": "); string s = c >= 0 ? sensor[(c + 2)..] : sensor;
-        int p = s.IndexOf(" ("); return (p > 0 ? s[..p] : s).Trim();
+        if (sensor.EndsWith(":]", StringComparison.Ordinal) && sensor.LastIndexOf('[') is >= 0 and var b) return sensor[(b + 1)..^1];
+        int c = sensor.IndexOf(": ", StringComparison.Ordinal); string s = c >= 0 ? sensor[(c + 2)..] : sensor;
+        int p = s.IndexOf(" (", StringComparison.Ordinal); return (p > 0 ? s[..p] : s).Trim();
     }
 
     /// Every number the taskbar strip can show, in the standard order.

@@ -46,7 +46,7 @@ public static unsafe class Traffic
 
     static (string label, System.Windows.Media.ImageSource? icon) Name(string id, List<(string device, string letter)> drives)
     {
-        if (Known(id) is { } name) return name.StartsWith("Windows") ? (name, null) : AppMonitor.Met(name.Split(' ')[0]) ?? (name, null); // a Store app that also runs as a program is known by that
+        if (Known(id) is { } name) return name.StartsWith("Windows", StringComparison.Ordinal) ? (name, null) : AppMonitor.Met(name.Split(' ')[0]) ?? (name, null); // a Store app that also runs as a program is known by that
         string path = id; foreach (var (device, letter) in drives) if (id.StartsWith(device + "\\", StringComparison.OrdinalIgnoreCase)) path = letter + id[device.Length..];
         return AppMonitor.Describe(Path.GetFileNameWithoutExtension(path), path.Length > 1 && path[1] == ':' ? path : null);
     }
@@ -56,7 +56,7 @@ public static unsafe class Traffic
     {
         if (id == "") return "Windows Services";
         if (id.StartsWith("\\device\\", StringComparison.OrdinalIgnoreCase)) return null;
-        if (id == "System" || id.StartsWith("System\\")) return "Windows System";
+        if (id == "System" || id.StartsWith("System\\", StringComparison.Ordinal)) return "Windows System";
         string s = id.Split('_')[0]; if (Regex.IsMatch(s, @"^(Microsoft\.?Windows|Windows)\.", RegexOptions.IgnoreCase)) return "Windows Features";
         return Regex.Replace(s.Split('.')[^1], "(?<=[a-z])(?=[A-Z])", " ");
     }

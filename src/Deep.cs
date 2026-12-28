@@ -22,7 +22,9 @@ public sealed record Deep
 }
 
 public sealed record DriveUse(string Name, double Active, double? ReadMs, double? WriteMs, double Queue, double Reads, double Writes, double ReadRate, double WriteRate);
-public sealed record Proc(long Id, string Name, double Cpu, double Private, double InRam, double Gpu, double Vram, double Io, int Threads, int Handles, int Priority, int Count = 1);
+public sealed record Proc(long Id, string Name, double Cpu, double Private, double InRam, double Gpu, double Vram, double Io, int Threads, int Handles, int Priority, int Count = 1, Fold Fold = Fold.Closed);
+/// How a row of a grouped list shows: an app that can be opened, one that is open, or one process under it.
+public enum Fold { Closed, Open, Inside }
 public sealed record Sockets(string App, int Online, int Local, int Listening);
 
 /// The lists that go with the newest second. They are too long to remember for an hour.
@@ -84,7 +86,7 @@ public sealed class DeepReader
         @"\TCPv4\Segments Retransmitted/sec", @"\TCPv6\Segments Retransmitted/sec", @"\TCPv4\Segments Received/sec", @"\TCPv6\Segments Received/sec", @"\TCPv4\Segments Sent/sec", @"\TCPv6\Segments Sent/sec");
     static Pdh Gpu() => new(@"\GPU Engine(*)\Utilization Percentage", @"\GPU Process Memory(*)\Local Usage", @"\GPU Adapter Memory(*)\Shared Usage");
 
-    readonly double _base = Convert.ToDouble(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", 0)) / 1000;
+    readonly double _base = Logic.BaseMhz() / 1000;
     Dictionary<string, double> _engines = new(); Dictionary<long, double> _gpuBy = new(), _vramBy = new(); double? _shared; List<Sockets> _sockets = new(); List<Proc> _procs = new();
 
     DeepLists Read(Pdh p, Pdh g, int n)
@@ -149,7 +151,7 @@ public sealed class DeepReader
     public static string Kind(string engine)
     {
         int i = engine.IndexOf("engtype_", StringComparison.OrdinalIgnoreCase); string t = i < 0 ? "" : engine[(i + 8)..].ToLowerInvariant().Replace(" ", "").Replace("_", "");
-        return t.Contains("3d") || t.StartsWith("graphics") ? "3D" : t.Contains("compute") || t.StartsWith("cuda") ? "Compute" : t.StartsWith("copy") ? "Copy" : t.Contains("encode") ? "Video Encode" : t.Contains("decode") || t.StartsWith("videocodec") ? "Video Decode" : "";
+        return t.Contains("3d") || t.StartsWith("graphics", StringComparison.Ordinal) ? "3D" : t.Contains("compute") || t.StartsWith("cuda", StringComparison.Ordinal) ? "Compute" : t.StartsWith("copy", StringComparison.Ordinal) ? "Copy" : t.Contains("encode") ? "Video Encode" : t.Contains("decode") || t.StartsWith("videocodec", StringComparison.Ordinal) ? "Video Decode" : "";
     }
 
     // ---- processes ----
@@ -159,7 +161,7 @@ public sealed class DeepReader
 
     List<Proc> Snapshot(Dictionary<long, string> names)
     {
-        int st; while ((st = NtQuerySystemInformation(5, _buf, _size, out int need)) == unchecked((int)0xC0000004)) { _size = need + (1 << 18); _buf = Marshal.ReAllocHGlobal(_buf, _size); }
+        int st, tries = 0; while ((st = NtQuerySystemInformation(5, _buf, _size, out int need)) == unchecked((int)0xC0000004)) { if (need < 0 || need > 64 << 20 || ++tries > 10) return new(); _size = need + (1 << 18); _buf = Marshal.ReAllocHGlobal(_buf, _size); }
         var all = new List<Proc>(); if (st != 0) return all;
         long now = Stopwatch.GetTimestamp(); double secs = _time == 0 ? 0 : (now - _time) / (double)Stopwatch.Frequency; _time = now; var cpus = new Dictionary<(long, long), long>(); var ios = new Dictionary<(long, long), long>();
         for (var p = _buf; ;)
@@ -229,8 +231,11 @@ public sealed class DeepReader
 
     [StructLayout(LayoutKind.Sequential)] struct MEMORY { public uint Length, Load; public ulong Total, Free, A, B, C, D, E; }
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORY m);
-    [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need);
-    [DllImport("ntdll.dll")] static extern int NtQueryTimerResolution(out uint longest, out uint shortest, out uint now);
+    // Microsoft promises neither this function nor its answers, so a Windows without it leaves the list empty.
+    static int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need) { try { return Ask(cls, buf, len, out need); } catch (EntryPointNotFoundException) { need = 0; return -1; } }
+    [DllImport("ntdll.dll", EntryPoint = "NtQuerySystemInformation")] static extern int Ask(int cls, IntPtr buf, int len, out int need);
+    static int NtQueryTimerResolution(out uint longest, out uint shortest, out uint now) { try { return AskTimer(out longest, out shortest, out now); } catch (EntryPointNotFoundException) { longest = shortest = now = 0; return -1; } }
+    [DllImport("ntdll.dll", EntryPoint = "NtQueryTimerResolution")] static extern int AskTimer(out uint longest, out uint shortest, out uint now);
     [DllImport("nvml.dll")] static extern int nvmlInit_v2();
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr d);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetPerformanceState(IntPtr d, out int v);

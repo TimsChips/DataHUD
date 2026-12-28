@@ -35,8 +35,57 @@ If you downloaded it from this page and want to go on, choose **More info**, the
 - **What it installs:** DataHUD, and HWiNFO64 if you choose it. CPU temperature and FPS come from [HWiNFO64](https://www.hwinfo.com/), a separate program with its own license, free for personal use. *Setup offers to install it with Windows' own installer, and does so only when you choose Install HWiNFO64. The link is only there if you want to read what it is.* Setup then turns on its sensor sharing, also if you already have it.
 - **Both start with Windows.** HWiNFO64 has to stay running and sits by the clock.
 - **HWiNFO64 may warn about an "EC sensor"** on some PCs. Choose Do not monitor this sensor. DataHUD's main numbers don't need it.
+- **Rather not use HWiNFO64?** Setup also offers **Try Without It**, with DataHUD's own sensors. They are new: see [Where the Numbers Come From](#where-the-numbers-come-from).
 - **Updates:** DataHUD offers new versions itself and installs one only when you choose Update. From 1.0.6 on it also refuses an update that isn't signed with its maker's private key.
 - **Needs** 64-bit Windows 10 or 11. Lite needs Windows 10 from version 1903 on. Both have been used on Windows 11 with an AMD processor and an NVIDIA card. Lite also read the AMD graphics built into that processor. Other hardware has only been simulated.
+
+## Where the Numbers Come From
+
+Windows doesn't share CPU temperature and FPS with ordinary programs. DataHUD takes them from [HWiNFO64](https://www.hwinfo.com/), a separate program that many people trust.
+
+### Help Test DataHUD's Own Sensors
+
+We are testing **DataHUD Sensors**, a small part that reads them without HWiNFO64. If it holds up on enough different PCs, a later version won't need HWiNFO64. Your help counts most if you have an Intel processor.
+
+1. Keep HWiNFO64 running and open the panel. Choose **Start Test**, or right-click the numbers, then Settings, **Test DataHUD's Own Sensors**.
+2. Choose Yes when Windows asks for permission. Use your PC as usual for ten minutes, and play something if you can.
+3. You see how close the two are. **Copy Result** copies it, so you can send it to the person who gave you DataHUD or [post it here](https://github.com/TimsChips/DataHUD/issues/new/choose).
+
+**Nothing is sent by itself.** The result holds how closely the numbers matched, your processor, graphics card, and the versions of Windows and DataHUD. DataHUD goes on using HWiNFO64 afterwards, unless you choose **Work without HWiNFO64**.
+
+### Results So Far
+
+**On the first PC, an AMD Ryzen, CPU temperature was within 1 °C of HWiNFO64 95.8% of the time, and within half a degree 85.4% of the time.** The installed sensors ran next to HWiNFO64 for six hours on December 27, 2026, through games and heavy work. The temperature went blank three times, for one second each.
+
+| Reading | Agree at the same moment | Agree by luck* | Compared |
+|---|---|---|---|
+| **CPU temperature**, within 0.5 °C | **85.4%** | 14% | 10,687 times |
+| **CPU temperature**, within 1 °C | **95.8%** | 25% | 10,687 times |
+| **CPU power**, within 5% | **93.0%** | 31% | 10,687 times |
+| **FPS**, within 2% | **97.8%** | not measured | 2,097 times |
+| **Slowest 1%**, within 10% | **90.7%** | not measured | 2,097 times |
+
+\* The same test with readings taken ten minutes apart. It shows how often numbers match without meaning anything.
+
+Over the six hours, the average temperature differed by about 0.01 °C and the average power by less than 0.1%.
+
+**The first Intel PC did not pass.** On a Core i7-13700KF, 38% of temperatures were within 2 °C and 51% of power readings within 10%, over 301 comparisons in ten minutes. The averages fit: 0.0 °C and 1% apart. Its readings may jump too fast for two programs to catch the same moment, but that is not proven. From 1.2.2 on, the test compares averages of 30 seconds when readings jump like that.
+
+**Most of the difference on the first PC seems to be timing.** The sensors tested here read once a second and HWiNFO64 every two seconds, and under heavy, changing load the temperature moves in between. In a separate eight-hour test that read the same sensor four times a second, 98.6% of temperatures were within 0.5 °C and 97.0% of power readings within 2%.
+
+**The limits of this test:** the PC has a Ryzen 7 9800X3D, a GeForce RTX 5080 and Windows 11, and only one other PC has sent a result so far (see below). Both programs read the same sensor in the processor, so this shows that DataHUD reads it the way HWiNFO64 does, not how exact the sensor is. The two games, Rocket League and Overwatch, ran at a steady 144 FPS most of the time, which is easy to match. Slowest 1% reads about 3 FPS lower than HWiNFO64. If a number looks wrong on your PC, [tell us](https://github.com/TimsChips/DataHUD/issues/new/choose).
+
+| DataHUD Sensors on | CPU temperature and power | FPS |
+|---|---|---|
+| **AMD Ryzen, 2017 and newer** | Yes, tried on one | Yes |
+| **Intel Core** | Being tested: one PC, averages fit, single readings did not | Not compared yet |
+| **Older processors, Snapdragon** | Only with HWiNFO64 | Not tried |
+
+Graphics cards: everything for NVIDIA except the hot spot of the RTX 50 series. AMD and Intel cards show temperature, load, speed and memory, but no power or fan speed.
+
+**HWiNFO64 reads far more** than DataHUD Sensors, such as case fans, voltages and the motherboard.
+
+**What is inside:** a small Windows service of DataHUD, Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) for FPS, and [PawnIO](https://pawnio.eu), a signed driver that lets programs read the processor. The service only reads, takes no commands and doesn't use the internet. To remove it, untick Work without HWiNFO64, choose Remove after a test, or uninstall DataHUD, which offers it. PawnIO stays, because other programs may use it; remove it in Windows Settings under Installed Apps.
 
 ## The Dot and the Glow
 
@@ -45,8 +94,8 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 | | Numbers showing | Numbers hidden |
 |---|---|---|
 | **All good** | <img src="docs/images/strip-good.png" width="320" alt="Numbers with a green dot"> | <img src="docs/images/strip-good-hidden.png" width="320" alt="A soft white glow instead of the numbers"> |
-| **Worth a look** | <img src="docs/images/strip-warn.png" width="320" alt="Numbers with a yellow triangle, CPU at 87 degrees"> | <img src="docs/images/strip-warn-hidden.png" width="320" alt="A soft yellow glow"> |
-| **Overheating** | <img src="docs/images/strip-hot.png" width="320" alt="Numbers with a red square, CPU at 96 degrees"> | <img src="docs/images/strip-hot-hidden.png" width="320" alt="A soft red glow"> |
+| **Worth a look** | <img src="docs/images/strip-warn.png" width="320" alt="Numbers with a yellow diamond, CPU at 87 degrees"> | <img src="docs/images/strip-warn-hidden.png" width="320" alt="A soft yellow glow"> |
+| **Overheating** | <img src="docs/images/strip-hot.png" width="320" alt="Numbers with a red flame, CPU at 96 degrees"> | <img src="docs/images/strip-hot-hidden.png" width="320" alt="A soft red glow"> |
 
 ## Two Versions
 
@@ -68,7 +117,7 @@ The dot changes color when something is worth a look. Prefer a clean taskbar? Cl
 | **Updates itself after a click, signed** | Yes | Yes |
 | **Game history, heavy apps, game ping, every sensor, apps, Inspect, themes, alerts, extra windows** | Yes | No |
 
-\* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 75 to 80% less for Lite, counted the way Task Manager does. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there.
+\* Measured side by side on one Windows 11 PC, with the panel closed. That is roughly 75 to 80% less for Lite, counted the way Task Manager does. It varies a little from PC to PC. HWiNFO64 is separate and used about 26 MB there. DataHUD Sensors, if you choose it instead, used about 60 to 130 MB.
 
 To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/releases/latest/download/DataHUD-Lite.zip), extract it, open **DataHUD Lite** and choose Install.
 
@@ -79,7 +128,7 @@ To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/re
 ![Glance, Look and Inspect side by side](docs/images/views.png)
 
 - **Glance** shows six numbers in everyday words.
-- **Look** has all eight tabs.
+- **Look** has seven tabs.
 - **Inspect** is a wider page with nine tabs of its own, for people who want every detail.
 
 Set the charts to the last 1, 5, 15 or 60 minutes with one click.
@@ -90,6 +139,7 @@ Set the charts to the last 1, 5, 15 or 60 minutes with one click.
 
 System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show what the PC is really doing. Point at a term to see what it means.
 
+- **All Data** lists every reading DataHUD can get. Search it, or filter by part and by kind of reading. Memory and Drives on Overview open their own tabs here, with a button back.
 - **Lists** sort by any column. Group by App adds up all processes of an app.
 - **Right-click a process** to open its folder or search for its name online.
 - **Windows** shows recent errors, which open in Event Viewer with a click, security, startup apps and services that stopped.
@@ -99,17 +149,16 @@ System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show
 
 ![The Heat, Graphs and Sessions tabs](docs/images/tabs.png)
 
-- **Heat** shows how close each part is to too hot. You can change the levels. Choose °C or °F here, on All Data or on Device, and every temperature in DataHUD changes at once.
+- **Heat** shows how close each part is to too hot. You can change the levels. Choose °C or °F here, on Device or on All Data in Inspect, and every temperature in DataHUD changes at once.
 - **Graphs** puts every chart on one screen.
-- **Sessions** lists the FPS and temperatures of every saved game, so you can compare one with the next. Click one for its charts from start to end, what held it back and how it did against the last time. It saves only numbers, on your PC: no video or screenshots. **Manage Games** picks which games are saved, and deletes one game or all of them. **Heavy Apps**, next to Games, does the same for other apps that work your PC hard for a minute or more, such as a script, a build or a browser gone wild: how long, how much CPU, GPU and RAM, and how hot your PC got.
+- **Sessions** lists the FPS and temperatures of every saved game, so you can compare one with the next. Click one for its charts from start to end, what held it back, how often it stuttered and what else was going on then, and how it did against the last time. It saves only numbers, on your PC: no video or screenshots. **Manage Games** picks which games are saved, and deletes one game or all of them. **Heavy Apps**, next to Games, does the same for other apps that work your PC hard for a minute or more, such as a script, a build or a browser gone wild: how long, how much CPU, GPU and RAM, and how hot your PC got.
 
 <img src="docs/images/heavy-apps.png" width="420" alt="Heavy Apps on the Sessions tab: Python, MSBuild, Google Chrome and FFmpeg, with length, CPU, GPU, RAM and heat (sample data)">
 
 
-![The Device and All Data tabs](docs/images/details.png)
+![The Device tab, and All Data in Inspect](docs/images/details.png)
 
 - **Device** lists your hardware, drivers and Windows version, without serial numbers.
-- **All Data** lists every sensor. Search it, or filter by part and by kind of reading.
 - **Reset Readings** starts peaks, charts and averages fresh, for example before a game.
 
 Overview and Gaming are there too.
@@ -122,14 +171,17 @@ On Overview, **Apps Using It** opens the Apps tab, where Network Use lists what 
 
 ## Game Ping
 
-In a game, PING is the trip to the server you are playing on. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. DataHUD finds it for games that connect the usual way, such as Old School RuneScape, and for games that write it in their own log: Rocket League, Fortnite, Escape from Tarkov, Valheim, Arma Reforger, Path of Exile and Roblox. On Windows 11 it should also find the server of games made with Photon, such as PEAK, which nobody has tried in a real match yet. League of Legends writes down its own ping, so there you see the same number as in the game. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says how your internet is doing in a word, such as **STABLE** or **SLOW**, and the game itself shows its ping. Slow and late are compared with what is usual on your PC, so a steady 100 ms is stable. If pings get lost or jump around, it says so: **PING LOSS** or **PING SPIKES** under the number, or **DROPS** or **SPIKES** as the word. Point at it to see both pings, which server it is, and whether the trouble starts at your router, your internet or the game.
+In a game, PING is the trip to the server you are playing on. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. DataHUD finds it in Old School RuneScape, and in games that write their server in their own log: Rocket League, Fortnite, Escape from Tarkov, Valheim, Arma Reforger, Path of Exile and Roblox. On Windows 11 it also finds the server of games made with Photon, such as PEAK. League of Legends, Enshrouded and Slay the Spire 2 write down their own ping, so there you see the same number as in the game. If your own PC is the server, as when you host in Abyssus, Conan Exiles, Enshrouded or Slay the Spire 2, it says **HOST** and how your internet is doing, because the others connect through it. Many shooters, such as Valorant and Marvel Rivals, hide theirs. The strip then says how your internet is doing in a word, such as **Stable** or **Slow**, and the game itself shows its ping. Slow and late are compared with what is usual on your PC, so a steady 100 ms is stable. If pings get lost or jump around, it says so: **PING LOSS** or **PING SPIKES** under the number, or **Drops** or **Spikes** as the word. Point at it to see both pings, which server it is, and whether the trouble starts at your router, your internet or the game.
+
+World of Warcraft, Final Fantasy XIV, Guild Wars 2, Star Wars: The Old Republic and Terraria should work too, but nobody has tried them yet. In any other game DataHUD doesn't guess: you get the word.
 
 **Why a game's ping can be missing or different:**
 
+- **Another player hosts.** Many co-op games connect you through a service such as Steam, which keeps the other players' addresses hidden. That also keeps private roughly where they live.
 - **The game hides its server.** Most shooters use a kind of connection (UDP) whose address Windows keeps only for administrators, and DataHUD never asks for those rights.
 - **The server sits behind a relay.** Some games on Steam send everything through Valve's relays, so players never see the real address.
 - **The log is locked.** Marvel Rivals scrambles its log, for example.
-- **The server doesn't answer pings.** Valorant's don't, for example. DataHUD then goes back to your internet.
+- **The server doesn't answer pings.** Valorant's don't, for example. DataHUD then goes back to your internet. For Photon games such as PEAK it measures at the last router before the server, if that is just as far away.
 - **The game counts more.** Its number can include its own waiting time, up to a frame or more, so it can be higher than DataHUD's. Tarkov's own number was often 10 to 30 ms higher when we compared.
 
 ## Windows of Their Own
@@ -148,7 +200,9 @@ You choose between the two when you open a window, and can change it at the top 
 
 ## One Monitor
 
-With one monitor, the numbers stay on top of full-screen games, unless you hide them with the arrow. To turn that off, right-click them and choose Taskbar Settings, then **Show over Full-Screen Games**. A few games cover them anyway; borderless full screen in the game's settings helps.
+With one monitor, the numbers stay on top of full-screen games, unless you hide them with the arrow. To change that, right-click them and choose Taskbar Settings, then **Numbers in Full-Screen Games**: turn them on or off, pick a corner for them, and a dark, faint or no background, or **Custom** with a color wheel for the text and what is behind it. Each choice shows a preview for a few seconds, and in a game you can drag them anywhere. The numbers on your taskbar stay as they are. **Dark on the Taskbar in Games**, in Taskbar Settings, gives them a dark background on the taskbar while a game is open. A few games cover them anyway; borderless full screen in the game's settings helps.
+
+![Numbers in Full-Screen Games: the menu with spots and backgrounds, and the color wheel of Custom](docs/images/games.png)
 
 ## The Right-Click Menu
 
@@ -176,11 +230,11 @@ The pictures show a real PC with made-up readings and games.
 
 ## Privacy
 
-**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It sets up, starts or restarts HWiNFO64 only when you click a button for it, or CLICK TO RESTART HWINFO64 on the taskbar.
+**DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
 
-Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures and the busiest other app. Heavy Apps holds the app's name, when it ran, what it used and the temperatures. You can turn both off or delete them. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
+Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures, the busiest other app and which apps were busy during stutters. Heavy Apps holds the app's name, when it ran, what it used and the temperatures. You can turn both off or delete them. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. If the server of a Photon game doesn't answer pings, DataHUD opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the last router before it. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
 
-DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64 supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.
+DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64 supplies FPS and uses a driver of its own. DataHUD Sensors, if you try it, counts frames the way Windows itself reports them (Intel's PresentMon) and reads the processor through a driver, PawnIO. An anti-cheat has the last word: FACEIT blocked an older PawnIO, and the version used here was not tried with it. If you want no doubt, close them while you play.
 
 ## Build It
 
@@ -189,6 +243,7 @@ You need the .NET 10 SDK. It builds both versions; Lite itself runs on the .NET 
 ```powershell
 tools\build.ps1
 tools\check.ps1
+tools\pack-sensors.ps1 -Parts <folder with PresentMon and PawnIO>
 ```
 
 [How it works](docs/architecture.md) covers the data flow, connections, updates and known gaps.

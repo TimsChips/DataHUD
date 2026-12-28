@@ -64,7 +64,7 @@ public sealed class Picker : StackPanel
     public void Press(string search, string name)
     {
         _seek.Text = search;
-        foreach (var it in _items) if (!it.Head && it.Name.StartsWith(name)) { Press(it); return; }
+        foreach (var it in _items) if (!it.Head && it.Name.StartsWith(name, StringComparison.Ordinal)) { Press(it); return; }
         throw new InvalidOperationException($"no reading {name}");
     }
 }

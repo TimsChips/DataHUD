@@ -23,7 +23,7 @@ public static class Hwinfo
             foreach (var n in k?.GetSubKeyNames() ?? Array.Empty<string>())
             {
                 using var a = k!.OpenSubKey(n);
-                if (a?.GetValue("DisplayName") is string name && name.StartsWith("HWiNFO") && a.GetValue("InstallLocation") is string at && at != "") places.Add(at);
+                if (a?.GetValue("DisplayName") is string name && name.StartsWith("HWiNFO", StringComparison.Ordinal) && a.GetValue("InstallLocation") is string at && at != "") places.Add(at);
             }
         }
         places.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "HWiNFO64"));

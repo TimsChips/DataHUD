@@ -16,16 +16,27 @@ public static class Program
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly List<Sample> History = new();
     static readonly Since Fresh = new();
-    static readonly string DataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD");
+    static readonly string DataFolder = System.IO.Path.Combine(Logic.Documents(), "DataHUD");
     static SessionLog _log = null!;
     static readonly List<string> _games = new(); // drew frames while in use or full screen, latest first
     static string _lastApp = ""; static readonly HashSet<string> _played = new(StringComparer.OrdinalIgnoreCase);
     static bool _shotMode;
     static Settings _set = null!;
     static NetMonitor _net = null!;
+    static GameLook? _look;
+    static void ShowGameLook() => _strip?.InGames(GameSpot(), _set.GameBack ?? "", GameLook.Read(_set.GameInk, GameLook.Ink), GameLook.Read(_set.GameFill, GameLook.Fill));
+    /// The window with the color wheel. The preview stays as long as it is open.
+    static void PickLook(bool front)
+    {
+        if (_look != null) { _look.Activate(); return; }
+        _look = new GameLook(GameLook.Read(_set.GameInk, GameLook.Ink), GameLook.Read(_set.GameFill, GameLook.Fill)) { ShowActivated = front };
+        _look.Changed += (ink, fill) => { _set.GameInk = GameLook.Write(ink); _set.GameFill = GameLook.Write(fill); ShowGameLook(); }; // saved when it closes
+        _look.Closed += (_, _) => { _look = null; _set.Save(); _strip?.EndPreview(); }; _look.Show(); _strip?.Preview(true);
+    }
+    static Spot? GameSpot() => _set.GameSpot is { Length: > 0 } g ? Spot.Read(g) : null;
     static Strips? _strip; static Action<Spot> _put = _ => { };
     static IntPtr _openOn;
-    static volatile bool _seen; static OwnWindows? _own; static readonly GameWatch _watch = new(); // whether anyone looks at a panel, and at Apps
+    static volatile bool _seen; static OwnWindows? _own; static readonly GameWatch _watch = new(); static string? _playFile; // whether anyone looks at a panel, and at Apps
     static Panel _panel = null!; static Fun? _fun; static Installer _place = null!; static int _minute;
     static Forms.NotifyIcon _tray = null!;
     static Forms.ToolStripMenuItem _pin = null!, _iconLine = null!;
@@ -103,6 +114,9 @@ public static class Program
         {
             History.AddRange(kept.History); Reach.Total += kept.History.Count; old = kept;
         }
+        if (!normal && Arg("--preview") is { } after) { var soon = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(double.Parse(after)) }; soon.Tick += (_, _) => { soon.Stop(); _strip?.Preview(); }; soon.Start(); } // developer check: how the numbers look over a game
+        if (!normal && Arg("--look") is { } lookFile) app.Dispatcher.BeginInvoke(() => { PickLook(false); foreach (bool back in new[] { false, true }) { _look!.Turn(back); _look.UpdateLayout(); var b = new RenderTargetBitmap((int)(_look.ActualWidth * 2), (int)(_look.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32); b.Render((System.Windows.Media.Visual)_look.Content); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b)); using var o = System.IO.File.Create(lookFile + (back ? "2.png" : "1.png")); e.Save(o); } }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); // developer check: the window with the color wheel
+        _playFile = normal ? null : Arg("--playing"); // developer check: a game counts as open while this file is there
         if (shot == null)
         {
             _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors, FpsAlways = _set.FpsAlways };
@@ -113,12 +127,15 @@ public static class Program
         void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Positions = null; Placed(at); } // on every monitor
         void PutOn(string monitor, Spot at) { (_set.Positions ??= new())[monitor] = at.Write(); Placed(at); }
         void Placed(Spot at) { _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.SpotOn = _set.SpotOn; }
+        if (_strip != null) { ShowGameLook(); _strip.GameMoved += at => { _set.GameSpot = at.Write(); _set.Save(); ShowGameLook(); }; }
         _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.SpotOn = _set.SpotOn; _strip.Moved += PutOn;
             _strip.Crossed += (from, to, at) =>
             {
                 var off = Logic.MoveMonitor(Strips.Monitors().Select(m => m.Id).ToList(), _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>(), from, to);
                 _set.EveryMonitor = true; _set.OffMonitors = off.Count > 0 ? off : null; (_set.Positions ??= new())[to] = at.Write(); _strip.SpotOn = _set.SpotOn; ShowMonitors(); PutOn(to, at);
             }; } _panel.SpotChosen += Put;
+        Panel.TakeTest(_set.SensorTest); Panel.TestStateChanged += x => { _set.SensorTest = x; _set.Save(); }; _panel.TestDone += words => _tray?.ShowBalloonTip(5000, "Sensor Test is Done", words, Forms.ToolTipIcon.Info);
+        if (!normal && Arg("--sensor-test") is { } made) app.Dispatcher.BeginInvoke(() => _panel.PretendTest(made), System.Windows.Threading.DispatcherPriority.ApplicationIdle); // developer check
         _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
         _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
         void Size(int v) { _panel.SetTextSize(v); if (_strip != null) _strip.Big = v / 100.0; }
@@ -222,7 +239,7 @@ public static class Program
                 {
                     var m = _tray.ContextMenuStrip!;
                     m.Show(-5000, 0); m.Items[2].Select();
-                    foreach (var it in m.Items.OfType<Forms.ToolStripMenuItem>().Where(x => x.HasDropDownItems)) { it.ShowDropDown(); Forms.Application.DoEvents(); using var one = new Bitmap(it.DropDown.Width, it.DropDown.Height); it.DropDown.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height)); one.Save(menuFile + "." + it.Text!.Split(' ')[0] + ".png"); it.HideDropDown(); }
+                    foreach (var it in m.Items.OfType<Forms.ToolStripMenuItem>().Where(x => x.HasDropDownItems)) { it.ShowDropDown(); Forms.Application.DoEvents(); using var one = new Bitmap(it.DropDown.Width, it.DropDown.Height); it.DropDown.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height)); one.Save(menuFile + "." + it.Text!.Split(' ')[0] + ".png"); foreach (var deep in it.DropDownItems.OfType<Forms.ToolStripMenuItem>().Where(x => x.HasDropDownItems)) { deep.ShowDropDown(); Forms.Application.DoEvents(); using var two = new Bitmap(deep.DropDown.Width, deep.DropDown.Height); deep.DropDown.DrawToBitmap(two, new Rectangle(0, 0, two.Width, two.Height)); two.Save(menuFile + "." + deep.Text!.Split(' ')[0] + ".png"); deep.HideDropDown(); } it.HideDropDown(); }
                     using var pic = new Bitmap(m.Width, m.Height);
                     m.DrawToBitmap(pic, new Rectangle(0, 0, m.Width, m.Height)); pic.Save(menuFile);
                     m.Close();
@@ -244,6 +261,7 @@ public static class Program
     }
     static void OnSample(Sample s, List<AppUse> apps, List<Raw> raw)
     {
+        if (Sensors.Alone && !Fresh.On) Fresh.Start(); // nobody else counts the lowest and highest then
         Fresh.Apply(raw);
         if (apps.MaxBy(a => a.Cpu) is { Cpu: >= 1 } top) (s.App, s.AppCpu) = (top.Label, top.Cpu);
         if (_fill && s.HwinfoOk) // developer check: a made-up hour before the first real second
@@ -276,17 +294,20 @@ public static class Program
         Logic.LastUsed(_games, s.Fps > 0 && SessionLog.IsGame(front) ? front : "", SessionLog.IsGame(filling) ? filling : "", SessionLog.IsGame(drawn) ? drawn : "");
         s.Played = _played.Contains(s.ServerOf); s.InGame = _log.Current != null || _played.Contains(front) || _played.Contains(filling) || _played.Contains(drawn)
             || s.Fps >= 10 && drawn == "" && SessionLog.IsGame(front); // HWiNFO64 doesn't always name the program that draws
+        s.FrontGame = SessionLog.IsGame(front) && _played.Contains(front) ? front : s.Played ? s.ServerOf : "";
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) if (p.IsVisible) p.Update(s, v, History, raw); else p.Rest(s, v, History, raw);
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
         _net.Games = _games.Where((g, i) => i == 0 || _played.Contains(g)).ToArray();
         bool game = Strip.GameInFront(); _panel.Scene.Paused = (game || Power.OnBattery) && !_shotMode; // on battery a moving theme stands still
         if (!_shotMode) { _log.Add(s, v, front, DateTime.Now, apps, game); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || _played.Contains(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
+        if (_playFile is { } play) OwnWindows.Pretend = System.IO.File.Exists(play) ? ("Pretend", "Pretend") : (null, "nothing");
         _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
+        if (_strip != null) _strip.Dark = _set.DarkInGames && _watch.On;
         if (!_watch.On) _log.Forgive(); // the game that shouldn't be saved has closed
         foreach (var p in open) if (p.Shown == 4) p.ShowSessions(_log);
 
-        Tell(s, v);
+        Tell(s, v); _panel.WatchTest();
         if (_iconLevel != v.Level || _iconOnLight != LightTaskbar()) { _iconLevel = v.Level; SetIcon(v.Level); }
 
         _hotSeconds = v.Level == Level.Hot ? _hotSeconds + 1 : 0;
@@ -347,8 +368,10 @@ public static class Program
     static bool Setup(string[] args, Func<string, string?> arg, string? shot)
     {
         bool Has(string n) => Array.IndexOf(args, n) >= 0;
+        if (arg("--clear") is { } gone) { Place.Clear(gone); return true; }
         if (arg("--apply") is { } old) { SelfUpdate.Apply(old, arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
         if (arg("--switch") is { } starts) { SelfUpdate.Switch(starts == "1", arg("--test-root"), arg("--test-key"), arg("--data")); return true; }
+        if (arg("--sensors") is { } sensors) { Environment.ExitCode = SensorSetup.Run(sensors, arg("--zip") ?? "", arg("--sha") ?? ""); return true; }
         if (arg("--hwinfo") is { } job) { Environment.ExitCode = job == "get" ? HwinfoSetup.GetNow(arg("--sid") ?? "") : HwinfoSetup.Run(job == "new", arg("--sid") ?? "", job == "again"); return true; }
         if (arg("--ini") is { } ini) { HwinfoSetup.Apply(ini, Has("--had"), Has("--again")); return true; } // developer check
         if (arg("--taskxml") is { } xml) { System.IO.File.WriteAllText(xml, HwinfoSetup.TaskXml(@"C:\Program Files\HWiNFO64\HWiNFO64Launcher.exe", arg("--sid") ?? "")); return true; } // developer check
@@ -358,7 +381,7 @@ public static class Program
         var it = new Installer(arg("--test-root"), arg("--test-key"));
         if (Has("--quiet") && arg("--test-root") != null) // developer check, never the real install
         {
-            try { if (remove) { it.Uninstall(arg("--data")); it.RemoveSelf(); } else it.Install(true); } catch (Exception e) { Environment.ExitCode = 1; System.IO.File.WriteAllText(arg("--test-root") + ".txt", e.ToString()); }
+            try { if (remove) { it.Uninstall(arg("--data")); it.RemoveSelf(); } else { if (arg("--folder") is { } picked && it.GoTo(picked) is { } wrong) throw new InvalidOperationException(wrong); it.Install(true); } } catch (Exception e) { Environment.ExitCode = 1; System.IO.File.WriteAllText(arg("--test-root") + ".txt", e.ToString()); }
             return true;
         }
         var app = new System.Windows.Application(); app.Resources = Hover.Style(); Theme.Use(Theme.Standard(LightTaskbar()));
@@ -493,10 +516,23 @@ public static class Program
         menu.Opening += (_, _) => hide.Checked = _set.Blur;
         sub.Add(Option("Show Warning Colors", _set.StripColors, x => { _set.StripColors = x; if (_strip != null) _strip.Colors = x; }));
         sub.Add(Option("Show FPS Only in Games", !_set.FpsAlways, x => { _set.FpsAlways = !x; if (_strip != null) _strip.FpsAlways = !x; }, "FPS and Slowest 1% leave the taskbar while nothing has a frame rate."));
+        sub.Add(Option("Dark on the Taskbar in Games", _set.DarkInGames, x => { _set.DarkInGames = x; if (_strip != null) _strip.Dark = x && _watch.On; }, "Gives the numbers a dark background while a game is open. It goes away when you close the game."));
+        var inGames = DarkMenu.Sub("Numbers in Full-Screen Games", "\uE7FC", true); sub.Add(inGames); var games = inGames.DropDownItems;
         var over = new Forms.ToolStripMenuItem("Show over Full-Screen Games") { ToolTipText = "Until you choose, this is on for a PC with one monitor.\nA few games cover the numbers anyway. Borderless or windowed full screen in the game's settings helps." };
-        over.Click += (_, _) => { _set.OverGames = over.Checked = !over.Checked; _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };
-        menu.Opening += (_, _) => over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1;
-        sub.Add(over);
+        over.Click += (_, _) => { _set.OverGames = !over.Checked; ShowInGames(); _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };
+        void Title(string t) => games.Add(new Forms.ToolStripMenuItem(t) { Enabled = false });
+        games.Add(over); games.Add(new Forms.ToolStripSeparator()); Title("Spot in Games");
+        void InGames(Action change) { change(); _set.OverGames = true; _set.Save(); ShowInGames(); if (_strip == null) return; _strip.OverGames = true; ShowGameLook(); _strip.Preview(menu: menu.Visible ? menu.Handle : default); }
+        foreach (var (name, at) in Spot.Named.Where(n => !n.At.OnBar).Select(n => (n.Name, (string?)n.At.Write())).Prepend(("Same as Usual", null)))
+        {
+            var m = new Forms.ToolStripMenuItem(name) { Tag = "at " + at, ToolTipText = at == null ? "Where the numbers are on that monitor anyway." : "For full-screen games only. Shows you for a few seconds.\nIn a game, you can also drag them anywhere." }; games.Add(m); m.Click += (_, _) => InGames(() => _set.GameSpot = at);
+        }
+        games.Add(new Forms.ToolStripSeparator()); Title("Background in Games");
+        foreach (var (name, back) in new[] { ("Dark", "Dark"), ("Faint", null), ("None", (string?)"None") }) { var m = new Forms.ToolStripMenuItem(name) { Tag = "back " + back, ToolTipText = "For full-screen games only. Shows you for a few seconds." }; games.Add(m); m.Click += (_, _) => InGames(() => _set.GameBack = back); }
+        var custom = new Forms.ToolStripMenuItem("Custom…") { Tag = "back Custom", ToolTipText = "Pick your own colors for the text and the background, and how see-through they are." }; games.Add(custom);
+        custom.Click += (_, _) => { _set.GameBack = "Custom"; _set.OverGames = true; _set.Save(); ShowInGames(); if (_strip != null) _strip.OverGames = true; ShowGameLook(); menu.Close(); PickLook(true); };
+        void ShowInGames() { over.Checked = _set.Over ?? Forms.Screen.AllScreens.Length == 1; foreach (var m in games.OfType<Forms.ToolStripMenuItem>()) if (m.Tag is string t && t.Length > 1) m.Checked = t == "at " + _set.GameSpot || t == "back " + _set.GameBack; }
+        menu.Opening += (_, _) => ShowInGames(); ShowInGames();
         Line();
         sub.Add(new Forms.ToolStripMenuItem("Bring Numbers Back", null, (_, _) => { _set.Strip = true; ShowMonitors(); if (_set.Blur) _strip?.Toggle(); hide.Checked = _set.Blur; _put(Spot.Clock); _strip?.Renew(); }) { ToolTipText = "Lost them? This shows them by the clock again." });
         var more = DarkMenu.Sub("Settings", "\uE713", true); items.Add(more); sub = more.DropDownItems;
@@ -513,11 +549,14 @@ public static class Program
         icon.Click += (_, _) => Icon(!icon.Checked); menu.Opening += (_, _) => ShowIcon(); ShowIcon(); _panel.SetWay(Panel.OnTaskbar, _set.TaskbarApp);
         _panel.WayChosen += (way, on) => { if (way == Panel.OnTaskbar) button.Checked = on; else Icon(on); };
         if (!_shotMode) AppButton(app, _set.TaskbarApp);
+        var own = new Forms.ToolStripMenuItem("Work without HWiNFO64") { ToolTipText = "Adds DataHUD Sensors, a small helper that reads CPU temperature, power and FPS.\nFans, RAM and motherboard temperatures only come from HWiNFO64." }; sub.Add(own);
+        own.Click += (_, _) => { Open(); if (SensorSetup.Here && Sensors.KeepHwinfo) _panel.UseOwn(); else if (SensorSetup.Here) _panel.AskSensorsOff(); else _ = _panel.TurnOnSensors(); }; menu.Opening += (_, _) => own.Checked = SensorSetup.Here && !Sensors.KeepHwinfo;
+        sub.Add(new Forms.ToolStripMenuItem("Test DataHUD's Own Sensors", null, (_, _) => { Open(); _panel.AskTest(); }) { ToolTipText = "Compares them with HWiNFO64 on this PC for ten minutes. You see the result first, and nothing is sent." });
         sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
         Line();
         sub.Add(Option("Overheating Alert", _set.AlertHot, x => _set.AlertHot = x, "A Windows notification when something stays too hot for 10 seconds. At most one every 5 minutes."));
         var keep = Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab. Other apps that work your PC hard are saved there too, under Heavy Apps.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."); sub.Add(keep); _log.KeepAsked += x => keep.Checked = x;
-        sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nIf a game's ping can't be read, as in Valorant and many other shooters, it shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.\nWhile pings get lost or jump around, it says PING LOSS or PING SPIKES."));
+        sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nIf a game's ping can't be read, as in Valorant and many other shooters, it says how your internet is doing instead: Stable, Slow, Spikes, Drops or Offline.\nWhile pings get lost or jump around, it says PING LOSS or PING SPIKES."));
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();
         items.Add(DarkMenu.Item("Check for Updates", "\uE895", () => { Open(); _ = _panel.CheckUpdates(true, null); }));

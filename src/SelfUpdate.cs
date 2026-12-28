@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace DataHUD;
 
 /// Finds, downloads and installs a newer DataHUD from its GitHub releases. Only ever installs after a click.
-public static class SelfUpdate
+public static partial class SelfUpdate
 {
     const string Repo = "TimsChips/DataHUD", Asset = "DataHUD-Setup.zip", Program = "DataHUD Setup.exe", Small = "DataHUD-Lite.zip", SmallProgram = "DataHUD Lite.exe";
     public const string Page = "https://github.com/" + Repo + "/releases/latest";
@@ -29,42 +29,42 @@ public static class SelfUpdate
     public static string Mine { get; } = typeof(SelfUpdate).Assembly.GetName().Version!.ToString(3);
 
     /// Null when GitHub can't be reached or its answer makes no sense. lite: looks for DataHUD Lite, to switch to it.
-    public static async Task<Release?> Check(bool lite = false)
+    public static async Task<Release?> Check(bool lite = false, string? part = null)
     {
         try
         {
             string json;
             if (_local) json = File.ReadAllText(_feed);
             else { using var web = Web(); web.Timeout = TimeSpan.FromSeconds(20); json = await web.GetStringAsync(_feed); }
-            return Read(json, _from, lite);
+            return Read(json, _from, lite, part);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     /// The answer already comes from this project's number, so any owner name is fine, but only on GitHub and only a DataHUD release.
-    static bool Ours(string url, string from, bool lite) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-" + (lite ? "Lite" : "Setup") + @"\.zip\z");
+    static bool Ours(string url, string from, bool lite, string? part = null) => from != "" ? url.StartsWith(from, StringComparison.Ordinal) : System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-" + (part ?? (lite ? "Lite" : "Setup")) + @"\.zip\z");
 
     /// The version is signed too, so an older release can't be passed off as a new one.
-    public static bool Signed(string version, string sha256, string? signature, string key = Key, bool lite = false)
+    public static bool Signed(string version, string sha256, string? signature, string key = Key, bool lite = false, string? part = null)
     {
         try
         {
             using var k = ECDsa.Create(); k.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
-            return k.VerifyData(System.Text.Encoding.UTF8.GetBytes($"DataHUD{(lite ? " Lite" : "")} {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()), HashAlgorithmName.SHA256);
+            return k.VerifyData(System.Text.Encoding.UTF8.GetBytes($"DataHUD{(part != null ? " " + part : lite ? " Lite" : "")} {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()), HashAlgorithmName.SHA256);
         }
         catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
     }
 
     /// Only accepts a file from this project's own releases, with a fingerprint to check it against.
-    public static Release? Read(string json, string from, bool lite = false)
+    public static Release? Read(string json, string from, bool lite = false, string? part = null)
     {
-        string name = lite ? Small : Asset;
+        string name = part != null ? $"DataHUD-{part}.zip" : lite ? Small : Asset;
         using var d = JsonDocument.Parse(json); var r = d.RootElement;
         string S(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         string version = S(r, "tag_name").TrimStart('v'); if (!System.Version.TryParse(version, out _) || !r.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
-        string? sig = null; foreach (var a in assets.EnumerateArray()) if (S(a, "name") == name + ".sig" && S(a, "browser_download_url") is var at && at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at[..^4], from, lite)) sig = at;
+        string? sig = null; foreach (var a in assets.EnumerateArray()) if (S(a, "name") == name + ".sig" && S(a, "browser_download_url") is var at && at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at[..^4], from, lite, part)) sig = at;
         foreach (var a in assets.EnumerateArray())
-            if (S(a, "name") == name && S(a, "browser_download_url") is var url && Ours(url, from, lite) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
+            if (S(a, "name") == name && S(a, "browser_download_url") is var url && Ours(url, from, lite, part) && S(a, "digest") is var sha && sha.StartsWith("sha256:", StringComparison.Ordinal) && sha.Length == 71)
                 return new(version, url, a.TryGetProperty("size", out var n) && n.TryGetInt64(out long size) ? size : 0, sha[7..], sig);
         return null;
     }

@@ -11,7 +11,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>DataHUD</AssemblyTitle>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.1.6</Version>
+    <Version>1.2.2</Version>
     <Company>DataHUD</Company>
     <Product>DataHUD</Product>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -24,4 +24,5 @@
     <!-- Not compressed: Windows can then load it straight from the file, which saves about 130 MB of memory. The zip is just as small. -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
+  <ItemGroup><Compile Include="..\sensors\core\Board.cs;..\sensors\core\FrameRate.cs" LinkBase="Reader" /></ItemGroup>
 </Project>

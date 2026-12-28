@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,7 +12,8 @@ static class LiteTests
 
     [STAThread]
     static int Main(string[] args)
-    {
+    { OwnSensors.Sheet = "Local\\DataHUD.None"; // not the sensors that may be installed here
+
         string dir = args[0]; var none = new HashSet<string>();
         Sample S(double? cpu = 60, double? gpu = 60) => new() { CpuTemp = cpu, CpuLoad = 40, CpuCoreMax = 50, GpuTemp = gpu, GpuLoad = 30, RamUsed = 16, RamTotal = 32, VramUsed = 8, VramTotal = 16, HwinfoOk = true, PingOn = true, Ping = 12 };
         string Ids(List<Cell> c) => string.Join(" ", c.Select(x => x.Id)); Verdict J(Sample s) => Program.Judge(Enumerable.Repeat(s, 5).ToList());
@@ -48,7 +49,11 @@ static class LiteTests
         var read = new Reader("DataHUD no such map"); Thread.Sleep(1100); var s = read.Read(); C("reads this PC without HWiNFO64", !read.Sharing && s.RamTotal > 0 && s.RamUsed > 0 && s.RamUsed < s.RamTotal && s.CpuTemp == null && s.CpuLoad is >= 0 and <= 100);
         var tall = Strip.Shot(Program.Cells(S(), none, false, false, true), J(S()), false, false, true, 1); var flat = Strip.Shot(Program.Cells(S(), none, false, false, true), J(S()), true, true, false, 1); C("draws both ways", tall.Height > tall.Width && flat.Width > flat.Height);
         using (var card = new Card()) { card.Fill(new Sample(), J(new Sample()), new List<Sample> { new() }); using var m = card.Shot(false, 1); C("draws with no readings", m.Height > 300); }
+        using (var card = new Card()) { var odd = new Sample { RamUsed = 0, RamTotal = 0, VramUsed = 0, VramTotal = 0, CpuTemp = 50, GpuTemp = 50 }; card.Fill(odd, J(odd), new List<Sample> { odd, odd, odd }); using var m = card.Shot(false, 1); C("draws when Windows says there is no memory", m.Height > 300); }
+        C("a temperature nothing can have", !Logic.Warmth(6000, "°C") && Logic.Warmth(212, "°F")); C("a processor speed that is no number", Logic.Mhz("abc") == 0 && Logic.Mhz(4700) == 4700);
+        string cut = Path.Combine(dir, "cut.json"); foreach (var part in new[] { "", "{", "{\"tag_name\":\"v9", "<html>Sign in to this Wi-Fi</html>", "[1,2", "null" }) { File.WriteAllText(cut, part); C("an update answer that was cut off: " + part, Cut(cut)); }
         Console.WriteLine("failures " + _bad); return _bad;
     }
+    static bool Cut(string file) { Updater.Test(file, new string[0]); return Updater.Check() == null; }
     const string FullSignature = "+GqT1PF7xQGHIl62Wnymq6mG3MkwvUGCf4wouHwvn7VStVggJ8+omAR07f7bD8giuLAjIt9GjGMSTobTgTOY+A==", LiteSignature = "WXnfFInsFE2CdVH2QX1h/NQre9HXq0ZcAzeN7WuLnn7cZI1eixay4wu+CqzO4RRJHiPu5dm7UN2Txns00RbcGQ==";
 }

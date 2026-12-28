@@ -69,7 +69,7 @@ public sealed partial class Panel
 
     static ControlTemplate Grip()
     {
-        var p = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path)); p.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 13,5 L 5,13 M 13,9 L 9,13")); p.SetValue(System.Windows.Shapes.Shape.StrokeProperty, Dim); p.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.0); p.SetValue(OpacityProperty, 0.6);
+        var p = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path)); p.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 13,5 L 5,13 M 13,9 L 9,13")); p.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Dim"); /* by name: a template would freeze the brush itself, and then no theme could be picked anymore */ p.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.0); p.SetValue(OpacityProperty, 0.6);
         var b = new FrameworkElementFactory(typeof(Border)); b.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent); b.AppendChild(p); return new ControlTemplate(typeof(Thumb)) { VisualTree = b };
     }
 
@@ -164,7 +164,7 @@ public sealed partial class Panel
         else if (a[2] == "to") { w._at = (int.Parse(a[3]), int.Parse(a[4])); w.Place(); w.Kept?.Invoke(); } else w.Script(string.Join(' ', a.Skip(2)));
     }
 
-    public static string NameOf(Pinned p) => p.View == nameof(View.Glance) ? "Glance" : p.View == nameof(View.Inspect) ? "Inspect " + DeepNames[Math.Clamp(p.Tab, 0, DeepNames.Length - 1)] : TabNames[Math.Clamp(p.Tab, 0, 7)];
+    public static string NameOf(Pinned p) => p.View == nameof(View.Glance) ? "Glance" : p.View == nameof(View.Inspect) ? "Inspect " + DeepNames[Math.Clamp(p.Tab, 0, DeepNames.Length - 1)] : p.Tab == 5 ? "Inspect All Data" : TabNames[Math.Clamp(p.Tab, 0, 7)];
     void NameIt() { if (Shown == 5 && IsLoaded && _last is { raw.Count: > 0 } l) All.Update(l.raw); if (Own) Title = "DataHUD " + (Showing == View.Glance ? "Glance" : Showing == View.Look ? TabNames[Tab] : DeepNames[_deepTab]); }
 
     struct Box4 { public int L, T, R, B; }

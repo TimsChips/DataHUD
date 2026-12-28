@@ -5,7 +5,7 @@ namespace DataHUD;
 /// Hover explanations. Looked up as "Card/Label" first, then by label alone. Keep them to a sentence or two.
 public static class Tips
 {
-    public static string? For(string card, string label) => label.StartsWith("Drive ") ? $"The drive holding {label[6..]}. Drives slow down when they get too hot." : label == "CPU" && card == "Temperatures" ? $"Your processor. It slows itself down at " + (Logic.LimitRead ? $"{Logic.CpuLimit:0} °C, read from the CPU itself." : $"about {Logic.CpuLimit:0} °C, the usual limit for this model.") : All.GetValueOrDefault(card + "/" + label) ?? All.GetValueOrDefault(label);
+    public static string? For(string card, string label) => label.StartsWith("Drive ", System.StringComparison.Ordinal) ? $"The drive holding {label[6..]}. Drives slow down when they get too hot." : label == "CPU" && card == "Temperatures" ? $"Your processor. It slows itself down at " + (Logic.LimitRead ? $"{Logic.CpuLimit:0} °C, read from the CPU itself." : $"about {Logic.CpuLimit:0} °C, the usual limit for this model.") : All.GetValueOrDefault(card + "/" + label) ?? All.GetValueOrDefault(label);
 
     static readonly Dictionary<string, string> All = new()
     {

@@ -15,7 +15,7 @@ using System.Xml.Linq;
 namespace DataHUD;
 
 /// Finds, downloads and installs a newer DataHUD Lite from the project's GitHub releases. Only ever installs after a click, and only what is signed with the maker's key.
-static class Updater
+static partial class Updater
 {
     const string Asset = "DataHUD-Lite.zip", Exe = "DataHUD Lite.exe", FullAsset = "DataHUD-Setup.zip", FullExe = "DataHUD Setup.exe"; public const string Page = "https://github.com/TimsChips/DataHUD/releases/latest", Full = "https://github.com/TimsChips/DataHUD#install";
     /// The project's number on GitHub. Unlike the owner's name it never changes, and nobody else can take it.
@@ -26,32 +26,32 @@ static class Updater
     public static readonly string Mine = typeof(Updater).Assembly.GetName().Version.ToString(3);
     public sealed record Release(string Version, string Url, string Sha256, string? Signature);
 
-    static bool Ours(string url, bool full) => _from != "" ? url.StartsWith(_from, StringComparison.Ordinal) : Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-" + (full ? "Setup" : "Lite") + @"\.zip(\.sig)?\z");
+    static bool Ours(string url, bool full, string? part = null) => _from != "" ? url.StartsWith(_from, StringComparison.Ordinal) : Regex.IsMatch(url, @"\Ahttps://github\.com/[A-Za-z0-9-]+/DataHUD/releases/download/[^/\\]+/DataHUD-" + (part ?? (full ? "Setup" : "Lite")) + @"\.zip(\.sig)?\z");
 
     /// full: looks for the full DataHUD, to switch to it.
     public static Release? Check(bool full = false)
     {
         try { return Read(_local ? File.ReadAllBytes(_feed) : Get(_feed, 4 << 20), full); }
-        catch (Exception e) when (e is WebException or IOException or XmlException or FormatException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is WebException or IOException or XmlException or FormatException or UnauthorizedAccessException or IndexOutOfRangeException or InvalidOperationException) { return null; } // the last two: .NET's own reader does that with an answer that was cut off
     }
 
-    public static Release? Read(byte[] json, bool full = false)
+    public static Release? Read(byte[] json, bool full = false, string? part = null)
     {
-        string name = full ? FullAsset : Asset;
+        string name = part != null ? $"DataHUD-{part}.zip" : full ? FullAsset : Asset;
         using var r = JsonReaderWriterFactory.CreateJsonReader(json, XmlDictionaryReaderQuotas.Max); var root = XElement.Load(r); string S(XElement e, string n) => (string?)e.Element(n) ?? "";
         string version = S(root, "tag_name").TrimStart('v'); if (!Version.TryParse(version, out _)) return null; var files = root.Element("assets")?.Elements().ToList() ?? new List<XElement>();
         var zip = files.FirstOrDefault(f => S(f, "name") == name); var sig = files.FirstOrDefault(f => S(f, "name") == name + ".sig"); if (zip == null) return null;
         string url = S(zip, "browser_download_url"), sha = S(zip, "digest"), at = sig == null ? "" : S(sig, "browser_download_url");
-        return Ours(url, full) && Regex.IsMatch(sha, @"\Asha256:[0-9a-fA-F]{64}\z") ? new(version, url, sha.Substring(7), at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at, full) ? at : null) : null;
+        return Ours(url, full, part) && Regex.IsMatch(sha, @"\Asha256:[0-9a-fA-F]{64}\z") ? new(version, url, sha.Substring(7), at.EndsWith(".sig", StringComparison.Ordinal) && Ours(at, full, part) ? at : null) : null;
     }
 
     /// Says "DataHUD Lite" as well as the version, so neither the full program nor an older one can be passed off as this one.
-    public static bool Signed(string version, string sha256, string? signature, bool full = false)
+    public static bool Signed(string version, string sha256, string? signature, bool full = false, string? part = null)
     {
         try
         {
             var blob = new byte[] { 0x45, 0x43, 0x53, 0x31, 0x20, 0, 0, 0 }.Concat(Convert.FromBase64String(Key).Skip(27)).ToArray(); using var k = CngKey.Import(blob, CngKeyBlobFormat.EccPublicBlob); using var e = new ECDsaCng(k) { HashAlgorithm = CngAlgorithm.Sha256 };
-            return e.VerifyData(Encoding.UTF8.GetBytes($"DataHUD{(full ? "" : " Lite")} {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()));
+            return e.VerifyData(Encoding.UTF8.GetBytes($"DataHUD{(part != null ? " " + part : full ? "" : " Lite")} {version} {sha256.ToLowerInvariant()}"), Convert.FromBase64String((signature ?? "").Trim()));
         }
         catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
     }
@@ -68,7 +68,7 @@ static class Updater
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(exe, (full ? "--switch " + (starts ? "1 " : "0 ") : "--apply ") + string.Join(" ", _test.Select(a => a.StartsWith("--") ? a : "\"" + a + "\""))) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            using var p = Process.Start(new ProcessStartInfo(exe, (full ? "--switch " + (starts ? "1 " : "0 ") : "--apply ") + string.Join(" ", _test.Select(a => a.StartsWith("--", StringComparison.Ordinal) ? a : "\"" + a + "\""))) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
             p.WaitForExit(60_000); return "The new version couldn't be installed."; // normally this copy is closed long before that
         }
         catch (System.ComponentModel.Win32Exception) { return "Windows wouldn't let the new version start."; }

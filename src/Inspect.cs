@@ -33,11 +33,11 @@ public sealed partial class Panel
     readonly List<(int tab, IScrolls list)> _lists = new(); // under other cards; Processes has a page of its own
     readonly List<(int tab, Action<Seen> show)> _deepFills = new();
     readonly ProcList _procList = new();
-    int _deepTab, _lookTab; // where Look was, because All Data is shared
+    int _deepTab, _lookTab; // where Look was
 
     /// The width of the panel before it is shrunk to fit a small screen.
     double Wide => Showing == View.Inspect ? DeepW : W;
-    /// The tab of Look on screen, 5 for All Data in either view, or -1.
+    /// The tab of Look on screen, 5 for All Data, or -1.
     public int Shown => Showing == View.Glance ? -1 : Showing == View.Look ? Tab : _deepTab == DeepAll ? 5 : -1;
 
     // ---- building blocks ----
@@ -84,6 +84,7 @@ public sealed partial class Panel
         OnShow(x =>
         {
             var v = main != null ? x.H.Select(main).ToList() : x.D.Select(d => d == null ? null : deep!(d)).ToList(); line.Set(v, unit);
+            row.Visibility = Sensors.Alone && v.Count > 5 && v.All(y => y == null) ? Visibility.Collapsed : Visibility.Visible;
             if (v.Count == 0 || v[^1] is not { } now) { n.Set("–"); return; }
             var (s, u) = write?.Invoke(now) ?? Degrees.Write(now, fmt, unit); n.Set(s, u);
         });
@@ -91,7 +92,7 @@ public sealed partial class Panel
     void Fact(StackPanel to, string label, Func<Seen, (string v, string u)> get, Func<Seen, Brush?>? ink = null)
     {
         var n = N(13); n.TextTrimming = TextTrimming.CharacterEllipsis; n.TextWrapping = TextWrapping.NoWrap; var row = Cols(new[] { 150.0, 0 }, T(label, 12.5, Text), n); row.Margin = new Thickness(0, 2.5, 0, 2.5); to.Children.Add(row);
-        OnShow(x => { var (v, u) = get(x); n.Set(v == "" ? "–" : v, v is "" or "–" ? "" : u, ink?.Invoke(x)); });
+        int none = 0; OnShow(x => { var (v, u) = get(x); n.Set(v == "" ? "–" : v, v is "" or "–" ? "" : u, ink?.Invoke(x)); none = v is "" or "–" ? none + 1 : 0; row.Visibility = Sensors.Alone && none > 5 ? Visibility.Collapsed : Visibility.Visible; }); // only HWiNFO64 knows it
     }
     static (string, string) Say(double? v, string fmt, string unit) => v is { } x ? Degrees.Write(x, fmt, unit) : ("–", "");
     /// 43512 becomes 43.5 K.
@@ -204,13 +205,13 @@ public sealed partial class Panel
         Trend(a, "Kernel Time", CpuC, "%", "0.0", null, d => d.Kernel); Trend(a, "DPC Time", CpuC, "%", "0.0", null, d => d.Dpc); Trend(a, "Interrupt Time", CpuC, "%", "0.0", null, d => d.Interrupt);
         var heat = DeepCardOf("Sensors", out var b, CpuC, Spanned(Note()));
         Trend(b, "Temperature", CpuC, "°C", "0", s => s.CpuTemp); Trend(b, "Clock", CpuC, "GHz", "0.00", s => s.CpuClock); Trend(b, "Package Power", CpuC, "W", "0", s => s.CpuPower); Trend(b, "Busiest Thread", CpuC, "%", "0", s => s.CpuCoreMax);
-        Fact(b, "Core Voltage", _ => _raw.FirstOrDefault(r => r.Type == 2 && r.Sensor.StartsWith("CPU") && (r.Label.StartsWith("CPU VDDCR_VDD Voltage") || r.Label.StartsWith("CPU Core Voltage") || r.Label is "Core 0 VID" or "CPU Core VID")) is { Label: not null } v ? AllData.Nice(v.Now, v.Unit) : ("–", "")); Pair(use, heat);
+        Fact(b, "Core Voltage", _ => _raw.FirstOrDefault(r => r.Type == 2 && r.Sensor.StartsWith("CPU", StringComparison.Ordinal) && (r.Label.StartsWith("CPU VDDCR_VDD Voltage", StringComparison.Ordinal) || r.Label.StartsWith("CPU Core Voltage", StringComparison.Ordinal) || r.Label is "Core 0 VID" or "CPU Core VID")) is { Label: not null } v ? AllData.Nice(v.Now, v.Unit) : ("–", "")); Pair(use, heat);
 
         var lim = DeepCardOf("Limits", out a, CpuC);
         Fact(a, "Power, of Limit", x => x.S.CpuPower is { } p ? x.S.CpuPowerLimit is { } l ? ($"{p:0} of {l:0}", "W") : ($"{p:0}", "W") : ("–", ""));
         Fact(a, "Current, of Limit", _ => HwSay("CPU TDC Limit", "CPU")); Fact(a, "Peak Current, of Limit", _ => HwSay("CPU EDC Limit", "CPU")); Fact(a, "Heat, of Limit", _ => HwSay("Thermal Limit", "CPU"));
         Fact(a, "Slowed by Heat", x => !x.S.HwinfoOk ? ("–", "") : (x.S.CpuThrottle ? "Yes" : "No", ""), x => x.S.CpuThrottle ? Colors[Level.Hot] : null);
-        var sleep = DeepCardOf("Sleep and Scheduling", out b, CpuC);
+        var sleep = DeepCardOf("Sleep and Scheduling", out b, CpuC, Link("Power Plan", "Power Options"));
         Fact(b, "Light Sleep (C1)", x => Say(x.Now?.C1, "0", "%")); Fact(b, "Deep Sleep (C2, C3)", x => Say(x.Now?.C2 + x.Now?.C3, "0", "%")); Fact(b, "Parked Threads", x => x.L is { Clocks.Length: > 0 } l ? ($"{l.Parked}", $"of {l.Clocks.Length}") : ("–", ""));
         Fact(b, "Run Queue", x => Say(x.Now?.Queue, "0", "")); Fact(b, "Timer Resolution", x => x.L?.Timer > 0 ? (x.L.Timer.ToString("0.0#"), "ms") : ("–", "")); Pair(lim, sleep);
 
@@ -255,12 +256,12 @@ public sealed partial class Panel
         var m = DeepCardOf("Physical Memory", out var c, RamC, Installed()); var split = MemorySplit(); c.Children.Add(split.El); Whole(m); OnShow(x => ShowMemory(split, x));
         var com = DeepCardOf("Commit", out var a, RamC, Spanned(Note()));
         Trend(a, "Committed", RamC, "GB", "0.0", null, d => d.Commit); Fact(a, "Commit Limit", x => Say(x.Now?.CommitLimit, "0.0", "GB")); Fact(a, "Committed, of Limit", x => Say(x.Now?.Commit / x.Now?.CommitLimit * 100, "0", "%"), x => x.Now?.Commit / x.Now?.CommitLimit > 0.92 ? Colors[Level.Warn] : null); Fact(a, "Page File in Use", x => Say(x.Now?.PageFile, "0.0", "%"));
-        var pag = DeepCardOf("Paging", out var b, RamC, Spanned(Note()));
+        var pag = DeepCardOf("Paging", out var b, RamC, Beside(Spanned(Note()), Link("Page File", "Options")));
         Trend(b, "Page Faults", RamC, "/s", "0", null, d => d.Faults, Many); Trend(b, "Hard Faults", RamC, "/s", "0", null, d => d.HardFaults, Many); Trend(b, "Pages Written Out", RamC, "/s", "0", null, d => d.PagesOut, Many); Trend(b, "Modified", RamC, "GB", "0.0", null, d => d.Modified, v => Size(v)); Pair(com, pag);
         var pool = DeepCardOf("Pools and Cache", out a, RamC);
         Fact(a, "Compressed", x => Size(x.Now?.Compressed)); Fact(a, "System Cache", x => Size(x.Now?.Cached)); Fact(a, "Paged Pool", x => Size(x.Now?.Paged)); Fact(a, "Nonpaged Pool", x => Size(x.Now?.Nonpaged));
         var hw = DeepCardOf("Memory Hardware", out b, RamC);
-        Fact(b, "Memory Clock", _ => HwSay("Memory Clock")); Fact(b, "Timings", _ => (Timings(), "")); Fact(b, "Command Rate", _ => Hw("Command Rate") is { } r ? ($"{r.Now:0}T", "") : ("–", "")); Fact(b, "Temperature", x => Say(x.S.RamTemp, "0", "°C")); Pair(pool, hw);
+        Fact(b, "Speed", _ => RamFacts.Last is { Speed: > 0 } r ? ($"{r.Speed}", "MT/s") : ("–", "")); Fact(b, "Slots Used", _ => RamFacts.Last is { } r ? ($"{r.Used} of {r.Slots}", "") : ("–", "")); Fact(b, "Type", _ => RamFacts.Last is { } r ? ($"{r.Kind} {r.Form}".Trim(), "") : ("–", "")); Fact(b, "Hardware Reserved", _ => RamFacts.Last is { ReservedMB: > 0 } r ? ($"{r.ReservedMB:0}", "MB") : ("–", "")); Fact(b, "Timings", _ => (Timings(), "")); Fact(b, "Command Rate", _ => Hw("Command Rate") is { } r ? ($"{r.Now:0}T", "") : ("–", "")); Fact(b, "Temperature", x => Say(x.S.RamTemp, "0", "°C")); Pair(pool, hw);
         TopList("Memory by Process", RamC, 8, "Private", "Working Set", "Handles");
     }
     string Timings() { var t = new[] { "Tcas", "Trcd", "Trp", "Tras" }.Select(l => Hw(l)?.Now).ToList(); return t.All(v => v > 0) ? string.Join("-", t.Select(v => v!.Value.ToString("0"))) : "–"; }
@@ -271,7 +272,7 @@ public sealed partial class Panel
         OnShow(x => t.Fill(x.L?.Drives.Take(8).Select(v => new[] { v.Name, $"{v.Active:0}%", $"{v.ReadRate:0.0}\u2009MB/s", $"{v.WriteRate:0.0}\u2009MB/s", Ms(v.ReadMs), Ms(v.WriteMs), v.Queue.ToString("0"), (v.Reads + v.Writes).ToString("#,0") }).ToList() ?? new()));
         var res = DeepCardOf("Slowest Drive", out var a, null, Spanned(Note()));
         Trend(a, "Read Delay", RamC, "ms", "0.00", null, d => d.ReadMs); Trend(a, "Write Delay", RamC, "ms", "0.00", null, d => d.WriteMs); Trend(a, "Queue", RamC, "", "0", null, d => d.DiskQueue); Trend(a, "Active Time", RamC, "%", "0", s => s.DiskActive); Trend(a, "Throughput", RamC, "MB/s", "0", s => s.DiskRate);
-        var health = DeepCardOf("Drive Health", out var b); var h = new Table(b, new[] { 0.0, 60, 70, 84 }, new[] { "Drive", "Heat", "Life Left", "Written" }, "Needs HWiNFO64.");
+        var health = DeepCardOf("Drive Health", out var b, null, Link("Disks", "Disk Settings")); var h = new Table(b, new[] { 0.0, 60, 70, 84 }, new[] { "Drive", "Heat", "Life Left", "Written" }, "Waiting for the first readings.");
         OnShow(x => h.Fill(x.S.Drives.Take(8).Select(d => { double? V(string l) => _raw.FirstOrDefault(r => r.Label == l && r.Sensor.Contains($"[{d.Key}", StringComparison.Ordinal)) is { Label: not null } r ? r.Now : null; return new[] { d.Key, $"{Degrees.Show(d.Value):0}\u2009{Degrees.Unit}", V("Drive Remaining Life") is { } v ? $"{v:0}%" : "–", V("Total Host Writes") is { } w ? w >= 1000 ? $"{w / 1000:0.0}\u2009TB" : $"{w:0}\u2009GB" : "–" }; }).ToList())); Pair(res, health);
         var vol = DeepCardOf("Volumes", out c, null, Link("Volumes", "Storage Settings")); var s = new Table(c, new[] { 0.0, 90, 100, 100, 80 }, new[] { "Volume", "Format", "Size", "Free", "Full" }, "No drives found."); Whole(vol); DateTime asked = default;
         OnShow(_ =>
@@ -292,7 +293,7 @@ public sealed partial class Panel
         var name = Note(); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; name.MaxWidth = 230; var ad = DeepCardOf("Adapter", out a, null, Beside(name, Link("Adapter", "Settings"))); OnShow(x => name.Text = x.L?.Adapter ?? "");
         Fact(a, "Link Speed", x => x.L is { LinkSpeed: > 0 } l ? l.LinkSpeed >= 1e9 ? ($"{l.LinkSpeed / 1e9:0.#}", "Gbps") : ($"{l.LinkSpeed / 1e6:0}", "Mbps") : ("–", "")); Fact(a, "Largest Packet (MTU)", x => x.L is { Mtu: > 0 } l ? (l.Mtu.ToString(), "bytes") : ("–", ""));
         var er = DeepCardOf("Problems", out b, null, Note("Since Windows Started")); Fact(b, "Adapter Errors", x => Say(x.L is { Adapter: not "" } l ? l.Errors : null, "#,0", "")); Fact(b, "Dropped by Adapter", x => Say(x.L is { Adapter: not "" } l ? l.Discards : null, "#,0", "")); Pair(ad, er);
-        var who = DeepCardOf("Traffic by App", out a, null, Note("Counted by Windows About Once a Minute")); var u = new Table(a, new[] { 0.0, 110, 110, 110, 110 }, new[] { "App", "Down, 5 Min", "Up, 5 Min", "Down, 1 Hour", "Up, 1 Hour" }, "Asking Windows."); Whole(who);
+        var who = DeepCardOf("Traffic by App", out a, null, Beside(Note("Counted by Windows About Once a Minute"), Link("Data Usage", "Data Usage"))); var u = new Table(a, new[] { 0.0, 110, 110, 110, 110 }, new[] { "App", "Down, 5 Min", "Up, 5 Min", "Down, 1 Hour", "Up, 1 Hour" }, "Asking Windows."); Whole(who);
         OnShow(_ => { Traffic.Keep(); u.Fill((Traffic.Last ?? new List<AppTraffic>()).Take(8).Select(x => new[] { x.Label, Traffic.Size(x.Down), Traffic.Size(x.Up), Traffic.Size(x.HourDown), Traffic.Size(x.HourUp) }).ToList()); });
         var t = new LiveList<Sockets>(new LiveList<Sockets>.Column[]
         {
@@ -369,14 +370,7 @@ public sealed partial class Panel
     public void SelectDeep(int n)
     {
         if (Picking) Pick(false); if (_section != Section.Cards) ChooseSection(Section.Cards);
-        All.Leave(); CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); LightTabs(); ShowLevels(); Hint(); Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
-    }
-
-    /// All Data is one list, so it moves to the view that is open.
-    void MoveAll(bool deep)
-    {
-        var (from, to) = deep ? (_body, _deepBody) : (_deepBody, _body); if (to.Children.Contains(All)) return;
-        from.Children.Remove(All); to.Children.Add(All);
+        CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); LightTabs(); ShowLevels(); Hint(); Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
     }
 
     void ShowDeepPages()

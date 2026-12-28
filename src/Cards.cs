@@ -105,7 +105,7 @@ public sealed partial class Panel
     /// The reading's own name, without "CPU" on the CPU card or "GPU" on the GPU card.
     string CardName(Points p, string id)
     {
-        string n = All.NameOf(id), part = p.Id.EndsWith("/CPU") ? "CPU " : p.Id.EndsWith("/GPU") ? "GPU " : "";
+        string n = All.NameOf(id), part = p.Id.EndsWith("/CPU", StringComparison.Ordinal) ? "CPU " : p.Id.EndsWith("/GPU", StringComparison.Ordinal) ? "GPU " : "";
         if (part != "" && n.StartsWith(part, StringComparison.Ordinal)) n = n[part.Length..];
         return n.Length > 28 ? n[..28].Trim() : n;
     }
@@ -218,7 +218,8 @@ public sealed partial class Panel
     /// How solid the panel is, in percent. The taskbar numbers don't change.
     public int Solid { get => (int)Math.Round(_solid.Value); set => _solid.Value = Logic.Solid(value); }
 
-    UIElement BuildOpacity()
+    /// A slider from a lowest percentage to 100.
+    internal static System.Windows.Controls.Slider Slide(string name, int least)
     {
         const string look = """
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Slider">
@@ -234,8 +235,13 @@ public sealed partial class Panel
               </Grid>
             </ControlTemplate>
             """;
-        _solid = new() { Minimum = Logic.LeastSolid, Maximum = 100, Value = 100, SmallChange = 1, LargeChange = 10, IsMoveToPointEnabled = true, Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(look), Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = null, ToolTip = "How see-through this panel is. The numbers on the taskbar stay as they are." };
-        System.Windows.Automation.AutomationProperties.SetName(_solid, "Opacity");
+        var s = new System.Windows.Controls.Slider { Minimum = least, Maximum = 100, Value = 100, SmallChange = 1, LargeChange = 10, IsMoveToPointEnabled = true, Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(look), Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = null };
+        System.Windows.Automation.AutomationProperties.SetName(s, name); return s;
+    }
+
+    UIElement BuildOpacity()
+    {
+        _solid = Slide("Opacity", Logic.LeastSolid); _solid.ToolTip = "How see-through this panel is. The numbers on the taskbar stay as they are.";
         var shown = T("100%", 12, Dim); shown.TextAlignment = TextAlignment.Right; var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         later.Tick += (_, _) => { later.Stop(); OpacityChosen?.Invoke(Solid); }; // saved once the dragging has stopped
         _solid.ValueChanged += (_, _) => { Opacity = Solid / 100.0; shown.Text = Solid + "%"; later.Stop(); later.Start(); };
@@ -343,15 +349,15 @@ public sealed partial class Panel
     // ---- from an overview card to its detail ----
 
     /// The tab each Overview card opens.
-    static readonly Dictionary<string, int> Details = new() { ["Game"] = 1, ["Network"] = 1, ["CPU"] = 2, ["GPU"] = 2, ["Temperature"] = 2, ["Memory"] = 5, ["Drives"] = 5 };
+    static readonly Dictionary<string, int> Details = new() { ["Game"] = 1, ["Network"] = 1, ["CPU"] = 2, ["GPU"] = 2, ["Temperature"] = 2 };
+    /// The two that open a tab of Inspect, which knows more about them than any tab of Look.
+    static readonly Dictionary<string, int> Deeper = new() { ["Memory"] = 3, ["Drives"] = 4 };
+    int? _deepNext; // the tab of Inspect a jump goes to
 
-    void Jump(string card) { if (Details[card] == 5) { Raws(card); return; } int from = Tab; Select(Details[card]); CameFrom(from); }
+    void Jump(string card) { if (Deeper.TryGetValue(card, out int deep)) { _deepNext = deep; Morph(View.Inspect); return; } int from = Tab; Select(Details[card]); CameFrom(from); }
 
     /// Opens the list of apps with the most traffic.
     void WhoUsesIt() { if (Customizing) return; int from = Tab; Select(3); CameFrom(from); if (_byNet[0].row.Root.Parent is FrameworkElement c) Dispatcher.BeginInvoke(() => c.BringIntoView()); }
-
-    /// Opens All Data at the section a card is about.
-    void Raws(string card) { int from = Tab; Select(5); UpdateLayout(); All.GoTo(card); CameFrom(from); }
 
     int _from = -1; // the tab a jump started on
     readonly Button _back = new() { FontSize = 12.5, Padding = new Thickness(14, 6, 16, 7), Background = Theme.Button, Foreground = Text, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
@@ -377,17 +383,13 @@ public sealed partial class Panel
         _backBox.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250)));
     }
 
-    void GoBack() { if (_from >= 0) Select(_from); }
+    void GoBack() { if (_from < 0) return; if (Showing == View.Inspect) Morph(View.Look); else Select(_from); }
 
-    /// Makes a whole card clickable, with a small arrow by its title, and returns its title row notes with a link to All Data.
+    /// Makes a whole card clickable, with a small arrow by its title, and returns what goes at the right end of its title row.
     UIElement Leads(Border card, DockPanel head, string title, UIElement? note)
     {
         var arrow = new Path { Data = Geometry.Parse("M0,0 L3.5,3.5 L0,7"), Stroke = Dim, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Margin = new Thickness(7, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         head.Children.Add(arrow);
-        var link = new Button { Content = "All Data", FontSize = 11, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(7, 2, 7, 3), Margin = new Thickness(8, -3, -7, -3), Template = Pill(), VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "The raw numbers behind this card." };
-        System.Windows.Automation.AutomationProperties.SetName(link, $"{title}, open All Data");
-        link.MouseEnter += (_, _) => link.Background = Raised; link.MouseLeave += (_, _) => link.Background = System.Windows.Media.Brushes.Transparent;
-        link.Click += (_, _) => { if (!Customizing) Raws(title); };
         void Light(bool on) { card.Background = on ? Theme.Lit : CardBack; arrow.Stroke = on ? Theme.AccentSoft : Dim; card.Cursor = on ? System.Windows.Input.Cursors.Hand : null; }
         bool down = false;
         card.MouseEnter += (_, _) => Light(!Customizing); card.MouseLeave += (_, _) => { down = false; Light(false); };
@@ -400,7 +402,7 @@ public sealed partial class Panel
             var who = new Button { Content = "Apps Using It", FontSize = 11, Foreground = Text, Background = Raised, Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(8, -3, 0, -3), Template = Pill(), VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Shows which apps are downloading and uploading." };
             who.Click += (_, _) => WhoUsesIt(); row.Children.Add(who);
         }
-        row.Children.Add(link); return row;
+        return row;
     }
 
     // ---- heat levels ----
@@ -518,7 +520,7 @@ public sealed partial class Panel
     }
 
     /// Other tabs are hidden, not collapsed: the panel keeps one height, so the tabs stay under the mouse. The editors need that room.
-    void ShowPages() { _reachBox.Visibility = HasCharts ? Visibility.Visible : Visibility.Hidden; for (int i = 0; i < 8; i++) _pages[i].Visibility = Showing == View.Glance ? Visibility.Collapsed : Showing == View.Inspect && i == 5 ? _pages[i].Visibility : i == Tab ? Visibility.Visible : Customizing ? Visibility.Collapsed : Visibility.Hidden; ShowDeepPages(); }
+    void ShowPages() { _reachBox.Visibility = HasCharts ? Visibility.Visible : Visibility.Hidden; foreach (int i in TabOrder) _pages[i].Visibility = Showing == View.Glance ? Visibility.Collapsed : i == Tab ? Visibility.Visible : Customizing ? Visibility.Collapsed : Visibility.Hidden; ShowDeepPages(); }
 
     void OpenCardPicker(bool on) { _cardPicker.Visibility = on ? Visibility.Visible : Visibility.Collapsed; Picker.Show(_cardOpen, on); }
 

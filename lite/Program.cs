@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DataHUD;
 
-static class Program
+static partial class Program
 {
     public static readonly (string Id, string Name)[] Numbers = { ("CPU", "CPU Temperature"), ("CPU %", "CPU Load"), ("GPU", "GPU Temperature"), ("GPU %", "GPU Load"), ("RAM", "RAM"), ("VRAM", "Video Memory"), ("FPS", "FPS in Games"), ("PING", "Internet Ping") };
     static Settings _set = null!; static Strips _strips = null!; static Card _card = null!; static Reader _read = null!; static Pinger _ping = null!; static Installer _place = null!; static NotifyIcon _tray = null!; static Control _ui = null!;
@@ -21,20 +21,23 @@ static class Program
     static int Main(string[] args)
     {
         string? Arg(string n) { int i = Array.IndexOf(args, n); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; } bool Has(string n) => Array.IndexOf(args, n) >= 0;
+        if (Arg("--sensors") is { } sensors) return SensorSetup.Run(sensors, Arg("--zip") ?? "", Arg("--sha") ?? "");
         if (Arg("--hwinfo") is { } job) return job == "get" ? HwinfoSetup.GetNow(Arg("--sid") ?? "") : HwinfoSetup.Run(job == "new", Arg("--sid") ?? "", job == "again");
         if (int.TryParse(Arg("--gpu"), out int card)) Gpu.Only = card;
         if (Has("--wait")) Thread.Sleep(2000); // the copy that broke has to be gone first
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        if (Arg("--clear") is { } gone) { Place.Clear(gone); return 0; }
         if (Arg("--shot") is { } pics) { Shots.Save(pics); return 0; }
-        _place = new(Arg("--test-root"), Arg("--test-key")); string data = Arg("--data") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DataHUD Lite"); _normal = Arg("--data") == null;
-        if (Has("--uninstall")) { if (!Has("--quiet") && MessageBox.Show("Remove DataHUD Lite and its settings from this PC?", "DataHUD Lite", MessageBoxButtons.YesNo) != DialogResult.Yes) return 0; _place.Uninstall(data); _place.RemoveSelf(); return 0; }
+        _place = new(Arg("--test-root"), Arg("--test-key")); string data = Arg("--data") ?? Path.Combine(Logic.Documents(), "DataHUD Lite"); _normal = Arg("--data") == null;
+        if (Has("--uninstall")) { if (!Has("--quiet") && MessageBox.Show("Remove DataHUD Lite and its settings from this PC?", "DataHUD Lite", MessageBoxButtons.YesNo) != DialogResult.Yes) return 0; if (!Has("--quiet") && _normal && SensorSetup.Here && !_place.Full.Installed) Task.Run(() => SensorSetup.Ask("remove")).Wait(); _place.Uninstall(data); _place.RemoveSelf(); return 0; }
         string more = _normal ? "" : $" --data \"{data}\" --test-root \"{Arg("--test-root")}\" --test-key {Arg("--test-key")}"; bool one = _normal || Has("--test-root"); // a copy opened for a test doesn't mind the real full one
         if (Has("--apply")) { try { _place.Install(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } if (_place.Installed) Process.Start(new ProcessStartInfo(_place.Exe, "--updated" + more) { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0; }
         if (Arg("--switch") is { } starts) { try { _place.Install(starts == "1"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (!_place.Installed) return 1; } Process.Start(new ProcessStartInfo(_place.Exe, "--switched" + more) { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0; } // the full DataHUD started this download
         if (Has("--setup") || _normal && !_place.Here && !Has("--run"))
         {
             bool start = true, heat = false;
-            if (!Has("--quiet")) { using var w = new SetupWindow(_place.Installed, !HwinfoSetup.Ready(), GetDpiForSystem() / 96f, !_place.Installed || _place.Starts, _place.Full.Installed); Application.Run(w); if (!w.Go) return 0; start = w.Start; heat = w.Heat; }
+            if (!Has("--quiet")) { using var w = new SetupWindow(_place.Installed, !HwinfoSetup.Ready() && !SensorSetup.Here, GetDpiForSystem() / 96f, !_place.Installed || _place.Starts, _place.Full.Installed, _place); Application.Run(w); if (!w.Go) return 0; start = w.Start; heat = w.Heat; }
+            if (Has("--quiet") && Arg("--folder") is { } picked && _place.GoTo(picked) is { } wrong) { Console.Error.WriteLine(wrong); return 2; } // for tests
             try { _place.Install(start); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (!Has("--quiet")) MessageBox.Show("Windows wouldn't let DataHUD Lite be copied:\n" + e.Message, "DataHUD Lite Setup"); return 1; }
             if (!Has("--quiet")) Process.Start(new ProcessStartInfo(_place.Exe, heat ? "--heat" : "--first") { UseShellExecute = false, WorkingDirectory = _place.Folder }); return 0;
         }
@@ -99,7 +102,7 @@ static class Program
         if (gpu) Add("GPU", T(s.GpuTemp), "°", "GPU", $"GPU temperature: {T(s.GpuTemp)} {heat}\nToo hot from {Degrees.Say(Logic.GpuHot)}.");
         if (s.GpuLoad != null) Add("GPU %", P(s.GpuLoad), "%", gpu && On("GPU") ? "UTIL" : "GPU", $"GPU load: {P(s.GpuLoad)}%");
         Add("RAM", P(s.RamUsed / s.RamTotal * 100), "%", "RAM", $"RAM: {s.RamUsed:0.0} of {s.RamTotal:0} GB used"); if (s.VramTotal > 0) Add("VRAM", P(s.VramUsed / s.VramTotal * 100), "%", "VRAM", $"Video memory: {s.VramUsed:0.0} of {s.VramTotal:0} GB used");
-        if (fps && s.InGame) Add("FPS", P(s.Fps), "", "FPS", $"Frames per second{(s.FpsLow is { } low ? $"\nSlowest 1%: {low:0}" : "")}");
+        if (fps && s.InGame) Add("FPS", P(s.Fps), "", "FPS", Logic.StripFps(s).Tip);
         if (s.PingOn) { var h = s.NetHealth; bool down = h?.Word == "Down"; double? ms = s.Ping ?? h?.Last; Add("PING", down ? "DOWN" : P(ms), "", down ? "INTERNET" : h?.Word == "Spikes" ? "PING SPIKES" : h?.Word == "Drops" ? "PING LOSS" : "PING", $"Internet ping: {(down || ms == null ? "no answer" : $"{ms:0} ms")}, to 1.1.1.1, a server usually close to you.\nA game's own ping can be higher, because its server is farther away."); }
         return l;
     }
@@ -125,7 +128,7 @@ static class Program
         var warn = Item("Warning Colors", null); foreach (var (name, tip) in WarnColors.Sets) Item(name, () => Keep(() => { WarnColors.Use(name); _set.Warn = WarnColors.Standard ? "" : name; }), WarnColors.Now == name, warn).ToolTipText = tip;
         var opens = Item("Where the Card Opens", null); foreach (var (id, name) in Logic.Corners) Item(name, () => Keep(() => _card.Opens = _set.Opens = id ?? ""), _set.Opens == (id ?? ""), opens);
         if (_place.Installed) Item("Start with Windows", () => _place.Starts = !_place.Starts, _place.Starts); Line();
-        if (!_card.Sharing) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD", () => { OpenFirst(); _ = Switch(); }); Line(); Item("Exit", Quit);
+        if (!_card.Sharing && !SensorSetup.Here) Item("Show CPU Temperature and FPS…", () => _ = GetHeat()); if (SensorSetup.Outdated) Item("Update DataHUD Sensors…", () => _ = GetSensors()); else Item("Work without HWiNFO64", () => _ = GetSensors(), SensorSetup.Here); Item("Check for Updates Now", () => { OpenFirst(); _ = DataHUD.Program.Look(true); }); Item("Check for Updates Daily", () => Keep(() => _set.CheckUpdates = !_set.CheckUpdates), _set.CheckUpdates); Item("Switch to the Full DataHUD", () => { OpenFirst(); _ = Switch(); }); Line(); Item("Exit", Quit);
         foreach (var i in m.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) { ((ToolStripDropDownMenu)i.DropDown).Renderer = m.Renderer; Steer.Watch(i.DropDown); } Steer.Watch(m); m.HandleCreated += (_, _) => { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); };
         return m;
     }
@@ -133,7 +136,7 @@ static class Program
     static void Menu(Rectangle? strip)
     {
         _menu?.Dispose(); var m = _menu = Build(GetDpiForWindow(_strips.First().Bar) is > 0 and var d ? d / 96f : 1);
-        if (strip is { } r) { var at = Cursor.Position; bool tall = r.Height > r.Width; m.Show(tall ? new Point(r.Right, at.Y) : new Point(at.X, r.Top), tall ? ToolStripDropDownDirection.Default : ToolStripDropDownDirection.AboveRight); } else { SetForegroundWindow(_ui.Handle); m.Show(Cursor.Position, ToolStripDropDownDirection.AboveLeft); }
+        SetForegroundWindow(_ui.Handle); /* always there, unlike the numbers: a menu closes with the window it belongs to */ if (strip is { } r) { var at = Cursor.Position; bool tall = r.Height > r.Width; m.Show(tall ? new Point(r.Right, at.Y) : new Point(at.X, r.Top), tall ? ToolStripDropDownDirection.Default : ToolStripDropDownDirection.AboveRight); } else { m.Show(Cursor.Position, ToolStripDropDownDirection.AboveLeft); }
     }
 
     /// For pictures.

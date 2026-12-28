@@ -20,7 +20,7 @@ public abstract class LiveList : DockPanel, IScrolls { public abstract void Dres
 /// Rows that change every second. Click a title to sort by it, again to turn the order around; it scrolls when there is more.
 public class LiveList<T> : LiveList where T : class
 {
-    public sealed record Column(string Name, double Width, string Tip, Func<T, IComparable> By, Func<T, string> Say, bool Quiet = false);
+    public sealed record Column(string Name, double Width, string Tip, Func<T, IComparable> By, Func<T, string> Say, bool Quiet = false, Func<T, string>? Lead = null); // Lead: a sign in front of the text
 
     /// Rows are kept and refilled, so the list stays where it was scrolled to.
     sealed class Slot : INotifyPropertyChanged
@@ -28,8 +28,8 @@ public class LiveList<T> : LiveList where T : class
         T? _it; string[] _cells = Array.Empty<string>();
         public string this[int i] => i < _cells.Length ? _cells[i] : "";
         public event PropertyChangedEventHandler? PropertyChanged;
-        public T? It => _it;
-        public void Set(T it, Column[] by) { if (it.Equals(_it)) return; _it = it; _cells = by.Select(c => c.Say(it)).ToArray(); PropertyChanged?.Invoke(this, new("Item[]")); }
+        public T? It => _it; public string Lead { get; private set; } = "";
+        public void Set(T it, Column[] by) { if (it.Equals(_it)) return; _it = it; _cells = by.Select(c => c.Say(it)).ToArray(); Lead = by[0].Lead?.Invoke(it) ?? ""; PropertyChanged?.Invoke(this, new("Item[]")); PropertyChanged?.Invoke(this, new("Lead")); }
     }
 
     readonly Column[] _columns; readonly Button[] _heads; readonly ObservableCollection<Slot> _slots = new(); readonly System.Windows.Controls.ListBox _list;
@@ -41,13 +41,14 @@ public class LiveList<T> : LiveList where T : class
         for (int i = 0; i < columns.Length; i++)
         {
             int n = i; var c = columns[i]; heads.ColumnDefinitions.Add(new ColumnDefinition { Width = c.Width == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(c.Width) });
-            var b = _heads[i] = new Button { FontSize = 12, FontWeight = FontWeights.SemiBold, Background = System.Windows.Media.Brushes.Transparent, Template = Panel.Pill(), Padding = new Thickness(0, 3, 0, 3), HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = c.Tip + " Click to sort." };
+            var b = _heads[i] = new Button { FontSize = 12, FontWeight = FontWeights.SemiBold, Background = System.Windows.Media.Brushes.Transparent, Template = Panel.Pill(), Padding = new Thickness(c.Lead != null ? 15 : 0, 3, 0, 3), HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = c.Tip + " Click to sort." };
             b.Click += (_, _) => { if (_sort == n) _up = !_up; else { _sort = n; _up = n == 0 || c.Quiet && c.Width < 70; } Mark(); Fill(); _list!.ScrollIntoView(_slots.FirstOrDefault()); }; Grid.SetColumn(b, i); heads.Children.Add(b);
         }
         Mark(); var rule = new Border { Height = 1, Background = Panel.Line }; foreach (var e in new UIElement[] { heads, rule }) { SetDock(e, Dock.Top); Children.Add(e); }
         _list = new System.Windows.Controls.ListBox { Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), ItemsSource = _slots, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled); ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Visible); VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling); VirtualizingPanel.SetScrollUnit(_list, ScrollUnit.Pixel); Children.Add(_list);
         _list.MouseRightButtonUp += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is Slot { It: { } it }) { e.Handled = true; Ask(it); } };
+        _list.PreviewMouseLeftButtonUp += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is Slot { It: { } it }) Clicked(it); };
     }
 
     /// Row looks and the scroll bar are shared with All Data.
@@ -55,6 +56,7 @@ public class LiveList<T> : LiveList where T : class
     {
         Resources = from; _list.ItemContainerStyle = (Style)from["Row"];
         string cells = string.Concat(_columns.Select((c, i) => $"<TextBlock Grid.Column=\"{i}\" Text=\"{{Binding [{i}]}}\" FontSize=\"12.5\" VerticalAlignment=\"Center\" TextTrimming=\"CharacterEllipsis\" Foreground=\"{{DynamicResource {(c.Quiet ? "Dim" : i == 0 ? "Soft" : "Text")}}}\" TextAlignment=\"{(i == 0 ? "Left" : "Right")}\"/>"));
+        if (_columns[0].Lead != null) cells = cells.Replace("<TextBlock Grid.Column=\"0\"", "<TextBlock Text=\"{Binding Lead}\" FontSize=\"11\" Foreground=\"{DynamicResource Dim}\" VerticalAlignment=\"Center\"/><TextBlock Grid.Column=\"0\" Margin=\"15,0,0,0\"");
         string cols = string.Concat(_columns.Select(c => $"<ColumnDefinition Width=\"{(c.Width == 0 ? "*" : c.Width.ToString(CultureInfo.InvariantCulture))}\"/>"));
         _list.ItemTemplate = (DataTemplate)System.Windows.Markup.XamlReader.Parse($"<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"R\" CornerRadius=\"5\" Padding=\"8,3,8,4\" Margin=\"0,0,4,0\" Background=\"Transparent\"><Grid><Grid.ColumnDefinitions>{cols}</Grid.ColumnDefinitions>{cells}</Grid></Border><DataTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"R\" Property=\"Background\" Value=\"{{DynamicResource Tip}}\"/></Trigger></DataTemplate.Triggers></DataTemplate>");
     }
@@ -63,11 +65,19 @@ public class LiveList<T> : LiveList where T : class
     public void Show(IReadOnlyList<T> all) { if (ReferenceEquals(all, _all)) return; _all = all; Fill(); }
 
     /// Developer check: sorts by a column.
-    public override void Press(string column) => _heads[Array.FindIndex(_columns, c => c.Name.StartsWith(column))].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    public override void Press(string column) => _heads[Array.FindIndex(_columns, c => c.Name.StartsWith(column, StringComparison.Ordinal))].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
     protected virtual List<T> Pick(IReadOnlyList<T> all, Func<T, IComparable> by, bool up) => (up ? all.OrderBy(by) : all.OrderByDescending(by)).ThenBy(_columns[0].By).ToList();
     protected virtual void Shown(int some, int all) { }
     protected virtual void Ask(T it) { } // right-clicked
+    protected virtual void Clicked(T it) { }
+    /// Developer check: a click on a row, the way the mouse does it.
+    protected void Click(Func<T, bool> which)
+    {
+        var slot = _slots.FirstOrDefault(s => s.It is { } it && which(it)); if (slot == null) return; _list.ScrollIntoView(slot); _list.UpdateLayout();
+        if (_list.ItemContainerGenerator.ContainerFromItem(slot) is UIElement row) row.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.InputManager.Current.PrimaryMouseDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseUpEvent, Source = row });
+    }
+    protected IReadOnlyList<T> Everything => _all;
     protected void Fill()
     {
         var now = Pick(_all, _columns[_sort].By, _up); Shown(now.Count, _all.Count);
@@ -82,7 +92,7 @@ public sealed class ProcList : LiveList<Proc>
     static string Gb(double g) => g >= 1 ? $"{g:0.0}\u2009GB" : $"{g * 1024:0}\u2009MB";
     static readonly Column[] Every =
     {
-        new("Process", 0, "The program's file name. An app often runs as several processes.", p => p.Name.ToLowerInvariant(), p => p.Count > 1 ? $"{p.Name} ({p.Count})" : p.Name), new("PID", 56, "The number Windows gives this process while it runs.", p => p.Id, p => p.Count > 1 ? "–" : p.Id.ToString(), true), new("CPU", 58, "Share of the whole processor.", p => p.Cpu, p => p.Cpu < 0.05 ? "–" : $"{p.Cpu:0.0}%"),
+        new("Process", 0, "The program's file name. An app often runs as several processes: click it to see each one.", p => p.Name.ToLowerInvariant(), p => p.Fold == Fold.Inside ? "\u2003" + p.Name : p.Count > 1 ? $"{p.Name} ({p.Count})" : p.Name, false, p => p.Count < 2 ? "" : p.Fold == Fold.Open ? "▾" : "▸"), new("PID", 56, "The number Windows gives this process while it runs.", p => p.Id, p => p.Count > 1 ? "–" : p.Id.ToString(), true), new("CPU", 58, "Share of the whole processor.", p => p.Cpu, p => p.Cpu < 0.05 ? "–" : $"{p.Cpu:0.0}%"),
         new("Private", 76, "Memory that only this process can use. Part of it can be in the page file.", p => p.Private, p => Gb(p.Private)), new("Working Set", 76, "Its memory that is in RAM now, shared parts included. For a whole app, those parts are counted once per process.", p => p.InRam, p => Gb(p.InRam)), new("GPU", 58, "Share of the graphics engine it uses most.", p => p.Gpu, p => p.Gpu < 0.05 ? "–" : $"{p.Gpu:0.0}%"), new("VRAM", 70, "Memory on the graphics card.", p => p.Vram, p => p.Vram < 0.001 ? "–" : Gb(p.Vram)),
         new("I/O MB/s", 66, "What it reads and writes: mostly files, but also the network and other programs.", p => p.Io, p => p.Io < 0.05 ? "–" : $"{p.Io:0.0}"), new("Threads", 62, "Pieces of work it can do at the same time.", p => p.Threads, p => p.Threads.ToString()), new("Handles", 66, "Files, windows and other things it holds open. A number that keeps growing can be a leak.", p => p.Handles, p => p.Handles.ToString("#,0")), new("Priority", 92, "Who goes first when the processor is full.", p => p.Priority, p => p.Priority < 0 ? "Mixed" : DeepReader.Priority(p.Priority), true)
     };
@@ -119,10 +129,15 @@ public sealed class ProcList : LiveList<Proc>
     public static string? FileOf(Proc p) => AppMonitor.PathOf(p.Id) is { } f && System.IO.Path.GetFileNameWithoutExtension(f).Equals(p.Name, StringComparison.OrdinalIgnoreCase) ? f : null;
     public static string SearchFor(Proc p) => "https://www.google.com/search?q=" + Uri.EscapeDataString($"{p.Name} Windows process");
 
+    readonly HashSet<string> _open = new(StringComparer.OrdinalIgnoreCase); int _apps;
+    protected override void Clicked(Proc p) { if (p.Count < 2) return; if (!_open.Remove(p.Name)) _open.Add(p.Name); Fill(); }
+    /// Developer check: opens the first app with several processes.
+    public void OpenBiggest() { Click(p => p.Count > 1); }
+
     protected override void Ask(Proc p)
     {
         if (Window.GetWindow(this) is not Panel panel) return;
-        string? file = FileOf(p); panel.ShowMenu(("Open File Location", file == null ? null : () => Panel.Go("explorer.exe", $"/select,\"{file}\"")), ("Search Online", () => Panel.Go(SearchFor(p))));
+        string? file = FileOf(p); panel.ShowMenu(("Open File Location", file == null ? null : () => Panel.Go("explorer.exe", $"/select,\"{file}\"")), ("Search Online", () => Panel.Go(SearchFor(p))), ("Open Task Manager", () => Panel.Go("taskmgr.exe")));
     }
 
     public static List<Proc> Pick(IReadOnlyList<Proc> all, string find, Func<Proc, IComparable> by, bool up)
@@ -130,6 +145,18 @@ public sealed class ProcList : LiveList<Proc>
         find = find.Trim(); var some = all.Where(p => find == "" || p.Name.Contains(find, StringComparison.OrdinalIgnoreCase) || p.Id.ToString() == find); // equal ones keep still, by PID
         return (up ? some.OrderBy(by) : some.OrderByDescending(by)).ThenBy(p => p.Id).ToList();
     }
-    protected override List<Proc> Pick(IReadOnlyList<Proc> all, Func<Proc, IComparable> by, bool up) => Pick(Grouped ? Group(all) : all, _find?.Text ?? "", by, up);
-    protected override void Shown(int some, int all) => _count.Text = all == 0 ? "" : Grouped ? $"{some} Apps, {all} Processes" : some == all ? $"{some} Processes" : $"{some} of {all}";
+    protected override List<Proc> Pick(IReadOnlyList<Proc> all, Func<Proc, IComparable> by, bool up) => Grouped ? Unfold(all, _open, _find?.Text ?? "", by, up, out _apps) : Pick(all, _find?.Text ?? "", by, up);
+    /// One row per app, and right under an open one its processes, in the same order. Searching for a PID opens the app it belongs to.
+    public static List<Proc> Unfold(IReadOnlyList<Proc> all, IReadOnlySet<string> open, string find, Func<Proc, IComparable> by, bool up, out int apps)
+    {
+        var hit = all.FirstOrDefault(p => p.Id.ToString() == find.Trim()); var top = Pick(Group(all), hit?.Name ?? find, by, up); if (hit != null) top.RemoveAll(p => !p.Name.Equals(hit.Name, StringComparison.OrdinalIgnoreCase)); apps = top.Count;
+        var rows = new List<Proc>();
+        foreach (var p in top)
+        {
+            bool on = p.Count > 1 && (open.Contains(p.Name) || hit != null); rows.Add(on ? p with { Fold = Fold.Open } : p);
+            if (on) rows.AddRange(Pick(all.Where(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)).ToList(), "", by, up).Select(x => x with { Fold = Fold.Inside }));
+        }
+        return rows;
+    }
+    protected override void Shown(int some, int all) => _count.Text = all == 0 ? "" : Grouped ? $"{_apps} Apps, {all} Processes" : some == all ? $"{some} Processes" : $"{some} of {all}";
 }

@@ -45,7 +45,9 @@ public sealed partial class Strips
 
     static readonly long _began = Environment.TickCount64;
     /// After signing in, Windows adds its buttons one by one, so the first two minutes the taskbars are looked at more often.
-    static bool Settling => Environment.TickCount64 - _began < 120_000;
+    /// The same for half a minute after a taskbar moved or a monitor changed: the weather can come back seconds after the rest, and until then the numbers would sit in its place.
+    static bool Settling => Environment.TickCount64 - _began < 120_000 || Environment.TickCount64 - _stirred < 30_000;
+    static long _stirred = -60_000;
 
     static void LookNow()
     {
@@ -60,7 +62,7 @@ public sealed partial class Strips
             else foreach (var b in News.Keys) if (NewsMoved(b)) FindTaken(b);
         }
         catch (Exception) { }
-        finally { long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 3000 : News.IsEmpty ? 10000 : 1500, -1); }
+        finally { long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 2000 : News.IsEmpty ? 10000 : 1500, -1); }
     }
 
     /// The weather and news button and where it was. It gets wider and narrower with every headline, so just this one is asked again and again, which is quick.
@@ -78,12 +80,12 @@ public sealed partial class Strips
     static List<IntPtr> Others()
     {
         var l = new List<IntPtr>();
-        for (var h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero;) l.Add(h);
+        for (var h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero && l.Count < 64 && !l.Contains(h);) l.Add(h); // windows that come and go meanwhile must not keep this going
         return l;
     }
 
     /// A taskbar moved or changed its size: what was known about it is wrong now, so it is looked at again right away.
-    public static void Changed(IntPtr bar) { Edges.TryRemove(bar, out int _); Buttons.TryRemove(bar, out _); Widgets.TryRemove(bar, out _); News.TryRemove(bar, out _); _lookAt = Environment.TickCount64 + 400; _due = true; _ticks = 0; LookTimer.Change(400, -1); }
+    public static void Changed(IntPtr bar) { Edges.TryRemove(bar, out int _); Buttons.TryRemove(bar, out _); Widgets.TryRemove(bar, out _); News.TryRemove(bar, out _); _stirred = Environment.TickCount64; _lookAt = _stirred + 400; _due = true; _ticks = 0; LookTimer.Change(400, -1); }
 
     static long _lookAt, _looked; static volatile bool _due = true;
     /// A window opened or closed, so the taskbar may have a button more or less. Looks soon, but not more than once in three seconds however many there are.

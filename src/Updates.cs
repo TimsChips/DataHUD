@@ -139,6 +139,7 @@ public sealed partial class Panel
 
     void ShowUpdate(Updates.Found f, bool asked, string? skipped)
     {
+        if (f.Have == null && SensorSetup.Here) { if (asked && SensorSetup.Outdated) AskSensorsUpdate(); else if (asked) Say("Everything is Up to Date", $"You have DataHUD {SelfUpdate.Mine} and DataHUD Sensors {SensorSetup.Version?.Split('+')[0]}."); return; }
         if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission once.", "Install HWiNFO64", () => _ = InstallHwinfo(), "Open Download Page", OpenPage); return; }
         if (f.Newest == null) { if (asked) Say("Couldn't Check for Updates", "Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); return; }
         if (!Logic.Newer(f.Newest, f.Have)) { if (asked) { if (_statsFailed) Say("Couldn't Check for DataHUD", $"HWiNFO64 {Logic.Short(f.Have)} is the newest one, but the DataHUD page didn't answer. Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); else Say("Everything is Up to Date", $"DataHUD {SelfUpdate.Mine} and HWiNFO64 {Logic.Short(f.Have)} are the newest versions."); } return; }

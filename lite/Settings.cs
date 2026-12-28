@@ -30,8 +30,8 @@ sealed class Settings
                     case "WarningColors": Warn = v; break;
                     case "NumbersOff": Off.Clear(); Off.UnionWith(v.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Where(x => Program.Numbers.Any(n => n.Id == x))); break;
                     default:
-                        if (name.StartsWith("MonitorOff ")) { if (on) OffMonitors.Add(name.Substring(11)); }
-                        else if (name.StartsWith("Spot ") && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && x is >= 0 and <= 1) Spots[name.Substring(5)] = x;
+                        if (name.StartsWith("MonitorOff ", StringComparison.Ordinal)) { if (on) OffMonitors.Add(name.Substring(11)); }
+                        else if (name.StartsWith("Spot ", StringComparison.Ordinal) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && x is >= 0 and <= 1) Spots[name.Substring(5)] = x;
                         break;
                 }
             }

@@ -206,43 +206,12 @@ public sealed class AllData : DockPanel
         for (int i = 0; i < _parts.Length; i++) { string part = i == 0 ? "" : Logic.Parts[i - 1]; Look(_parts[i], part == _part, Any(part, _kind)); }
     }
 
-    void Filter(string part, uint kind) { _filtered = false; _part = part; _kind = kind; Rebuild(); if (_items.Count > 0) _list.ScrollIntoView(_items[0]); }
+    void Filter(string part, uint kind) { _part = part; _kind = kind; Rebuild(); if (_items.Count > 0) _list.ScrollIntoView(_items[0]); }
 
     /// Developer check: presses a bubble by its name.
     public void Press(string name) => (_parts.Concat(_kinds).First(b => (string)b.Content == name)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
     public void Search(string text) => _find.Text = text;
-
-    /// Scrolls to the first section a card is about, or shows one kind of reading. False if this PC has no such section.
-    public bool GoTo(string card)
-    {
-        if (_raw.Count == 0) { _goto = card; return true; } // as soon as there is something to show
-        _goto = null; _part = ""; _kind = card == "Temperature" ? 1u : 0u; _find.Text = ""; Rebuild();
-        _filtered = _kind != 0; UpdateLayout();
-        if (_filtered) { if (_items.Count > 0) _list.ScrollIntoView(_items[0]); return true; }
-        string sensor = SectionOf(card); if (sensor == "") return false;
-        var head = _items.LastOrDefault(i => i.Head && i.Name == sensor);
-        if (head == null) { Show(sensor); return true; } // hidden from the list: searching still finds it
-        if (FindScroll(_list) is not { } view) return true;
-        view.ScrollToEnd(); _list.UpdateLayout(); _list.ScrollIntoView(head); _list.UpdateLayout(); // from below, so it lands at the top
-        if (_list.ItemContainerGenerator.ContainerFromItem(head) is FrameworkElement at) { view.ScrollToVerticalOffset(view.VerticalOffset + at.TranslatePoint(new System.Windows.Point(), view).Y); _list.UpdateLayout(); }
-        return true;
-    }
-    string? _goto; bool _filtered;
-
-    string SectionOf(string card)
-    {
-        string First(Func<string, bool> f) => _layout.Sort("Sections", Sensors()).FirstOrDefault(f) ?? "";
-        return card switch
-        {
-            "CPU" => First(s => s.StartsWith("CPU [", StringComparison.Ordinal)),
-            "GPU" => MainGpu() ?? "",
-            "Memory" => _raw.FirstOrDefault(r => r.Label == "Physical Memory Used").Sensor ?? "",
-            "Drives" => First(s => s.StartsWith("Drive:", StringComparison.Ordinal) || s.StartsWith("S.M.A.R.T.", StringComparison.Ordinal)),
-            "Network" => First(s => s.StartsWith("Network:", StringComparison.Ordinal)),
-            _ => First(s => s.Contains("PresentMon"))
-        };
-    }
 
     static ScrollViewer? FindScroll(DependencyObject at)
     {
@@ -254,17 +223,12 @@ public sealed class AllData : DockPanel
         return null;
     }
 
-    /// Shows the readings a card is about. The search goes away again when the user leaves, unless they changed it.
-    public void Show(string words) { _kind = 0; _part = ""; if (_find.Text == words) Rebuild(); else _find.Text = words; _shown = words; }
-    public void Leave() { if (_shown != null && _find.Text == _shown) _find.Text = ""; _shown = null; if (_filtered && _kind == 1) { _kind = 0; Rebuild(); } _filtered = false; _goto = null; }
-    string? _shown;
-
     public void Update(IReadOnlyList<Raw> raw)
     {
         _raw = raw;
         // Rebuilding would lose the scroll position, so only do it when the set of sensors changes.
         string shape = raw.Count + "|" + string.Join("|", raw.Select(r => r.Sensor).Distinct());
-        if (shape != _shape) { _shape = shape; Rebuild(); if (_editing) Fill(); Reshaped?.Invoke(); if (_goto is { } card) GoTo(card); } else Refresh();
+        if (shape != _shape) { _shape = shape; Rebuild(); if (_editing) Fill(); Reshaped?.Invoke(); } else Refresh();
     }
 
     // ---- customizing ----
@@ -368,7 +332,7 @@ public sealed class AllData : DockPanel
         var now = Sensors();
         foreach (var n in now) if (_sections.Pieces.All(p => p.Id != n)) _sections.Add(n, n);
         foreach (var p in _sections.Pieces) p.Here = now.Contains(p.Id);
-        foreach (var p in _tops.Pieces) p.Here = _raw.Any(r => Main.Any(m => m.name == p.Id && r.Sensor.Contains(m.sensor) && (m.label.EndsWith("ore 0 Clock") ? r.Label.StartsWith(m.label) : r.Label == m.label)));
+        foreach (var p in _tops.Pieces) p.Here = _raw.Any(r => Main.Any(m => m.name == p.Id && r.Sensor.Contains(m.sensor) && (m.label.EndsWith("ore 0 Clock", StringComparison.Ordinal) ? r.Label.StartsWith(m.label, StringComparison.Ordinal) : r.Label == m.label)));
         foreach (var p in _tops.Pieces.Where(p => p.Extra && !_layout.Added.Contains(p.Id)).ToList()) _tops.Take(p);
         var ids = new HashSet<string>(_raw.Select(IdOf));
         foreach (var id in _layout.Added) if (_tops.Pieces.All(p => p.Id != id)) _tops.Add(id, NameOf(id), true);
@@ -389,7 +353,7 @@ public sealed class AllData : DockPanel
             if (!_editing || _raw.Count == 0)
             {
                 if (_layout.Order.TryGetValue(group, out var o)) to.Order[group] = o;
-                to.Off.AddRange(_layout.Off.Where(x => x.StartsWith(group + "/"))); continue;
+                to.Off.AddRange(_layout.Off.Where(x => x.StartsWith(group + "/", StringComparison.Ordinal))); continue;
             }
             var now = f.Pieces.Select(p => p.Id).ToList();
             if (!now.Where(standard.Contains).SequenceEqual(standard)) to.Order[group] = now;
@@ -399,7 +363,7 @@ public sealed class AllData : DockPanel
 
     void Refresh() { foreach (var (item, i) in _map) item.Set(_raw[i]); Refreshed?.Invoke(); }
 
-    string? MainGpu() => _raw.Where(r => DataHUD.Sensors.IsGpu(r.Sensor)).GroupBy(r => r.Sensor).OrderByDescending(g => (g.Key.StartsWith("dGPU") ? 10 : 0) + g.Count(r => r.Label.StartsWith("GPU Fan") || r.Label == "GPU Hot Spot Temperature")).FirstOrDefault()?.Key;
+    string? MainGpu() => _raw.Where(r => DataHUD.Sensors.IsGpu(r.Sensor)).GroupBy(r => r.Sensor).OrderByDescending(g => (g.Key.StartsWith("dGPU", StringComparison.Ordinal) ? 10 : 0) + g.Count(r => r.Label.StartsWith("GPU Fan", StringComparison.Ordinal) || r.Label == "GPU Hot Spot Temperature")).FirstOrDefault()?.Key;
 
     /// Which reading each built-in highlight stands for on this PC.
     Dictionary<string, int> BuiltIn()
@@ -411,7 +375,7 @@ public sealed class AllData : DockPanel
             for (int i = 0; i < _raw.Count && !have.ContainsKey(m.name); i++)
             {
                 var r = _raw[i];
-                bool label = m.label.EndsWith("ore 0 Clock") ? r.Label.StartsWith(m.label) : r.Label == m.label;
+                bool label = m.label.EndsWith("ore 0 Clock", StringComparison.Ordinal) ? r.Label.StartsWith(m.label, StringComparison.Ordinal) : r.Label == m.label;
                 if (label && (m.sensor == "GPU" ? r.Sensor == card : r.Sensor.Contains(m.sensor)) && !(m.name is "CPU Fan" or "Case Fan" && r.Now <= 0) && (m.unit == "" || r.Unit == m.unit)) have[m.name] = i;
             }
         return have;

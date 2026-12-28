@@ -32,6 +32,7 @@ public sealed class Trail
     }
     /// Damaged files can hold anything.
     [System.Text.Json.Serialization.JsonIgnore] public bool Whole => Step is >= First and <= 1 << 20 && Fps.Count is >= 3 and <= Most && Low.Count == Fps.Count && Cpu.Count == Fps.Count && Gpu.Count == Fps.Count;
+    [System.Text.Json.Serialization.JsonIgnore] public int Seconds => Fps.Count * Step + _seconds;
     [System.Text.Json.Serialization.JsonIgnore] public double Minutes => Fps.Count * Step / 60.0;
 }
 
@@ -85,6 +86,8 @@ public sealed class TrailChart : FrameworkElement
     const double Left = 34, Foot = 15;
     readonly (string name, IReadOnlyList<short> v, Brush c)[] _lines; readonly double _minutes, _min, _max; readonly string _unit; double _at = -1;
     readonly Func<double, double> _show;
+    /// Moments worth a dot at the foot of the chart: the second in the game, and what a stutter went with.
+    public IReadOnlyList<(int Second, string Why)> Marks { get; init; } = Array.Empty<(int, string)>();
 
     public TrailChart(double minutes, string unit, params (string name, IReadOnlyList<short> v, Brush c)[] lines) : this(minutes, false, lines) => _unit = unit;
     public TrailChart(double minutes, bool heat, params (string name, IReadOnlyList<short> v, Brush c)[] lines)
@@ -107,9 +110,12 @@ public sealed class TrailChart : FrameworkElement
             var g = new StreamGeometry(); using (var p = g.Open()) { bool on = false; for (int i = 0; i < n; i++) { if (v[i] < 0) { on = false; continue; } var at = new Point(X(i), Y(v[i])); if (on) p.LineTo(at, true, true); else p.BeginFigure(at, false, false); on = true; } }
             g.Freeze(); d.DrawGeometry(null, new(c, 1.6) { LineJoin = PenLineJoin.Round }, g);
         }
+        double At(int second) => Left + room * Math.Clamp(second / Math.Max(1, _minutes * 60), 0, 1);
+        foreach (var (second, why) in Marks) { d.PushOpacity(why == Stutters.Unknown ? 0.45 : 1); d.DrawEllipse(Panel.Colors[Level.Warn], null, new(At(second), h - 3), 2.4, 2.4); d.Pop(); }
         d.DrawText(Words("Start", Panel.Dim), new(Left, h + 1));
         if (_at < Left) { var end = Words(Plays.Long(_minutes), Panel.Dim); d.DrawText(end, new(w - end.Width, h + 1)); return; }
         int k = Math.Clamp((int)Math.Round((_at - Left) / room * (n - 1)), 0, n - 1); d.DrawLine(new(Panel.Dim, 1), new(X(k), 2), new(X(k), h - 2));
+        if (Marks.Count > 0 && Marks.MinBy(m => Math.Abs(At(m.Second) - _at)) is var near && Math.Abs(At(near.Second) - _at) <= 5) { var hit = Words($"{Plays.Long(near.Second / 60.0)}:  stutter {Stutters.Say(near.Why)}", Panel.Text); d.DrawText(hit, new(w - hit.Width, h + 1)); return; }
         var say = Words($"{Plays.Long(_minutes * k / (n - 1))}:  " + string.Join("   ", _lines.Where(l => l.v[k] >= 0).Select(l => $"{l.name} {_show(l.v[k]):0}{_unit}")), Panel.Text); d.DrawText(say, new(w - say.Width, h + 1));
     }
 }
@@ -152,13 +158,13 @@ public sealed partial class Panel
         }
         if (s.Trail is { Whole: true } t)
         {
-            if (t.Fps.Any(v => v >= 0)) { p.Children.Add(Legend("Frame Rate", ("Average", GameC), ("Slowest 1%", RamC))); p.Children.Add(new TrailChart(t.Minutes, false, ("Average", t.Fps, GameC), ("Slowest 1%", t.Low, RamC))); }
+            if (t.Fps.Any(v => v >= 0)) { var marks = (s.Stutters ?? new()).Where(x => x.Value != null).SelectMany(x => x.Value.Select(at => (at, x.Key))).ToList(); var keys = new List<(string, Brush)> { ("Average", GameC), ("Slowest 1%", RamC) }; if (marks.Count > 0) keys.Add(("Stutter", Colors[Level.Warn])); p.Children.Add(Legend("Frame Rate", keys.ToArray())); p.Children.Add(new TrailChart(t.Minutes, false, ("Average", t.Fps, GameC), ("Slowest 1%", t.Low, RamC)) { Marks = marks }); }
             if (t.Cpu.Concat(t.Gpu).Any(v => v >= 0)) { p.Children.Add(Legend("Temperature", ("CPU", CpuC), ("GPU", GpuC))); p.Children.Add(new TrailChart(t.Minutes, true, ("CPU", t.Cpu, CpuC), ("GPU", t.Gpu, GpuC))); }
         }
         else { var none = T(s == log.Current ? "The charts start after about 15 seconds." : "This game was saved before DataHUD kept charts. The next one will have them.", 12, Dim); none.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(none); }
         if (Plays.Held(s) is { Count: > 0 } held)
         {
-            Brush Of(string t) => t.Contains("Overheating") || t.Contains("Throttling") || t.Contains("Running Hot") ? Colors[Level.Hot] : t.StartsWith("GPU") ? GpuC : t.StartsWith("CPU") ? CpuC : t.Contains("Memory") || t.Contains("RAM") ? RamC : t == "Running Smoothly" ? Colors[Level.Good] : Dim;
+            Brush Of(string t) => t.Contains("Overheating") || t.Contains("Throttling") || t.Contains("Running Hot") ? Colors[Level.Hot] : t.StartsWith("GPU", StringComparison.Ordinal) ? GpuC : t.StartsWith("CPU", StringComparison.Ordinal) ? CpuC : t.Contains("Memory") || t.Contains("RAM") ? RamC : t == "Running Smoothly" ? Colors[Level.Good] : Dim;
             p.Children.Add(Head("What Held It Back")); var bar = new Grid { Height = 8, Margin = new Thickness(0, 5, 0, 5) }; var words = new WrapPanel();
             foreach (var (title, share) in held)
             {
@@ -172,6 +178,11 @@ public sealed partial class Panel
             p.Children.Add(Head($"Compared with {was.Start:MMM d}")); var g = new UniformGridPanel(4) { Margin = new Thickness(0, 2, 0, 0) };
             foreach (var (label, text, good) in c) g.Children.Add(new StackPanel { Children = { T(label, 11, Dim), T(text, 12.5, good > 0 ? Colors[Level.Good] : good < 0 ? Colors[Level.Warn] : Text, good != 0) } });
             p.Children.Add(g);
+        }
+        if (s.Stutters is { Count: > 0 } hitches && hitches.Values.Sum(v => v?.Count ?? 0) is > 0 and var many)
+        {
+            var title = Head(many == 1 ? "1 Stutter" : $"{many} Stutters"); title.ToolTip = "Short hitches, and what else was going on at that moment. That is a hint, not proof."; p.Children.Add(title);
+            foreach (var (why, n) in hitches.Select(x => (x.Key, x.Value?.Count ?? 0)).Where(x => x.Item2 > 0).OrderBy(x => x.Key == Stutters.Unknown).ThenByDescending(x => x.Item2).Take(5)) p.Children.Add(T($"{n} {Stutters.Say(why)}", 12, Dim));
         }
         p.Children.Add(Head("What Happened"));
         if (s.Events.Count == 0) p.Children.Add(T("No overheating or big FPS drops.", 12, Dim));

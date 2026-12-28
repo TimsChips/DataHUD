@@ -76,7 +76,10 @@ public static class Hover
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
               <Border x:Name="Card" Opacity="0" Margin="0,0,12,0" Background="{DynamicResource Tip}" BorderBrush="{DynamicResource Frame}" BorderThickness="1" CornerRadius="6" Padding="10,7,10,8" MaxWidth="250">
                 <Border.RenderTransform><TranslateTransform x:Name="Slide" X="12"/></Border.RenderTransform>
-                <TextBlock Text="{TemplateBinding Content, Converter={x:Static d:DegreeWords.It}}" TextWrapping="Wrap" Foreground="{DynamicResource Text}" FontSize="12" LineHeight="17" FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                <Grid>
+                  <TextBlock Text="{TemplateBinding Content, Converter={x:Static d:DegreeWords.It}}" TextWrapping="Wrap" Foreground="{DynamicResource Text}" FontSize="12" LineHeight="17" FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                  <TextBlock Text="{TemplateBinding Content, Converter={x:Static d:Asides.It}}" HorizontalAlignment="Right" VerticalAlignment="Bottom" TextAlignment="Right" Foreground="{DynamicResource Dim}" FontSize="12" LineHeight="17" FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                </Grid>
               </Border>
               <ControlTemplate.Triggers><EventTrigger RoutedEvent="FrameworkElement.Loaded"><BeginStoryboard><Storyboard>
                 <DoubleAnimation Storyboard.TargetName="Card" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>

@@ -38,6 +38,8 @@ What Setup Does
 - Turns on HWiNFO64's Shared Memory Support and starts it with Windows, minimized. You never
   need to open it. Closing its window with the X only minimizes it. To really quit it, right-click its icon by the clock.
   HWiNFO64 runs as administrator, which it needs to read the sensors.
+- Also offers Try Without It: DataHUD's own sensors, a small part with PawnIO, a signed driver. They are new and were
+  tried on few PCs.
 
 
 Using It
@@ -55,7 +57,8 @@ Using It
   lists them all, also the ones waiting for a game.
 - Click the small arrow at the right end of the strip: hide or show the numbers.
 - With one monitor, the numbers stay on top of full-screen games, unless you hide them. To turn that off,
-  right-click them and choose Taskbar Settings, then Show over Full-Screen Games. A few games cover them anyway; borderless full screen in the game helps.
+  right-click them and choose Taskbar Settings, then Numbers in Full-Screen Games. There you also pick a corner
+  for them, how dark their background is, or your own colors with Custom. A few games cover them anyway; borderless full screen in the game helps.
 - With several monitors, the strip shows on every one that has a taskbar. It hides only where a game is
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
@@ -70,14 +73,15 @@ Using It
   a short list of positions. Send it to the person who gave you DataHUD.
 - Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
   Turn off Show Warning Colors to keep the strip white even when something overheats.
+  Dark on the Taskbar in Games gives the numbers a dark background while a game is open.
 - Click the pencil at the top of the panel to customize. Cards moves and hides cards, Theme changes the colors,
   and Taskbar picks which numbers show and where. Reset Layout, next to the pencil, puts cards and numbers back.
   Edit on a card changes what is in it, and Reset puts that card back. Any sensor can be added to a card,
-  to the taskbar, or to Highlights on the All Data tab.
+  to the taskbar, or to Highlights on the All Data tab of Inspect.
 - Reset Readings starts peaks, charts, ping stats and the lowest, average and highest on All Data fresh, for example
   before a game. It is on All Data, under the pencil and in the right-click menu. Your layout and game history stay.
 - Right-click the strip and choose Set Heat Levels to set what counts as warm and too hot.
-- Choose °C or °F on the Heat, All Data or Device tab. It changes every temperature at once.
+- Choose °C or °F on the Heat or Device tab, or on All Data in Inspect. It changes every temperature at once.
 - To see which apps use the internet, click Apps Using It on Overview. Network Use on the Apps tab shows what each app
   downloaded and uploaded in the last five minutes, and Inspect adds the last hour. Windows counts it about once a
   minute, so a new download takes a moment to show.
@@ -87,9 +91,9 @@ Using It
   right-click the strip and choose Settings, then Overheating Alert.
 - FPS leaves the strip while no game runs. To keep it there, right-click the strip and turn off Show FPS Only in Games
   under Taskbar Settings.
-- On a laptop's battery, DataHUD reads the graphics card through HWiNFO64 only, and animated themes stand still.
-- Click a card on the Overview tab to jump to its details, or All Data in its corner for the raw numbers.
-- On the All Data tab, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
+- On a laptop's battery, DataHUD leaves the graphics card alone, unless HWiNFO64 reads it anyway, and animated themes stand still.
+- Click a card on the Overview tab to jump to its details. Memory and Drives open in Inspect, with a button back.
+- On the All Data tab of Inspect, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
   reading, such as Temps. Use both together, and click a lit one again to clear it.
 - The charts show the last 5 minutes. Choose 1m, 5m, 15m or 1h at the bottom right of the panel. An hour takes an
   hour to fill in. After an update or a quick restart the charts and peaks carry on. After a longer break they start empty.
@@ -101,16 +105,15 @@ Using It
 - Hard to read? Click the pencil, then Theme, and choose Large or Extra Large next to Text Size. It changes the panel
   and the numbers on the taskbar.
 - Hard to tell the warning colors apart? In the same place, Warning Colors has sets for color-blind people. Good, warm,
-  hot and too hot also have their own shapes: a circle, a triangle, a diamond and a square.
+  hot and too hot also have their own shapes: a circle, a diamond, a triangle and a flame.
 - Cute Faces, also there, adds small faces, and gems with the birthstone themes. It is off until you turn it on.
 - On a small screen the panel scrolls. Esc goes one step back and closes it.
 - The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
-- DataHUD looks for a newer DataHUD and HWiNFO64 when it starts and once a day, and tells you. It updates
-  itself only when you choose Update, only with a file signed by its maker. For HWiNFO64 it opens the download
-  page, or offers to replace one that is years old.
+- DataHUD looks for a newer version when it starts and once a day, and tells you. It updates itself only when you
+  choose Update, only with a file signed by its maker. If you use HWiNFO64, it tells you about newer ones of that too.
   Right-click the strip to check yourself, or to turn off Check for Updates at Start.
 - The Sessions tab shows the FPS and temperatures of your saved games. Click one to see how it went from start to end,
-  what held it back and how it compares with the last time you played it. Games saved by older versions have no charts.
+  what held it back, how often it stuttered and what else was going on then, and how it compares with the last time. Games saved by older versions have no charts.
   It saves only numbers, on this PC: no video, sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
   Manage Games on that tab lists every game, with a check mark for each one that is saved. Uncheck a game to never save it,
   or delete what was saved of it. While you play, Stop Saving This Game in the right-click menu leaves out just this
@@ -134,9 +137,11 @@ Using It
 - Hover over anything in the panel for an explanation.
 - In a game, PING on the strip is the ping to the game's own server, for example in Rocket League, Fortnite, Tarkov and Old
   School RuneScape. The rest of the time it is your internet: the trip to 1.1.1.1, a server near you. Many shooters,
-  such as Valorant and Marvel Rivals, hide their server. The strip then says INTERNET and how that is doing: STABLE,
-  SLOW, SPIKES, DROPS or DOWN, compared with what is usual on your PC. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings
+  such as Valorant and Marvel Rivals, hide their server. The strip then says NET and how your internet is doing: Stable,
+  Slow, Spikes, Drops or Offline, compared with what is usual on your PC. The game itself shows its ping. PING LOSS or PING SPIKES under a number means pings
   get lost or jump around. Point at it to see both pings and where the trouble probably starts.
+- HOST under a word such as Stable means the game runs on your own PC, as when you host in Abyssus,
+  Conan Exiles, Enshrouded or Slay the Spire 2. You have no delay then, and the word says how your internet is doing, because the others connect through it.
 - Click a Windows error in Inspect to open it in Event Viewer, with every time it happened.
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click
   a process to open its folder, or to search for its name on Google in your browser.
@@ -154,6 +159,17 @@ work, the panel opens and says why. The panel has a button for it at the top too
 FPS is also blank when no game is running.
 
 
+Help Test DataHUD's Own Sensors
+-------------------------------
+DataHUD may not need HWiNFO64 in a later version. To find out, its own sensors are compared with HWiNFO64 on different PCs.
+1. Keep HWiNFO64 running. Open the panel and choose Start Test, or right-click the numbers, Settings, Test DataHUD's
+   Own Sensors. Windows asks for permission once, for a small helper and PawnIO, a signed driver.
+2. Use your PC as usual for ten minutes, and play something if you can.
+3. You see the result. Copy Result copies it, so you can send it to the person who gave you DataHUD.
+Nothing is sent by itself. The result holds how closely the numbers matched, your processor, graphics card and versions.
+DataHUD goes on using HWiNFO64 afterwards. Work without HWiNFO64, in the same menu, changes that.
+
+
 If DataHUD Closes by Itself
 ---------------------------
 It reopens after most problems, up to 3 times in 10 minutes, and writes what happened to DataHUD Errors.txt in
@@ -163,35 +179,34 @@ If it can't start three times in a row, it tries once more with fresh settings a
 "settings set aside.json" in the same folder. Your game history stays.
 
 
-If You Closed Setup Before HWiNFO64 Was Ready
----------------------------------------------
-Open the panel and choose Install HWiNFO64. Or get it from https://www.hwinfo.com/download/ and the panel offers to set it up.
-
-
 Privacy
 -------
 DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
-installs, sets up, starts or restarts HWiNFO64 only when you click a button for it, or
-CLICK TO RESTART HWINFO64 on the taskbar.
+installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
 
 Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
-city it answers from. To find a game's server it reads the game's own log on your PC, and keeps only the
+city it answers from. If the server of a game made with Photon, such as PEAK, doesn't answer pings, DataHUD
+opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the
+last router before it. To find a game's server it reads the game's own log on your PC, and keeps only the
 server's address or the ping. It looks up the server's name through your normal internet name service (DNS).
-When it starts and once a day it asks GitHub for the newest DataHUD, and
-Windows' own installer (winget) for the newest HWiNFO64. You can turn off both in the right-click menu.
-Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures and the busiest
-other app. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
+When it starts and once a day it asks GitHub for the newest DataHUD, and,
+if you use HWiNFO64, Windows' own installer (winget) for the newest one. You can turn that off in the right-click menu.
+Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures, the busiest
+other app and which apps were busy during stutters. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
 Heavy Apps are kept there too: the app's name, when it ran, how much it used and the temperatures. The Heavy Apps
 part of Sessions deletes them.
 
 DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64
-supplies FPS and uses a driver of its own. An anti-cheat has the last word, so close both if you want no doubt.
+supplies FPS and uses a driver of its own. DataHUD Sensors, if you try it, counts frames as Windows reports them and reads the processor through a driver, PawnIO. An anti-cheat has the
+last word: FACEIT blocked an older PawnIO, and this version was not tried with it. If you want no doubt, close DataHUD
+while you play, or remove DataHUD Sensors.
 
 
 Uninstall
 ---------
-Windows Settings > Apps > Installed apps > DataHUD > Uninstall. HWiNFO64 is removed separately in the same list.
+Windows Settings > Apps > Installed apps > DataHUD > Uninstall. It offers to remove DataHUD Sensors too.
+PawnIO, the driver it reads with, and HWiNFO64, if you have it, are separate programs in the same list.
 The program file moves to Windows' temporary files, because a running program can't delete itself. Windows Settings > System >
 Storage > Temporary files clears it.

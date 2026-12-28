@@ -15,7 +15,8 @@ static class Perf
     public static int Values(IntPtr counter, Action<string, double> each)
     {
         if (counter == IntPtr.Zero) return 0; uint size = _size, n = 0, code;
-        while ((code = PdhGetFormattedCounterArray(counter, 0x8200, ref size, out n, _room)) == 0x800007D2) { if (_room != IntPtr.Zero) Marshal.FreeHGlobal(_room); size = _size = size + size / 4; _room = Marshal.AllocHGlobal((int)size); }
+        while ((code = PdhGetFormattedCounterArray(counter, 0x8200, ref size, out n, _room)) == 0x800007D2) { if (size > 64 << 20) return 0; // about 100 KB is normal; an odd answer must not eat the memory
+            if (_room != IntPtr.Zero) Marshal.FreeHGlobal(_room); size = _size = size + size / 4; _room = Marshal.AllocHGlobal((int)size); }
         if (code != 0) return 0;
         for (int i = 0; i < n; i++) { var at = _room + i * 24; double v = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(at, 16)); if (v > 0 && (uint)Marshal.ReadInt32(at, 8) <= 1) each(Marshal.PtrToStringUni(Marshal.ReadIntPtr(at))!, v); }
         return (int)n;

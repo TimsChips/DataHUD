@@ -30,7 +30,7 @@ sealed class Look
     public static void Sign(Graphics g, Level l, bool light, float x, float y, float d)
     {
         using var b = new SolidBrush(Of(l, light)); if (WarnColors.Corners(l) is not { } c) { g.FillEllipse(b, x, y, d, d); return; }
-        var p = Array.ConvertAll(c, q => new PointF(x + (float)q.X * d, y + (float)q.Y * d)); using var soft = new Pen(b, (float)WarnColors.Pen * d) { LineJoin = LineJoin.Round }; g.FillPolygon(b, p); g.DrawPolygon(soft, p);
+        var p = Array.ConvertAll(c, q => new PointF(x + (float)q.X * d, y + (float)q.Y * d)); using var soft = new Pen(b, (float)WarnColors.Pen(l) * d) { LineJoin = LineJoin.Round }; g.FillPolygon(b, p); g.DrawPolygon(soft, p);
     }
 
     static readonly Dictionary<(float, bool), Font> Fonts = new();

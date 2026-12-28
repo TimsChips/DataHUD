@@ -15,7 +15,7 @@ public sealed partial class Panel
     // ---- when readings are missing ----
 
     readonly TextBlock _helpTitle = T("", 13, Text, true), _helpWords = T("", 12.5, Theme.Words);
-    readonly Button _helpGo = SmallButton(""), _helpPage = SmallButton("Open Download Page");
+    readonly Button _helpGo = SmallButton(""), _helpPage = SmallButton("Try Without It");
     Border _help = null!;
     Hwinfo.State _helpFor = Hwinfo.State.Fine;
     bool _fresh; // HWiNFO64 was missing earlier, so it has just been installed
@@ -25,7 +25,7 @@ public sealed partial class Panel
 
     Border BuildHelp()
     {
-        _helpGo.Background = Theme.Button; _helpGo.Margin = new Thickness(0); _helpPage.Click += (_, _) => OpenPage();
+        _helpGo.Background = Theme.Button; _helpGo.Margin = new Thickness(0); _helpPage.Click += (_, _) => _ = TurnOnSensors();
         _helpWords.Margin = new Thickness(0, 4, 0, 0); _helpWords.LineHeight = 18;
         _helpGo.Click += (_, _) =>
         {
@@ -84,12 +84,13 @@ public sealed partial class Panel
         (string title, string words, string go) = now switch
         {
             Hwinfo.State.Closed => ("HWiNFO64 isn't Running", "CPU temperature, FPS and most sensors come from it. Start it and they'll be back in a few seconds.", "Start HWiNFO64"),
-            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature, FPS and most sensors come from this free, widely used app. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission once. It's free for personal use.", "Install HWiNFO64"),
+            Hwinfo.State.Missing when !SensorSetup.ReadsThisCpu => ("CPU Temperature and FPS are Off", "DataHUD can't read this processor by itself. HWiNFO64 can, a free app that many people use. DataHUD installs it with Windows' own installer. Windows asks for permission once.", "Install HWiNFO64"),
+            Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature and FPS come from this free, widely used app. DataHUD can install it with Windows' own installer. Or try DataHUD's own sensors, which are new and don't need it. Windows asks for permission once.", "Install HWiNFO64"),
             Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
             Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it, minimized, gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
             _ => ("", "", "")
         };
-        _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _helpPage.Visibility = now == Hwinfo.State.Missing ? Visibility.Visible : Visibility.Collapsed;
+        _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _helpPage.Visibility = now == Hwinfo.State.Missing && SensorSetup.ReadsThisCpu ? Visibility.Visible : Visibility.Collapsed;
     }
 }

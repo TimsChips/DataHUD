@@ -30,9 +30,9 @@ public sealed class Sign : FrameworkElement
         if (cute && _gem?.Group == 2 && _level < Level.Warn) Stone(d, _gem!);
         else
         {
-            if (WarnColors.Corners(_level) is { } c) d.DrawGeometry(_fill, new Pen(_fill, WarnColors.Pen * 32) { LineJoin = PenLineJoin.Round }, Path(c));
+            if (WarnColors.Corners(_level) is { } c) d.DrawGeometry(_fill, new Pen(_fill, WarnColors.Pen(_level) * 32) { LineJoin = PenLineJoin.Round }, Path(c));
             else d.DrawEllipse(_fill, null, new Point(16, 16), 16, 16);
-            if (cute && !_plain) Face(d, _level == Level.Warn ? 20 : 15, _level, Ink());
+            if (cute && !_plain) Face(d, _level >= Level.High ? 20 : 15, _level, Ink());
         }
         d.Pop();
     }

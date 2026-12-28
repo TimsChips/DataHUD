@@ -13,17 +13,24 @@ namespace DataHUD;
 /// Tests pass a folder and a registry key of their own, so they never touch the real install.
 public sealed class Installer
 {
-    public readonly string Folder, Exe; public readonly OtherOne Lite;
+    public string Folder { get; private set; } public string Exe { get; private set; } public OtherOne Lite { get; private set; } readonly string? _root, _key;
     readonly string _menu, _run, _apps; readonly bool _test;
 
     public Installer(string? testRoot = null, string? testKey = null)
     {
         _test = testRoot != null;
-        Folder = _test ? Path.Combine(testRoot!, "DataHUD") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DataHUD");
+        _root = testRoot; _key = testKey; Folder = Place.Of("DataHUD", Place.Of("DataHUD Lite", null, testRoot, testKey), testRoot, testKey);
         _menu = _test ? Path.Combine(testRoot!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         string root = _test ? $@"{testKey}\" : @"Software\Microsoft\Windows\CurrentVersion\";
         _run = root + "Run"; _apps = root + "Uninstall";
         Exe = Path.Combine(Folder, "DataHUD.exe"); Lite = new OtherOne("DataHUD Lite", Folder, testRoot, testKey);
+    }
+
+    /// Another folder, picked in Setup before the first install. Says what is wrong with it, or null.
+    public string? GoTo(string picked)
+    {
+        var (to, wrong) = Place.Pick(picked, "DataHUD"); if (wrong != null || Installed) return wrong;
+        Lite.Now(to); Folder = to; Exe = Path.Combine(to, "DataHUD.exe"); return null;
     }
 
     public bool Installed => File.Exists(Exe);
@@ -34,6 +41,7 @@ public sealed class Installer
     }
 
     /// instead: chosen in Setup, so this one takes the place of DataHUD Lite. An update only turns Lite off, so the two never run together.
+    static readonly string[] Packed = { "DataHUD-Sensors.zip", "DataHUD-Sensors.zip.sig" };
     public void Install(bool instead)
     {
         bool again = Installed; CloseRunning();
@@ -45,6 +53,7 @@ public sealed class Installer
             // Copied next to the old one first, so a full disk can't leave half a program behind.
             using (var a = File.OpenRead(from)) using (var b = File.Create(part)) a.CopyTo(b);
             File.Move(part, Exe, true);
+            foreach (var f in Packed) { string at = Path.Combine(Path.GetDirectoryName(from)!, f), to = Path.Combine(Folder, f); if (File.Exists(at)) File.Copy(at, to, true); else File.Delete(to); } // one that came with it for a test
         }
         using (var k = Registry.CurrentUser.CreateSubKey(_run)) if (!again || k.GetValue("DataHUD") != null) k.SetValue("DataHUD", $"\"{Exe}\""); // an update leaves "Start with Windows" off if the user turned it off
         Link(Path.Combine(_menu, "DataHUD.lnk")); if (instead) Lite.Remove(); else Lite.TurnOff();
@@ -73,6 +82,7 @@ public sealed class Installer
         for (int i = 0; i < 40; i++) { if (EventWaitHandle.TryOpenExisting(on ? "DataHUD.IconOn" : "DataHUD.IconOff", out var ask)) { using (ask) ask.Set(); return; } Thread.Sleep(250); }
     });
 
+    public bool Tested => _test;
     /// data is the folder with settings and sessions, when those should go too.
     public void Uninstall(string? data)
     {
@@ -86,7 +96,7 @@ public sealed class Installer
     }
 
     /// Where the program goes when it is removed. A new install clears it.
-    string Leftover => _test ? Folder + " Removed" : Path.Combine(Path.GetTempPath(), "DataHUD Removed");
+    string Leftover => _test ? Path.Combine(_root!, "DataHUD Removed") : Path.Combine(Path.GetTempPath(), "DataHUD Removed");
 
     /// A program can't delete itself while it runs, but it can move. So it goes to Windows' temporary files, and its folder goes if that is empty.
     /// Has to be the very last thing the program does: it can't load more of itself afterwards.
@@ -95,9 +105,7 @@ public sealed class Installer
         if (!File.Exists(Exe)) return;
         try
         {
-            Directory.CreateDirectory(Leftover); string to = Path.Combine(Leftover, Guid.NewGuid().ToString("N") + ".tmp");
-            if (!string.Equals(Path.GetPathRoot(to), Path.GetPathRoot(Exe), StringComparison.OrdinalIgnoreCase)) return; // another drive would mean copying it
-            File.Move(Exe, to); Directory.Delete(Folder);
+            foreach (var f in Packed) File.Delete(Path.Combine(Folder, f)); Place.Leave(Exe, Leftover);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

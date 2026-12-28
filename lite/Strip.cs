@@ -21,13 +21,13 @@ sealed class Strip : Form
     public readonly IntPtr Bar; public readonly string Id; readonly bool _main;
     public event Action? Opened, MenuWanted, Toggled, Fixed; public event Action<double>? Moved;
     public double Spot = 1; public bool OverGames;
-    List<Cell> _cells = new(); Verdict _v = new(Level.Good, "", ""); bool _hidden, _peek, _light, _overToggle, _tall; string _drawn = ""; double _heat; HashSet<string> _tucked = new();
-    int _dpi = 96; double _big = 1; float[] _ends = new float[0]; float _toggleAt; Size _size; long _tuckedAt = -100_000, _lookedAt = -100_000; RECT _barAt;
+    List<Cell> _cells = new(); Verdict _v = new(Level.Good, "", ""); bool _hidden, _peek, _light, _overToggle, _tall; string _drawn = ""; double _heat; HashSet<string> _tucked = new(); bool _bare; // not even room for the "+6"
+    int _dpi = 96; double _big = 1; float[] _ends = new float[0]; float _toggleAt; Size _size; long _tuckedAt = -100_000, _lookedAt = -100_000, _changedAt = Environment.TickCount64; bool _says; RECT _barAt;
     readonly Timer _timer = new() { Interval = 500 }; readonly WinEventProc _front; readonly IntPtr _hook; readonly int _shell; readonly ToolTip _tip = new() { ShowAlways = true, OwnerDraw = true, UseAnimation = false, UseFading = false }; readonly Timer _wait = new() { Interval = 450 }; int _at; string _said = "";
 
     public Strip(IntPtr bar, string id, bool main)
     {
-        Bar = bar; Id = id; _main = main; Text = Name_; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; _light = Look.TaskbarLight;
+        Bar = bar; Id = id; _main = main; Text = Name_; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; _light = _says = Look.TaskbarLight;
         _ = Handle; _front = (_, _, _, _, _, _, _) => Place(); _hook = SetWinEventHook(3, 3, IntPtr.Zero, _front, 0, 0, 0); // the taskbar rises above us when clicked
         _shell = RegisterWindowMessage("SHELLHOOK"); RegisterShellHookWindow(Handle);
         _wait.Tick += (_, _) => { _wait.Stop(); Tell(); }; _tip.Popup += (_, e) => e.ToolTipSize = TipSize(); _tip.Draw += (_, e) => DrawTip(e.Graphics, e.Bounds);
@@ -74,15 +74,16 @@ sealed class Strip : Form
         if (away || (cover = Covered(b, screen)) != IntPtr.Zero && (!OverGames || _hidden || !GameNames.IsGame(ProgramOf(cover)))) { Put(false); return; }
         _dpi = GetDpiForWindow(Bar) is > 0 and var d ? d : 96; _tall = IsTall(b); double k = K, thick = (_tall ? b.R - b.L : b.B - b.T) / k; _big = Math.Min(1, _tall ? thick / 38 : Math.Max(0.8, thick / 31));
         var (lo, hi) = Along(b, 0); double far = hi; // for the end of the strip
-        var now = new HashSet<string>();
+        var now = new HashSet<string>(); _bare = false;
         if (Spot == 1 && Strips.Taken(Bar) is { } taken)
         {
             double rest = _tall ? 43 : 42, room = (Logic.Room(lo, hi, taken) - 6 * k) / (k * _big) - rest, all = _cells.Sum(Room); if (_tucked.Count > 0) room -= 6;
             if (room < all * 3) Strips.Tight[Bar] = true; else Strips.Tight.TryRemove(Bar, out _);
-            now = Logic.Tuck(_cells.Select(c => (c.Id, Room(c))).ToList(), room, 18);
+            now = Logic.Tuck(_cells.Select(c => (c.Id, Room(c))).ToList(), room, 18); _bare = now.Count > 0 && now.Count == _cells.Count && room < 18;
         }
         _tucked = now;
-        if (Environment.TickCount64 - _lookedAt > 20_000) { _lookedAt = Environment.TickCount64; if (_shown && Behind(b) is { } l) _light = _light ? l > 0.42 : l > 0.5; else if (!_shown) _light = Look.TaskbarLight; }
+        if (Look.TaskbarLight != _says) { _says = !_says; _changedAt = Environment.TickCount64; } // the taskbar can take a while to get its new color
+        if (Environment.TickCount64 - _lookedAt > (Environment.TickCount64 - _changedAt < 40_000 ? 2000 : 20_000)) { _lookedAt = Environment.TickCount64; if (_shown && Behind(b) is { } l) _light = _light ? l > 0.42 : l > 0.5; else if (!_shown) _light = Look.TaskbarLight; }
         try { Draw(thick); } catch (Exception e) when (e is ArgumentException or ExternalException) { _drawn = ""; Put(false); return; } // Windows had no room for the picture; the next try is half a second away
         double size = _tall ? _size.Height : _size.Width; hi = far - size; var (dx, dy) = Logic.Drift(Environment.TickCount64 / 60000); // moves a little now and then, so nothing burns into the screen
         double x = lo + Spot * (hi - lo); if (Spot == 0) x = Strips.Taken(Bar) is { } full ? Logic.Gap(lo, far, size, full) ?? hi : lo; x += x >= hi ? -dx : dx;
@@ -131,14 +132,14 @@ sealed class Strip : Form
     void Draw(double thick)
     {
         bool veil = _hidden && !_peek; var cells = _cells.Where(c => !_tucked.Contains(c.Id)).ToList();
-        string key = $"{WarnColors.Now} {_dpi} {_big:0.00} {_tall} {thick:0} {_light} {veil} {_hidden} {_overToggle} {_tucked.Count} {_v.Level} {(veil ? Math.Round(_heat, 1) : 0)} " + (veil ? SizeOf(cells).ToString() : string.Join("|", cells.Select(c => c.Value + c.Unit + c.Label)));
+        string key = $"{WarnColors.Now} {_dpi} {_big:0.00} {_tall} {thick:0} {_light} {veil} {_hidden} {_overToggle} {_tucked.Count} {_bare} {_v.Level} {(veil ? Math.Round(_heat, 1) : 0)} " + (veil ? SizeOf(cells).ToString() : string.Join("|", cells.Select(c => c.Value + c.Unit + c.Label)));
         if (key == _drawn) return; _drawn = key;
         using var m = Picture(cells, veil, (float)(K * _big), Math.Max(8, (int)Math.Round(_tall ? thick * K : Math.Min(40, thick) * K))); _size = m.Size; Set(m);
     }
 
     Bitmap Picture(List<Cell> cells, bool veil, float k, int across)
     {
-        double along = SizeOf(cells) + (_tucked.Count > 0 ? 18 : 0); int len = (int)Math.Ceiling(along * k); var m = _tall ? new Bitmap(across, len, PixelFormat.Format32bppPArgb) : new Bitmap(len, across, PixelFormat.Format32bppPArgb);
+        double along = SizeOf(cells) + (_tucked.Count > 0 && !_bare ? 18 : 0); int len = (int)Math.Ceiling(along * k); var m = _tall ? new Bitmap(across, len, PixelFormat.Format32bppPArgb) : new Bitmap(len, across, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(m); g.Clear(Color.FromArgb(1, 128, 128, 128)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         var ink = _light ? Color.FromArgb(0x1B, 0x1B, 0x1B) : Color.White; Color Soft(double a) => Color.FromArgb((int)(255 * a), ink); float mid = across / 2f, at = 7 * k;
         if (!veil || WarnColors.KeepSign(_v.Level)) { float d = 7 * k; if (_tall) Look.Sign(g, _v.Level, _light, mid - d / 2, at, d); else Look.Sign(g, _v.Level, _light, at, mid - d / 2, d); }
@@ -155,7 +156,7 @@ sealed class Strip : Form
             at += room;
         }
         if (veil) Glow(g, _tall ? new RectangleF(mid - 16 * k, start + (at - start) * 0.12f, 32 * k, (at - start) * 0.76f) : new RectangleF(start + (at - start) * 0.12f, mid - 16 * k, (at - start) * 0.76f, 32 * k), ink);
-        if (_tucked.Count > 0) { if (!veil) { var f = Look.Type(9.5 * k); if (_tall) Look.Say(g, "+" + _tucked.Count, f, Soft(0.65), mid, at, 0.5); else Look.Say(g, "+" + _tucked.Count, f, Soft(0.65), at + 9 * k, mid - 7 * k, 0.5); } at += 18 * k; }
+        if (_tucked.Count > 0 && !_bare) { if (!veil) { var f = Look.Type(9.5 * k); if (_tall) Look.Say(g, "+" + _tucked.Count, f, Soft(0.65), mid, at, 0.5); else Look.Say(g, "+" + _tucked.Count, f, Soft(0.65), at + 9 * k, mid - 7 * k, 0.5); } at += 18 * k; }
         _toggleAt = at; float cen = at + 12 * k;
         if (_overToggle) Look.Fill(g, _tall ? new RectangleF(6 * k, at + 2 * k, across - 12 * k, 20 * k) : new RectangleF(at + 2 * k, 6 * k, 20 * k, across - 12 * k), 4 * k, Color.FromArgb(28, ink));
         using var pen = new Pen(Soft(_overToggle ? 1 : 0.5), 1.4f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }; float a = 4.5f * k, h = 2.5f * k * (_hidden ? -1 : 1);
@@ -216,7 +217,7 @@ sealed class Strip : Form
     {
         var t = new Track { Size = Marshal.SizeOf<Track>(), Flags = 2, Window = Handle }; TrackMouseEvent(ref t);
         bool toggle = at >= _toggleAt, peek = _hidden && !toggle; if (toggle != _overToggle || peek != _peek) { _overToggle = toggle; _peek = peek; Place(); }
-        string say = toggle ? _hidden ? "Show Numbers" : "Hide Numbers" : at >= (_ends.Length > 0 ? _ends[_ends.Length - 1] : 0) ? "Your taskbar is full, so these stepped aside: " + string.Join(", ", _cells.Where(c => _tucked.Contains(c.Id)).Select(c => c.Tip.Split('\n')[0])) + "." : CellAt(at)?.Tip ?? $"{_v.Title}\n{_v.Detail}";
+        string say = toggle ? _hidden ? "Show Numbers" : "Hide Numbers" : at >= (_ends.Length > 0 ? _ends[_ends.Length - 1] : 0) ? "No room on the taskbar for: " + string.Join(", ", _cells.Where(c => _tucked.Contains(c.Id)).Select(c => c.Tip.Split('\n')[0])) + "." : CellAt(at)?.Tip ?? $"{_v.Title}\n{_v.Detail}";
         if (say != _said) { bool open = _said != "" && !_wait.Enabled; _said = say; _at = at; _wait.Stop(); if (open) Tell(); else _wait.Start(); } // no wait when going from one number to the next
     }
 

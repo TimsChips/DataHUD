@@ -15,9 +15,12 @@ public record Sample
     public double? GpuTemp, GpuLoad, GpuClock, GpuPower, GpuPowerLimit;
     public bool GpuThrottle;
     public double? RamUsed, RamTotal, VramUsed, VramTotal; // GB
+    public double? Room, RoomTotal; // GB: what programs can still ask for, RAM and page file together
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
+    public bool Hosting; // that game runs its match on this PC
+    public double[] Guests = System.Array.Empty<double>(); // and the players' ping to it, if the game writes that down
     public bool InGame; // a game is open
     public bool Played; // that program is surely a game, and not just something that draws frames
     public NetStats? Net; public NetHealth? NetHealth, GameHealth, RouterHealth; // the last minute
@@ -25,6 +28,9 @@ public record Sample
     public bool HwinfoOk;
     public double[]? Cores; // load of each CPU thread
     public string? Drawing; // the program the frame rate belongs to
+    public List<(string Name, double Fps)>? AllFps; // every game that draws, from the own reader
+    public string InFront = ""; // the program in front, from the own reader
+    public string FrontGame = ""; // the game clicked last
     public string? App; public double AppCpu; // the app using the most CPU
 }
 
@@ -98,7 +104,7 @@ public static class Logic
     // The words of the Glance view.
     public static (string, Level) HeatWord(double? t, double warm, double hot) => t == null ? ("Not Read", Level.Good) : HeatLevel(t, warm, hot) switch { Level.Hot => ("Too Hot", Level.Hot), Level.High => ("Hot", Level.High), Level.Warn => ("Warm, Fine for Now", Level.Warn), _ => ("Nice and Cool", Level.Good) };
     public static (string, Level) FpsWord(double? fps, double? low) => fps is not > 0 ? ("No Game Open", Level.Good) : fps < 30 ? ("Choppy", Level.High) : low < fps * 0.35 ? ("Fast, with Some Hitches", Level.Warn) : fps < 55 ? ("Playable", Level.Warn) : fps < 100 ? ("Smooth", Level.Good) : ("Very Smooth", Level.Good);
-    public static (string, Level) RamWord(double? full) => full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
+    public static (string, Level) RamWord(double? full, bool tight = false) => tight ? ("Almost Out, Close Some Apps", Level.High) : full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
     /// "PresentMon [RuneLite.exe]" becomes "RuneLite".
     public static string? DrawnBy(string sensor)
     {
@@ -106,27 +112,67 @@ public static class Logic
         string n = sensor[(a + 1)..b]; return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
     }
 
-    /// The ping on the strip. In a game, a number is only ever the game's own. When its server can't be found, the strip says how the internet is doing in a word:
+    /// The FPS on the strip, and whose they are. HWiNFO64 measures one program and can stay with the first when two games are open. The other game then gets no number instead of a wrong one.
+    public static (bool Right, string Tip) StripFps(Sample s)
+    {
+        static string Short(string game) => System.Text.RegularExpressions.Regex.Replace(game, "-(Win64|WinGDK)-Shipping$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (s.AllFps is { Count: > 0 } all)
+        {
+            bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase); bool Behind(string n) => s.InFront != "" && !Is(n, s.InFront); var show = all.OrderByDescending(x => Is(x.Name, s.Drawing ?? "")).Take(4).ToList();
+            return (true, string.Join("\n", show.Select(x => $"{Short(x.Name)}: {x.Fps:0}{(Behind(x.Name) ? ", in the background" : Is(x.Name, s.Drawing ?? "") && s.FpsLow is { } l0 ? $", slowest 1%: {l0:0}" : "")}")) + (show.Any(x => Behind(x.Name)) ? "\n\nMany games slow down when you tab out." : ""));
+        }
+        if (s.Fps is not > 0) return (true, "FPS: no game open"); if (s.Drawing is not { Length: > 0 } of) return (true, "Frames per second");
+        string line = $"{Short(of)}: {s.Fps:0}{(s.FpsLow is { } l ? $", slowest 1%: {l:0}" : "")}";
+        return s.FrontGame == "" || s.FrontGame.Equals(of, StringComparison.OrdinalIgnoreCase) ? (true, line)
+            : (false, $"{line}\n{Short(s.FrontGame)}: not measured, HWiNFO64 does one game at a time");
+    }
+
+    /// What each number on the strip says when pointed at: itself, and one or two things that belong to it. What isn't known is left out.
+    public static List<(string Id, string Tip)> StripTips(Sample s)
+    {
+        static string Lines(params string?[] l) => string.Join("\n", l.Where(x => x != null)); string? Heat(string name, double? t, double hot) => t is { } x ? $"{name} temperature: {x:0} °C\nToo hot from {hot:0} °C" : $"{name} temperature: no reading";
+        string? Room(double? used, double? all) => used is { } u && all is > 0 and var a ? $"Free: {Math.Max(0, a - u):0.0} GB" : null; string Used(string name, double? used, double? all) => used is { } u && all is > 0 and var a ? $"{name}: {u:0.0} of {a:0} GB used" : $"{name}: no reading";
+        return new()
+        {
+            ("CPU", Heat("CPU", s.CpuTemp, CpuHot)!), ("GPU", Heat("GPU", s.GpuTemp, GpuHot)!),
+            ("CPU %", Lines(s.CpuLoad is { } c ? $"CPU load: {c:0}%" : "CPU load: no reading", s.CpuClock is > 0 and var g ? $"Speed: {g:0.00} GHz" : null, string.IsNullOrEmpty(s.App) ? null : $"Busiest app: {s.App}, {s.AppCpu:0}%")),
+            ("GPU %", Lines(s.GpuLoad is { } l ? $"GPU load: {l:0}%" : "GPU load: no reading", s.VramTotal is > 0 && s.VramUsed != null ? Used("Video memory", s.VramUsed, s.VramTotal) : null, s.GpuPower is { } w ? $"Power: {w:0} W" : null)),
+            ("RAM", Lines(Used("RAM", s.RamUsed, s.RamTotal), Room(s.RamUsed, s.RamTotal))), ("VRAM", Lines(Used("Video memory", s.VramUsed, s.VramTotal), Room(s.VramUsed, s.VramTotal))),
+        };
+    }
+
+    /// What a monitor is set to, and what it can do at this resolution only when that is more. Windows says 59 for 59.94.
+    public static string Refresh(string name, int now, int best)
+    {
+        static int Whole(int hz) => hz + 1 is 24 or 30 or 60 or 75 or 120 or 144 or 165 or 180 or 240 or 360 ? hz + 1 : hz;
+        (now, best) = (Whole(now), Whole(best)); return $"{name}: {now} Hz{(best > 0 ? $"\tmax {Math.Max(now, best)} Hz" : "")}"; // what follows the tab is shown on the right, in gray
+    }
+
+    /// The ping on the strip. In a game, a number is only ever the game's own. When its server can't be found, the strip says how the internet is doing in a word, in small letters and light, so it steps back until something is wrong:
     /// a number there was lower than the one in the game, and people took it for a wrong ping. While pings get lost or jump, the label says so. The label never starts with that word: "36 DROPS" reads like 36 of them.
     public static (string Value, string Label, string Tip, bool Bad) StripPing(Sample s)
     {
         var h = s.NetHealth ?? new(s.Ping != null ? "Stable" : "", 0, 0, 0, s.Ping); double? ms = s.Ping ?? (h.Word == "Down" ? null : h.Last);
         string net = $"Internet ping: {(ms is { } p ? $"{p:0} ms" : "no answer")}, to {(s.PingCity == "" ? "a server close to you" : $"a server in or near {s.PingCity}")}";
-        string where = !h.Bad ? "" : s.RouterHealth is not { Word: not "" } r ? "" : r.Bad ? "\nYour router has trouble too, so look at your Wi-Fi or cable first." : "\nYour router answers fine, so it's probably your internet provider.";
+        string where = !h.Bad ? "" : s.RouterHealth is not { Word: not "" } r ? "" : r.Bad ? "\nYour router has trouble too: check your Wi-Fi or cable." : "\nYour router is fine, so it's probably your provider.";
         string more = h.Bad ? "\n\n" + Trouble(h) + where : "";
+        // No internet at all is something else than a few lost pings. A game that still answers, such as one on the home network, keeps its number.
+        if (h.Word == "Down" && (s.GamePing == null || s.GameHealth?.Word == "Down"))
+            return (Offline, "INTERNET", "No internet right now" + (s.RouterHealth is not { Word: not "" } home ? "" : home.Bad ? "\nYour PC can't reach your router: check the cable or Wi-Fi." : "\nYour router is fine, so it's probably your provider.") + "\n\nYour ping comes back by itself.", true);
         // Both pings come first, each with its full name: the strip has room for one, and the two are easily mixed up.
         if (s.GamePing is { } g)
         {
             bool bad = s.GameHealth?.Bad == true;
-            string why = !bad ? more : "\n\n" + Trouble(s.GameHealth!) + (h.Bad ? "\nYour internet has trouble too." + where : "\nYour internet is steady, so it's probably the game's server or the route to it.");
+            string why = !bad ? more : "\n\n" + Trouble(s.GameHealth!) + (h.Bad ? "\nYour internet has trouble too." + where : "\nYour internet is fine, so it's probably the game's server.");
             return ($"{g:0}", bad ? Notice(s.GameHealth!) : "PING", $"Game ping: {g:0} ms, {(s.Server == "" ? $"measured by {s.ServerOf} itself" : $"to the server {s.ServerOf} is on")}\n{net}{why}{(s.Server == "" ? "" : $"\n\nServer: {s.Server}")}", bad);
         }
-        if (!s.Played || s.ServerOf == "") return h.Word == "Down" ? ("DOWN", "INTERNET", $"Game ping: no game open\n{net}{more}", true)
-            : (ms is { } i ? $"{i:0}" : "–", h.Bad ? Notice(h) : "PING", $"Game ping: no game open\n{net}{more}\n\nThe number is your internet ping. In a game it becomes the game's ping.\nIf a game's ping can't be read, as in Valorant and many other shooters, it shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.", h.Bad);
-        return (h.Word == "" ? "–" : h.Word.ToUpperInvariant(), "INTERNET", $"Game ping: unknown, {s.ServerOf} doesn't say which server it uses\n{net}{more}\n\nThis game's ping can't be read, as in Valorant and many other shooters. So this shows STABLE, SLOW, SPIKES, DROPS or DOWN for your internet instead.\nFor the game's ping, look in the game itself.{(h.Word == "Stable" ? "\nIf the game lags while this says STABLE, your internet probably isn't the reason." : "")}", h.Bad);
+        if (!s.Played || s.ServerOf == "") return (ms is { } i ? $"{i:0}" : "–", h.Bad ? Notice(h) : "PING", $"Game ping: no game open\n{net}{more}\n\nIn a game, this becomes the game's ping.\nIf a game hides it, you see how your internet is doing, such as Stable.", h.Bad);
+        if (s.Hosting) return (h.Word == "" ? "–" : h.Word, "HOST", $"Game ping: none, your PC is the server\n{(s.Guests.Length == 0 ? "" : $"{(s.Guests.Length == 1 ? "Player's" : "Players'")} ping to you: {string.Join(", ", s.Guests.Select(p => $"{p:0}"))} ms\n")}{net}{more}\n\n• You have no delay\n• Others connect over your internet\n• {(h.Bad ? "They probably notice this too" : "Stable means your side is fine")}", h.Bad);
+        return (h.Word == "" ? "–" : h.Word, "NET", $"Game ping: not shown\n{net}{more}\n\n{s.ServerOf} doesn't share its ping, or you play alone or at a friend's.\nSo this is your internet.{(h.Word == "Stable" ? " Stable is good." : "")}", h.Bad);
     }
+    public const string Offline = "Offline";
     static string Notice(NetHealth h) => h.Word == "Spikes" ? "PING SPIKES" : "PING LOSS";
-    static string Trouble(NetHealth h) => h.Word == "Down" ? "Nothing answered in the last few seconds." : h.Word == "Drops" ? $"{h.Lost} of the last {h.Of} pings got lost. Games can freeze or jump when that happens." : $"{h.Spikes} of the last {h.Of} pings took much longer than usual. Games can stutter when that happens.";
+    static string Trouble(NetHealth h) => h.Word == "Down" ? "No answer in the last few seconds." : h.Word == "Drops" ? $"{h.Lost} of the last {h.Of} pings got lost, so games can freeze or jump." : $"{h.Spikes} of the last {h.Of} pings were slow, so games can stutter.";
 
     /// Keeps the games in the order they were used, latest first. The ping belongs to the first one that is open.
     /// Clicking into a game puts it first. One that is only seen, full screen on another monitor or drawing frames, goes last, so it can't take over.
@@ -190,7 +236,7 @@ public static class Logic
     /// The order to list them in: the top row first, each row from the left.
     public static List<int> MonitorOrder(IReadOnlyList<System.Drawing.Rectangle> all)
     {
-        var names = MonitorNames(all); return Enumerable.Range(0, all.Count).OrderBy(i => names[i].StartsWith("Top") ? 0 : names[i].StartsWith("Bottom") ? 2 : 1).ThenBy(i => all[i].Left).ThenBy(i => all[i].Top).ToList();
+        var names = MonitorNames(all); return Enumerable.Range(0, all.Count).OrderBy(i => names[i].StartsWith("Top", StringComparison.Ordinal) ? 0 : names[i].StartsWith("Bottom", StringComparison.Ordinal) ? 2 : 1).ThenBy(i => all[i].Left).ThenBy(i => all[i].Top).ToList();
     }
 
     /// Whether the numbers stay while something full screen covers the taskbar. The user's own choice counts first.
@@ -252,15 +298,15 @@ public static class Logic
         return to - from >= width ? from : null;
     }
 
-    /// Which numbers make room first when the taskbar is full. The user's own come after these, and the two temperatures always stay.
+    /// Which numbers make room first when the taskbar is full. The user's own come after these, and the two temperatures go last: only when they would sit on top of other buttons. The dot and the "+6" are left then.
     static readonly string[] Spare = { "DOWN", "DRIVE", "VRAM", "LOW", "RAM", "CPU %", "GPU %", "PING" };
 
     /// The numbers to tuck away so the rest fits. "more" is what the small "+2" takes.
     public static HashSet<string> Tuck(IReadOnlyList<(string Id, double W)> items, double room, double more)
     {
         var gone = new HashSet<string>(); double all = items.Sum(i => i.W); if (all <= room) return gone;
-        all += more; int Rank(string id) => id is "CPU" or "GPU" ? 99 : id == "FPS" ? 50 : Array.IndexOf(Spare, id) is >= 0 and var n ? n : 20;
-        foreach (var (id, w) in items.Where(i => Rank(i.Id) < 99).OrderBy(i => Rank(i.Id))) { if (all <= room) break; gone.Add(id); all -= w; }
+        all += more; int Rank(string id) => id == "CPU" ? 99 : id == "GPU" ? 98 : id == "FPS" ? 50 : Array.IndexOf(Spare, id) is >= 0 and var n ? n : 20;
+        foreach (var (id, w) in items.OrderBy(i => Rank(i.Id))) { if (all <= room) break; gone.Add(id); all -= w; }
         return gone;
     }
 
@@ -271,7 +317,7 @@ public static class Logic
     public static double Scaled(double x, double realL, double realR, double l, double r) => realR <= realL ? x : l + (x - realL) * (r - l) / (realR - realL);
 
     /// Whether FPS has something to say. Windows' own desktop and apps draw frames too, sometimes over 100 a second, and that is no game.
-    public static bool ShowsFps(double? fps, bool game) => fps > 0 && game;
+    public static bool ShowsFps(double? fps, bool game, string? drawing = null) => fps > 0 && game && (drawing is null or "" || GameNames.IsGame(drawing));
 
     /// Where the strip has to end: at the clock, or at the weather and news button when Windows shows that next to the clock.
     /// Only the side it is on counts. Comparing it with the icons by the clock went wrong by a fraction of a pixel, or while icons were still loading after signing in.
@@ -285,7 +331,7 @@ public static class Logic
 
     /// Whether a taskbar button is the weather and news. Its name is known, but a later Windows may change it, so a button that is no app and sits right next to the clock counts too.
     public static bool IsWeather(string id, string kind, double gap, double height) => id == "WidgetsButton" || id.Contains("Widget") || kind.Contains("Widget")
-        || gap >= -height && gap < height / 2 && !kind.Contains("TaskListButton") && !id.StartsWith("Appid") && !id.Contains("verflow") && !kind.Contains("verflow") && id is not ("StartButton" or "SearchButton" or "TaskViewButton" or "SystemTrayIcon" or "");
+        || gap >= -height && gap < height / 2 && !kind.Contains("TaskListButton") && !id.StartsWith("Appid", StringComparison.Ordinal) && !id.Contains("verflow") && !kind.Contains("verflow") && id is not ("StartButton" or "SearchButton" or "TaskViewButton" or "SystemTrayIcon" or "");
 
     /// The weather button without a long empty stretch at its left end, which Windows can count in. Its picture may not be listed, so there is always room left for one.
     public static (double L, double R) Filled((double L, double R) button, IEnumerable<(double L, double R)> inside, double height)
@@ -364,7 +410,7 @@ public static class Logic
     public static bool Newer(string a, string b) => Version.TryParse(Short(a), out var x) && Version.TryParse(Short(b), out var y) && x > y;
 
     /// Sessions saved by older versions have "Is" and "Its" capitalized.
-    public static string Tidy(string title) => title.Replace(" Is ", " is ").Replace(" Its ", " its ");
+    public static string Tidy(string? title) => (title ?? "").Replace(" Is ", " is ").Replace(" Its ", " its ");
 
     /// The temperature where this CPU slows itself down. The levels below are counted back from it.
     public static double CpuLimit = 95;
@@ -396,6 +442,13 @@ public static class Logic
     public sealed record Levels(double Warm, double Hot);
 
     /// A real reading. Broken sensors can report endless or absurd values.
+    /// The processor's own speed in MHz as Windows wrote it down, or 0. Never trusts that it is a number.
+    public static double BaseMhz() => Mhz(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", 0));
+    public static double Mhz(object? v) => v is int n and > 0 ? n : 0;
+    /// The Documents folder. Windows gives none when it is on a drive or server that is away.
+    public static string Documents() => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } d ? d : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    /// Whether this can be the temperature of anything in a PC. A broken sensor can say thousands of degrees.
+    public static bool Warmth(double v, string unit) => (unit.EndsWith("F", StringComparison.Ordinal) ? (v - 32) / 1.8 : v) is > -100 and < 300;
     public static bool Believable(double v) => double.IsFinite(v) && Math.Abs(v) < 1e13;
 
     /// The sizes to choose from, in percent, and the one a saved number stands for.
@@ -417,7 +470,7 @@ public static class Logic
         "CPU" => new(Math.Max(CpuLimit, _usual) - 15, Math.Max(CpuLimit, _usual) - 3), "GPU" => new(78, 84), "GPU Hot Spot" or "Video Memory" => new(95, 105), "RAM" => new(65, 80), "Motherboard" => new(70, 85), _ => new(70, 80)
     };
     /// Levels for a part; every "Drive X:" shares the ones for Drives.
-    public static Levels LevelsFor(string part) { if (part.StartsWith("Drive ")) part = "Drives"; return Own.TryGetValue(part, out var l) && Sane(l.Warm, l.Hot) ? l : Automatic(part); }
+    public static Levels LevelsFor(string part) { if (part.StartsWith("Drive ", StringComparison.Ordinal)) part = "Drives"; return Own.TryGetValue(part, out var l) && Sane(l.Warm, l.Hot) ? l : Automatic(part); }
     public static bool Sane(double warm, double hot) => warm >= 30 && hot <= 120 && hot - warm >= 2;
 
     public static double CpuWarm => LevelsFor("CPU").Warm;
@@ -449,11 +502,12 @@ public static class Logic
         if (v.Title == "CPU at its Limit" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } c) return v with { Detail = $"Busiest app: {Name(c)}, {c.Cpu:0}% of the CPU." };
         if (v.Title is "CPU is Running Warm" or "CPU is Running Hot" or "CPU is Overheating" or "CPU is Throttling" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } h)
             return v with { Detail = $"{v.Detail} Busiest app: {Name(h)}, {h.Cpu:0}%." };
+        if (v.Title == "Almost Out of Memory" && apps.MaxBy(a => a.Ram) is { } m) return v with { Detail = $"Close some apps to make room. Biggest: {Name(m)}, {m.Ram:0.0} GB." };
         if (v.Title == "RAM is Nearly Full" && apps.MaxBy(a => a.Ram) is { } r) return v with { Detail = $"Biggest app: {Name(r)}, {r.Ram:0.0} GB." };
         return v;
     }
 
-    public static bool IsGpu(string sensor) => sensor.StartsWith("GPU [") || sensor.StartsWith("dGPU [") || sensor.StartsWith("iGPU [");
+    public static bool IsGpu(string sensor) => sensor.StartsWith("GPU [", StringComparison.Ordinal) || sensor.StartsWith("dGPU [", StringComparison.Ordinal) || sensor.StartsWith("iGPU [", StringComparison.Ordinal);
 
     public static readonly string[] Parts = { "CPU", "GPU", "RAM", "Storage", "Network", "Board", "Game" };
 
@@ -488,6 +542,9 @@ public static class Logic
         return v with { Heat = heat };
     }
 
+    /// Windows has hardly anything left to hand out. A program that asks for more then can close by itself, also while some RAM is still free.
+    public static bool Tight(Sample s) => s.Room is { } room && s.RoomTotal is > 0 and var all && room < Math.Max(1, all * 0.03);
+
     static Verdict Decide(IReadOnlyList<Sample> s)
     {
         if (s.Count == 0) return new(Level.Good, "Starting Up", "Collecting the first readings.");
@@ -506,6 +563,7 @@ public static class Logic
         if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, "+ (cpuT < CpuLimit ? "close to" : "at") + $" its limit of {LimitText}.");
         if (gpuT >= GpuHot) return new(Level.Hot, "GPU is Overheating", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
         if (A(x => x.GpuMemTemp) >= VramHot) return new(Level.Hot, "Video Memory is Overheating", "Check the graphics card's airflow.");
+        if (s.Count(Tight) >= half) return new(Level.High, "Almost Out of Memory", "Close some apps to make room.");
         if (cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");
         if (gpuT >= Halfway(GpuWarm, GpuHot)) return new(Level.High, "GPU is Running Hot", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
         foreach (var d in s[^1].Drives.Keys)

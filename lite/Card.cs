@@ -78,7 +78,7 @@ sealed class Card : Form
         var ink = level is Level.Good or Level.Info ? _l.Ink : Look.Of(level, _l.Light); float n = Look.Say(g, value, Look.Type(23 * k, true), ink, (x + 12) * k, (y + 23) * k); Look.Say(g, unit, Look.Type(12.5 * k), _l.Dim, (x + 14) * k + n, (y + 34.5) * k);
         Look.Say(g, left, Look.Type(11.5 * k), _l.Dim, (x + 12) * k, (y + 65) * k); if (right != "") Look.Say(g, right, Look.Type(11.5 * k), _l.Dim, (x + w - 12) * k, (y + 65) * k, 1);
         // The last five minutes, newest at the right edge.
-        var a = new RectangleF((x + 82) * k, (y + 14) * k, (w - 94) * k, 42 * k); int all = Minutes * 60; var v = _h.Select(of).ToList(); double max = top ?? Math.Max(least, v.Max() * 1.15 ?? least); var run = new List<PointF>();
+        var a = new RectangleF((x + 82) * k, (y + 14) * k, (w - 94) * k, 42 * k); int all = Minutes * 60; var v = _h.Select(of).ToList(); double max = top ?? Math.Max(least, v.Max() * 1.15 ?? least); if (!(max > lo)) max = lo + 1; var run = new List<PointF>();
         void Flush()
         {
             if (run.Count > 1)
@@ -88,7 +88,7 @@ sealed class Card : Form
             }
             run.Clear();
         }
-        for (int i = 0; i < v.Count; i++) if (v[i] is { } q) run.Add(new((float)(a.Right - (v.Count - 1 - i) * a.Width / (all - 1)), (float)(a.Bottom - Math.Clamp((q - lo) / (max - lo), 0, 1) * a.Height))); else Flush();
+        for (int i = 0; i < v.Count; i++) if (v[i] is { } q && !double.IsNaN(q)) run.Add(new((float)(a.Right - (v.Count - 1 - i) * a.Width / (all - 1)), (float)(a.Bottom - Math.Clamp((q - lo) / (max - lo), 0, 1) * a.Height))); else Flush();
         Flush();
     }
     static string Cut(Graphics g, string s, Font f, float w) { if (Look.Wide(g, s, f) <= w) return s; while (s.Length > 1 && Look.Wide(g, s + "…", f) > w) s = s[..^1]; return s.TrimEnd() + "…"; }

@@ -22,6 +22,7 @@ public sealed partial class Panel
         ["Volumes"] = new("Opens Storage in Windows Settings, to see what takes up space.", "ms-settings:storagesense"), ["Adapter"] = new("Opens Network in Windows Settings.", "ms-settings:network-status"),
         ["Security"] = new("Opens Windows Security.", "windowsdefender:"), ["Firewall"] = new("Opens the firewall page of Windows Security.", "windowsdefender://network"), ["Antivirus"] = new("Opens the antivirus page of Windows Security.", "windowsdefender://threat"),
         ["Memory Integrity"] = new("Opens Device Security in Windows Security.", "windowsdefender://devicesecurity"), ["Power Plan"] = new("Opens Power Options.", "control.exe", "/name Microsoft.PowerOptions"), ["Fast Startup"] = new("Opens what the power button does, where Fast Startup is.", "control.exe", "/name Microsoft.PowerOptions /page pageGlobalSettings"),
+        ["Page File"] = new("Opens Performance Options. The page file is under Advanced.", "SystemPropertiesPerformance.exe"), ["Disks"] = new("Opens Disks & Volumes in Windows Settings.", "ms-settings:disksandvolumes"), ["Data Usage"] = new("Opens Data Usage in Windows Settings.", "ms-settings:datausage"), ["Displays"] = new("Opens Display in Windows Settings.", "ms-settings:display"),
         ["Game Mode"] = new("Opens Game Mode in Windows Settings.", "ms-settings:gaming-gamemode"), ["GPU Scheduling"] = new("Opens Graphics in Windows Settings.", "ms-settings:display-advancedgraphics"), ["Restart Needed"] = new("Opens Windows Update in Windows Settings.", "ms-settings:windowsupdate")
     };
 
@@ -75,7 +76,7 @@ public sealed partial class Panel
     {
         _menuAt = new(-9000, 0); var say = new List<string>();
         void Click(System.Windows.Forms.ToolStripItem i) { var d = i.Owner!; IntPtr at = (IntPtr)((i.Bounds.Y + i.Height / 2) << 16 | (i.Bounds.X + 40)); foreach (int m in new[] { 0x200, 0x201, 0x202 }) SendMessage(d.Handle, m, IntPtr.Zero, at); System.Windows.Forms.Application.DoEvents(); }
-        System.Windows.Forms.ToolStripMenuItem In(System.Windows.Forms.ToolStripItemCollection c, string t) => c.OfType<System.Windows.Forms.ToolStripMenuItem>().First(x => x.Text!.StartsWith(t));
+        System.Windows.Forms.ToolStripMenuItem In(System.Windows.Forms.ToolStripItemCollection c, string t) => c.OfType<System.Windows.Forms.ToolStripMenuItem>().First(x => x.Text!.StartsWith(t, StringComparison.Ordinal));
         _dot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Right) { RoutedEvent = System.Windows.Input.Mouse.MouseUpEvent });
         say.Add($"right-click opened the menu: {_menu?.Visible}, panel held open: {MenuOpen}");
         var set = In(_menu!.Items, "Settings"); set.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var hot = In(set.DropDownItems, "Overheating"); bool was = hot.Checked; Click(hot);
@@ -105,7 +106,13 @@ public sealed partial class Panel
             foreach (var i in _menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(i => i.HasDropDownItems))
             {
                 i.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); subs.Add(Of(i.DropDown.Bounds));
-                foreach (var j in i.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(j => j.HasDropDownItems)) { j.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); subs.Add(Of(j.DropDown.Bounds)); j.HideDropDown(); }
+                foreach (var j in i.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(j => j.HasDropDownItems)) {
+                    var up = i.DropDown; void Point() { var at = j.Bounds; SendMessage(up.Handle, 0x200, IntPtr.Zero, (IntPtr)((at.Y + at.Height / 2) << 16 | (at.X + 60))); } // as the mouse would, step by step
+                    string shut = ""; System.Windows.Forms.ToolStripDropDownClosedEventHandler One(string n) => (_, e) => shut += $" {n} closed: {e.CloseReason};"; var h1 = One("menu"); var h2 = One("second"); var h3 = One("third"); _menu.Closed += h1; up.Closed += h2; j.DropDown.Closed += h3;
+                    Point(); j.ShowDropDown(); var wait = Stopwatch.StartNew(); while (wait.ElapsedMilliseconds < 900) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); if (wait.ElapsedMilliseconds % 100 < 12) Point(); }
+                    say.Add($"  pointed at {j.Text}: it opened {j.DropDown.Visible}, the one before is open {up.Visible}, the menu is open {_menu.Visible}; menu {_menu.Bounds}, {up.Bounds}, {j.DropDown.Bounds};{shut}"); _menu.Closed -= h1; up.Closed -= h2; j.DropDown.Closed -= h3; if (!j.DropDown.Visible || !up.Visible) bad++;
+                    subs.Add(Of(j.DropDown.Bounds)); j.HideDropDown();
+                }
                 i.HideDropDown();
             }
             _menu.Close(); n++; bool ok = now == want && subs.All(x => x == want); if (!ok) bad++; say.Add($"{(ok ? "ok" : "BAD")} monitor {want} at {x},{y}: choice menu {now} (before the fix {old}), main menu and submenus {string.Join(" ", subs)}");

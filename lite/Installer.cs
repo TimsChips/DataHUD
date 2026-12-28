@@ -10,11 +10,17 @@ namespace DataHUD;
 /// Puts DataHUD Lite in the user's own programs folder and takes it out again. Needs no administrator rights. Tests pass a folder and a registry key of their own.
 sealed class Installer
 {
-    public const string Name = "DataHUD Lite"; public readonly string Folder, Exe; public readonly OtherOne Full; readonly string _menu, _run, _apps; readonly bool _test;
+    public const string Name = "DataHUD Lite"; public string Folder { get; private set; } public string Exe { get; private set; } public readonly OtherOne Full; readonly string _menu, _run, _apps; readonly bool _test; readonly string? _root;
     public Installer(string? root = null, string? key = null)
     {
-        _test = root != null; Folder = _test ? Path.Combine(root!, Name) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name); Exe = Path.Combine(Folder, Name + ".exe");
+        _test = root != null; _root = root; Folder = Place.Of(Name, Place.Of("DataHUD", null, root, key), root, key); Exe = Path.Combine(Folder, Name + ".exe");
         _menu = _test ? Path.Combine(root!, "Start Menu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); string at = _test ? key + "\\" : @"Software\Microsoft\Windows\CurrentVersion\"; _run = at + "Run"; _apps = at + @"Uninstall\" + Name; Full = new OtherOne("DataHUD", Folder, root, key);
+    }
+    /// Another folder, picked in Setup before the first install. Says what is wrong with it, or null.
+    public string? GoTo(string picked)
+    {
+        var (to, wrong) = Place.Pick(picked, Name); if (wrong != null || Installed) return wrong;
+        Full.Now(to); Folder = to; Exe = Path.Combine(to, Name + ".exe"); return null;
     }
     public bool Installed => File.Exists(Exe);
     public bool Here => string.Equals(Environment.ProcessPath, Exe, StringComparison.OrdinalIgnoreCase);
@@ -45,13 +51,13 @@ sealed class Installer
         foreach (var f in new[] { "settings.txt", "settings.txt.new", "Errors.txt" }.Select(f => Path.Combine(data, f))) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // in use: the program itself still goes
         try { Directory.Delete(data); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // someone put a file of their own there
     }
-    string Leftover => _test ? Folder + " Removed" : Path.Combine(Path.GetTempPath(), Name + " Removed");
+    string Leftover => _test ? Path.Combine(_root!, Name + " Removed") : Path.Combine(Path.GetTempPath(), Name + " Removed");
 
     /// A program can't delete itself while it runs, but it can move. So it goes to Windows' temporary files. Has to be the very last thing it does.
     public void RemoveSelf()
     {
         if (!Installed) return;
-        try { Directory.CreateDirectory(Leftover); string to = Path.Combine(Leftover, Guid.NewGuid().ToString("N") + ".tmp"); if (string.Equals(Path.GetPathRoot(to), Path.GetPathRoot(Exe), StringComparison.OrdinalIgnoreCase)) { File.Move(Exe, to); Directory.Delete(Folder); } }
+        try { Place.Leave(Exe, Leftover); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 

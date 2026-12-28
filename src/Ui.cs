@@ -31,6 +31,10 @@ public sealed class Num : TextBlock
     /// Other colors, for a taskbar of any color.
     public void Paint(Brush text, Brush quiet) { _base = text; _quiet = quiet; _unit.Foreground = quiet; Apply(); }
 
+    /// Lighter and quieter than a number, for a word that says all is well.
+    public bool Soft { set { if (_soft == value) return; _soft = value; _value.FontWeight = value ? FontWeights.Normal : FontWeights.SemiBold; Apply(); } }
+    bool _soft;
+
     public void Set(string value, string unit = "", Brush? color = null)
     {
         _last = (value, unit, color);
@@ -39,7 +43,7 @@ public sealed class Num : TextBlock
 
     void Apply()
     {
-        _value.Text = _last.v; _value.Foreground = _last.v == "–" ? _quiet : _last.c ?? _base;
+        _value.Text = _last.v; _value.Foreground = _last.v == "–" || _soft && _last.c == null ? _quiet : _last.c ?? _base;
         _unit.Text = _last.u is "" or "%" or "°" ? _last.u : "\u2009" + _last.u;
     }
 

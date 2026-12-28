@@ -65,7 +65,7 @@ public sealed class Fun
         "Running Smoothly" => "Purring Like a Toaster", "GPU at Full Power" => "GPU Go Brrr", "CPU at its Limit" => "CPU is Giving 110%", "Drive at its Limit" => "Drive Needs a Snack",
         "CPU is Running Warm" => "CPU is Getting Toasty", "GPU is Running Warm" => "GPU is Getting Toasty", "CPU is Running Hot" => "CPU is Now a Stove", "GPU is Running Hot" => "GPU is Now a Stove",
         "CPU is Overheating" => "CPU is Soup: Overheating", "GPU is Overheating" => "GPU is Soup: Overheating", "Video Memory is Overheating" => "Video Memory is Soup: Overheating",
-        "CPU is Throttling" => "CPU Said No: Throttling", "GPU is Throttling" => "GPU Said No: Throttling", "RAM is Nearly Full" => "RAM Ate Too Much", "Video Memory is Full" => "Video Memory Ate Too Much",
+        "CPU is Throttling" => "CPU Said No: Throttling", "GPU is Throttling" => "GPU Said No: Throttling", "RAM is Nearly Full" => "RAM Ate Too Much", "Almost Out of Memory" => "Nobody Left Any Memory", "Video Memory is Full" => "Video Memory Ate Too Much",
         "Unstable Connection" => "Internet Held by Tape", "Some Readings are Missing" => "Some Numbers Ran Away", "Starting Up" => "Stretching First", _ => title
     };
 

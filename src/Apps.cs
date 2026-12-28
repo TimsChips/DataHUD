@@ -85,9 +85,10 @@ public sealed class AppMonitor
 
     public List<AppUse> Read(bool withGpu)
     {
-        int st;
+        int st, tries = 0;
         while ((st = NtQuerySystemInformation(5, _buf, _size, out int need)) == unchecked((int)0xC0000004))
         {
+            if (need < 0 || need > 64 << 20 || ++tries > 10) return new(); // the list takes about 1 MB; an odd answer must not keep this going
             _size = need + (1 << 18);
             _buf = Marshal.ReAllocHGlobal(_buf, _size);
         }
@@ -142,7 +143,9 @@ public sealed class AppMonitor
         return engines.GroupBy(x => x.Key.app).ToDictionary(g => g.Key, g => Math.Clamp(g.Max(x => x.Value), 0, 100));
     }
 
-    [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need);
+    // Microsoft promises neither this function nor its answers, so a Windows without it leaves the list empty.
+    static int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need) { try { return Ask(cls, buf, len, out need); } catch (EntryPointNotFoundException) { need = 0; return -1; } }
+    [DllImport("ntdll.dll", EntryPoint = "NtQuerySystemInformation")] static extern int Ask(int cls, IntPtr buf, int len, out int need);
 }
 
 /// Pings a public server, the home router and the open game's server every two seconds, and remembers five minutes of results.
@@ -151,7 +154,7 @@ public sealed class NetMonitor
     const string Server = "1.1.1.1"; // Cloudflare
     readonly PingStats _stats = new(); readonly PingHealth _net = new(), _home = new(); NetHealth? _gameHealth;
     readonly object _lock = new();
-    double? _ping, _router, _gamePing; string _server = "", _serverOf = ""; readonly Dictionary<string, GameServer> _finds = new(StringComparer.OrdinalIgnoreCase); readonly PingPlace _place = new();
+    double? _ping, _router, _gamePing; string _server = "", _serverOf = ""; bool _hosting; double[] _guests = Array.Empty<double>(); readonly Dictionary<string, GameServer> _finds = new(StringComparer.OrdinalIgnoreCase); readonly PingPlace _place = new();
     public volatile string[] Games = Array.Empty<string>(); // the games used lately, latest first
     public volatile bool Enabled;
 
@@ -172,10 +175,10 @@ public sealed class NetMonitor
                     var games = Games; foreach (var gone in _finds.Keys.Except(games, StringComparer.OrdinalIgnoreCase).ToList()) _finds.Remove(gone);
                     foreach (var one in games) { if (!_finds.TryGetValue(one, out var f)) _finds[one] = f = new(); f.Look(one, Send); }
                     int at = Array.FindIndex(games, x => _finds[x].Open); var now = at < 0 ? null : _finds[games[at]];
-                    lock (_lock) { _stats.Add(ping); _net.Add(ping); _home.Add(router); _gameHealth = now?.Health; _ping = ping; _router = router; _gamePing = now?.Ping; _server = now?.Name ?? ""; _serverOf = at < 0 ? "" : games[at]; }
+                    lock (_lock) { _stats.Add(ping); _net.Add(ping); _home.Add(router); _gameHealth = now?.Health; _ping = ping; _router = router; _gamePing = now?.Ping; _hosting = now?.Hosting == true; _guests = now?.Guests ?? Array.Empty<double>(); _server = now?.Name ?? ""; _serverOf = at < 0 ? "" : games[at]; }
                 }
                 catch (Exception) { } // skip one, such as while an adapter is being unplugged
-            else lock (_lock) { _stats.Clear(); _net.Clear(); _home.Clear(); _gameHealth = null; _ping = _router = _gamePing = null; _server = _serverOf = ""; }
+            else lock (_lock) { _stats.Clear(); _net.Clear(); _home.Clear(); _gameHealth = null; _ping = _router = _gamePing = null; _hosting = false; _guests = Array.Empty<double>(); _server = _serverOf = ""; }
             Thread.Sleep(2000);
         }
     }
@@ -192,6 +195,6 @@ public sealed class NetMonitor
 
     public void Fill(Sample s)
     {
-        lock (_lock) { s.Ping = _ping; s.GamePing = _gamePing; s.Server = _gamePing == null ? "" : _server; s.ServerOf = _serverOf; s.PingCity = _place.City; s.Router = _router; s.PingOn = Enabled; s.Net = Enabled ? _stats.Now() : null; s.Loss = s.Net?.LossPercent; if (Enabled) { s.NetHealth = _net.Now(); s.RouterHealth = _home.Now(); s.GameHealth = _gameHealth; } }
+        lock (_lock) { s.Ping = _ping; s.GamePing = _gamePing; s.Hosting = _hosting; s.Guests = _guests; s.Server = _gamePing == null ? "" : _server; s.ServerOf = _serverOf; s.PingCity = _place.City; s.Router = _router; s.PingOn = Enabled; s.Net = Enabled ? _stats.Now() : null; s.Loss = s.Net?.LossPercent; if (Enabled) { s.NetHealth = _net.Now(); s.RouterHealth = _home.Now(); s.GameHealth = _gameHealth; } }
     }
 }

@@ -48,14 +48,14 @@ public static class Adapters
 
 public sealed class Sensors
 {
-    readonly string _map;
+    readonly string _map; readonly OwnSensors _ownPart = new(); long _heatAt; Dictionary<string, double> _heat = new();
     readonly Counters _cpu = new("Processor Information"), _disk = new("PhysicalDisk"); readonly string[] _cores, _idle;
     readonly double _baseMhz;
     IntPtr _gpu; int _gpuMisses; Gpu? _windows;
     double? _vramTotal;
     readonly Dictionary<string, (long rx, long tx)> _net = new();
     long _netTime;
-    public volatile bool WantRaw;
+    public volatile bool WantRaw; OwnExtra? _extra;
     public List<Raw> LastRaw { get; private set; } = new();
 
     public Sensors(string map, bool nvidia = true)
@@ -63,8 +63,7 @@ public sealed class Sensors
         _map = map;
         _cores = _cpu.Names.Where(i => !i.Contains("_Total")).OrderBy(i => i.Split(',').Aggregate(0, (n, x) => n * 1000 + (int.TryParse(x, out int v) ? v : 0))).ToArray();
         _idle = _disk.Names.Where(i => i != "_Total").ToArray();
-        _baseMhz = Convert.ToDouble(Microsoft.Win32.Registry.GetValue(
-            @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", 0));
+        _baseMhz = Logic.BaseMhz();
         try { if (nvidia && nvmlInit_v2() == 0) { nvmlDeviceGetHandleByIndex_v2(MainCard(), out _gpu); _gpuName = NameOf(_gpu); } }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
         if (_gpu == IntPtr.Zero) _vramTotal = LargestVram();
@@ -89,12 +88,18 @@ public sealed class Sensors
         {
             s.RamTotal = m.ullTotalPhys / 1073741824.0;
             s.RamUsed = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824.0;
+            s.Room = m.ullAvailPageFile / 1073741824.0; s.RoomTotal = m.ullTotalPageFile / 1073741824.0;
         }
         ReadGpu(s); ReadNet(s);
         var raw = new List<Raw>();
         ReadHwinfo(s, raw);
+        // HWiNFO64 stays the main one while the two are compared, and after that until someone decides otherwise.
+        bool there = s.HwinfoOk; var theirs = (s.CpuTemp, s.CpuPower, s.Fps, s.Drawing); HwinfoReads = s.HwinfoOk && theirs.CpuTemp != null; bool keep = KeepHwinfo && HwinfoReads; var ours = keep ? new Sample() : s;
+        if (_ownPart.Fill(ours)) { if (!keep) s.HwinfoOk = true; Check?.Add(theirs.CpuTemp, theirs.CpuPower, theirs.Fps, theirs.Drawing, ours.CpuTemp, ours.CpuPower, ours.Fps, ours.Drawing); }
+        if (s.Drives.Count == 0) { if (_heatAt == 0 || Environment.TickCount64 - _heatAt > 10_000) { _heatAt = Environment.TickCount64; _heat = DriveHeat.All(); } foreach (var (k, v) in _heat) s.Drives[k] = v; }
         // An AMD or Intel card while HWiNFO64 is closed: Windows knows the main numbers too. Not on battery, so the card can sleep.
         if (_gpu == IntPtr.Zero && s.GpuTemp == null && s.GpuLoad == null && !Power.OnBattery) (_windows ??= new()).Read(s);
+        Alone = !there && s.HwinfoOk; if (Alone && _gpu != IntPtr.Zero) NvMore.Fill(s, _gpuName ?? ""); if (Alone) OwnRaw.Fill(raw, s, Chip, _gpuName ?? "", _baseMhz > 0 ? _cores.Select(c => _cpu.Get("% Processor Performance", c) * _baseMhz / 100).ToArray() : Array.Empty<double?>(), WantRaw ? _extra ??= new() : null, _gpu);
         LastRaw = raw;
         return s;
     }
@@ -131,6 +136,7 @@ public sealed class Sensors
         if (nvmlDeviceGetEnforcedPowerLimit(_gpu, out var l) == 0) s.GpuPowerLimit = l / 1000.0;
         if (VideoMemory(_gpu) is { } m) { s.VramTotal = m.total / 1073741824.0; s.VramUsed = m.used / 1073741824.0; }
         // 0x20 = software thermal slowdown, 0x40 = hardware thermal slowdown
+        if (_fans) try { for (uint i = 0; i < 4; i++) { var fan = new Fan { Version = 12 | 1u << 24, Which = i }; if (nvmlDeviceGetFanSpeedRPM(_gpu, ref fan) != 0) break; s.GpuFan = Math.Max(s.GpuFan ?? 0, fan.Rpm); } } catch (EntryPointNotFoundException) { _fans = false; } // drivers before 2025
         if (nvmlDeviceGetCurrentClocksThrottleReasons(_gpu, out var r) == 0) s.GpuThrottle = (r & 0x60) != 0;
     }
 
@@ -204,7 +210,7 @@ public sealed class Sensors
     void GpuFromHwinfo(Sample s, Dictionary<uint, Dictionary<string, double>> gpus)
     {
         if (gpus.Count == 0) return;
-        double Score(Dictionary<string, double> g) => g["real"] * 10 + (g.Keys.Any(k => k.StartsWith("GPU Fan")) ? 2 : 0) + (g.ContainsKey("GPU Hot Spot Temperature") ? 1 : 0) + (g.TryGetValue("GPU D3D Memory Dedicated", out var m) ? m / 1e6 : 0);
+        double Score(Dictionary<string, double> g) => g["real"] * 10 + (g.Keys.Any(k => k.StartsWith("GPU Fan", StringComparison.Ordinal)) ? 2 : 0) + (g.ContainsKey("GPU Hot Spot Temperature") ? 1 : 0) + (g.TryGetValue("GPU D3D Memory Dedicated", out var m) ? m / 1e6 : 0);
         var best = gpus.Values.MaxBy(Score)!;
         double? Get(params string[] names) { foreach (var n in names) if (best.TryGetValue(n, out var x)) return x; return null; }
         s.GpuTemp = Get("GPU Temperature", "GPU Core Temperature");
@@ -244,22 +250,22 @@ public sealed class Sensors
                 var (label, unit) = Words(i, b);
                 double val = BitConverter.ToDouble(b, 284); if (!Logic.Believable(val)) continue; // a broken sensor must not end up in the numbers
                 uint type = BitConverter.ToUInt32(b, 0), si = BitConverter.ToUInt32(b, 4);
-                string sensor = si < names.Length ? names[si] : "";
+                string sensor = si < names.Length ? names[si] : ""; if (type == 1 && !Logic.Warmth(val, unit)) continue;
                 double Or(int at) => BitConverter.ToDouble(b, at) is var x && Logic.Believable(x) ? x : val;
                 if (WantRaw && type != 0) raw.Add(new(type, sensor, label, unit, val, Or(292), Or(300), Or(308)));
                 if (_gpu == IntPtr.Zero && type != 0 && IsGpu(sensor))
                 {
-                    if (!gpus.TryGetValue(si, out var g)) gpus[si] = g = new() { ["real"] = sensor.StartsWith("dGPU") ? 1 : 0 };
-                    g.TryAdd(label, type == 1 && unit.EndsWith("F") ? (val - 32) / 1.8 : val);
+                    if (!gpus.TryGetValue(si, out var g)) gpus[si] = g = new() { ["real"] = sensor.StartsWith("dGPU", StringComparison.Ordinal) ? 1 : 0 };
+                    g.TryAdd(label, type == 1 && unit.EndsWith("F", StringComparison.Ordinal) ? (val - 32) / 1.8 : val);
                 }
                 if (type == 1)
                 {
-                    double c = unit.EndsWith("F") ? (val - 32) / 1.8 : val;
-                    if (sensor.StartsWith("CPU") && val > 0)
+                    double c = unit.EndsWith("F", StringComparison.Ordinal) ? (val - 32) / 1.8 : val;
+                    if (sensor.StartsWith("CPU", StringComparison.Ordinal) && val > 0)
                     {
                         if (label == "CPU Die (average)") average ??= c;
                         // In Fahrenheit it isn't clear how HWiNFO converts a distance, so only Celsius is used.
-                        else if (label.EndsWith(Far, StringComparison.OrdinalIgnoreCase)) { if (!unit.EndsWith("F")) coreRoom.TryAdd(label[..^Far.Length], val); }
+                        else if (label.EndsWith(Far, StringComparison.OrdinalIgnoreCase)) { if (!unit.EndsWith("F", StringComparison.Ordinal)) coreRoom.TryAdd(label[..^Far.Length], val); }
                         else if (label.Contains("ore ")) coreTemps.TryAdd(label, c);
                     }
                     if (label == "GPU Hot Spot Temperature") spots.Add((sensor, c));
@@ -268,19 +274,19 @@ public sealed class Sensors
                     else if (label is "Motherboard" or "Mainboard" or "System" or "System 1" or "System1") s.BoardTemp ??= c;
                     else if (label == "Drive Temperature" && sensor.LastIndexOf('[') is var p and >= 0)
                         s.Drives[sensor[(p + 1)..].TrimEnd(']', ' ')] = c;
-                    int rank = label.StartsWith("CPU (Tctl/Tdie)") ? 0 : label.StartsWith("CPU Die (average)") ? 1
-                             : label.StartsWith("CPU Package") ? 2 : 99;
+                    int rank = label.StartsWith("CPU (Tctl/Tdie)", StringComparison.Ordinal) ? 0 : label.StartsWith("CPU Die (average)", StringComparison.Ordinal) ? 1
+                             : label.StartsWith("CPU Package", StringComparison.Ordinal) ? 2 : 99;
                     if (rank < best && val > 0) { best = rank; s.CpuTemp = c; }
                 }
                 else if (type == 3)
                 {
-                    if (label.StartsWith("CPU")) { if (val > 0) s.CpuFan ??= val; }
-                    else if (label.StartsWith("Chassis") || label.StartsWith("System") || label.StartsWith("SYS") || label.StartsWith("Case")) { if (val > 0) s.CaseFan ??= val; }
-                    else if (label.StartsWith("GPU Fan")) s.GpuFan = Math.Max(s.GpuFan ?? 0, val);
+                    if (label.StartsWith("CPU", StringComparison.Ordinal)) { if (val > 0) s.CpuFan ??= val; }
+                    else if (label.StartsWith("Chassis", StringComparison.Ordinal) || label.StartsWith("System", StringComparison.Ordinal) || label.StartsWith("SYS", StringComparison.Ordinal) || label.StartsWith("Case", StringComparison.Ordinal)) { if (val > 0) s.CaseFan ??= val; }
+                    else if (label.StartsWith("GPU Fan", StringComparison.Ordinal)) s.GpuFan = Math.Max(s.GpuFan ?? 0, val);
                 }
                 else if (label == "CPU PPT") ppt = val;
                 else if (label == "CPU PPT Limit") pptPct = val;
-                else if (label == "Thermal Limit" && sensor.StartsWith("CPU")) ofLimit ??= val;
+                else if (label == "Thermal Limit" && sensor.StartsWith("CPU", StringComparison.Ordinal)) ofLimit ??= val;
                 else if (label == "CPU Package Power") s.CpuPower ??= val;
                 else if (label == "Frame Time Presented (avg)") s.FrameMs ??= val > 0 ? val : null;
                 else if (label == "Frame Time Presented (99%)") s.FrameMsHigh ??= val > 0 ? val : null;
@@ -292,7 +298,12 @@ public sealed class Sensors
                     // "(1%)" is a percentile and "(1% low)" an average of the slowest frames; only the latter is a 1% low.
                     if (label.Contains("0.1% low", StringComparison.OrdinalIgnoreCase)) s.FpsLow01 ??= val;
                     else if (label.Contains("1% low", StringComparison.OrdinalIgnoreCase)) s.FpsLow ??= val;
-                    else if (!label.Contains('%')) { s.Fps ??= val; s.Drawing ??= Logic.DrawnBy(sensor); }
+                    else if (!label.Contains('%'))
+                    {
+                        s.Fps ??= val; s.Drawing ??= Logic.DrawnBy(sensor);
+                        // The sensor's own name is only "PresentMon". The one on screen, right after it, has the program: "PresentMon [RuneLite.exe]".
+                        if (s.Drawing == null && si < names.Length && sSize >= 264) { v.ReadArray(sOff + (long)si * sSize + 128, nb, 0, 136); s.Drawing = Logic.DrawnBy(Str(nb, 8, 128)); }
+                    }
                 }
             }
             s.GpuHotSpot = Mine(spots, _gpuName); s.GpuMemTemp = Mine(mems, _gpuName);
@@ -339,6 +350,11 @@ public sealed class Sensors
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetMemoryInfo_v2(IntPtr d, ref Mem2 m);
     [DllImport("nvml.dll")] static extern int nvmlInit_v2();
     [DllImport("nvml.dll")] static extern int nvmlShutdown();
+    [StructLayout(LayoutKind.Sequential)] struct Fan { public uint Version, Which, Rpm; } bool _fans = true; [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeedRPM(IntPtr d, ref Fan f);
+    /// HWiNFO64 isn't there, so some parts have no reading at all.
+    /// Whether HWiNFO64 gave a CPU temperature just now, whether it goes first, and the comparison that runs.
+    public static volatile bool HwinfoReads, KeepHwinfo; public static volatile SensorCheck? Check;
+    public static bool Alone { get; private set; } static readonly string Chip = (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim();
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetCount_v2(out uint n);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetName(IntPtr d, byte[] name, uint room);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr d);

@@ -47,7 +47,7 @@ public static class Device
         string d = new(version.Where(char.IsDigit).ToArray()); return d.Length < 5 ? version : $"{d[^5..^2]}.{d[^2..]}";
     }
     public static string Size(double bytes) => bytes >= 1e12 ? $"{bytes / 1e12:0.##} TB" : $"{bytes / 1e9:0} GB";
-    static string Maker(string s) => s.StartsWith("ASUSTeK") ? "ASUS" : s.StartsWith("Micro-Star") ? "MSI" : s.StartsWith("Gigabyte", StringComparison.OrdinalIgnoreCase) ? "Gigabyte" : s;
+    static string Maker(string s) => s.StartsWith("ASUSTeK", StringComparison.Ordinal) ? "ASUS" : s.StartsWith("Micro-Star", StringComparison.Ordinal) ? "MSI" : s.StartsWith("Gigabyte", StringComparison.OrdinalIgnoreCase) ? "Gigabyte" : s;
 
     public static List<Part> Read(IReadOnlyList<Raw> raw)
     {
@@ -77,9 +77,12 @@ public static class Device
     static Part Processor()
     {
         var r = new List<(string, string)>();
-        foreach (var c in Ask("root\\cimv2", "SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, L3CacheSize FROM Win32_Processor"))
+        foreach (var c in Ask("root\\cimv2", "SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, L2CacheSize, L3CacheSize, SocketDesignation, Description FROM Win32_Processor"))
         {
-            r.Add(("Name", Get(c, "Name"))); double mhz = Number(c, "MaxClockSpeed"), l3 = Number(c, "L3CacheSize"); string more = string.Join(", ", new[] { mhz > 0 ? $"{mhz / 1000:0.0#} GHz" : "", l3 > 0 ? $"{l3 / 1024:0} MB L3 cache" : "" }.Where(x => x != "")); r.Add(("Cores", $"{Get(c, "NumberOfCores")} cores, {Get(c, "NumberOfLogicalProcessors")} threads" + (more == "" ? "" : ", " + more)));
+            r.Add(("Name", Get(c, "Name"))); double mhz = Number(c, "MaxClockSpeed"), l3 = Number(c, "L3CacheSize"), l2 = Number(c, "L2CacheSize"); string more = string.Join(", ", new[] { mhz > 0 ? $"{mhz / 1000:0.0#} GHz" : "", }.Where(x => x != "")); r.Add(("Cores", $"{Get(c, "NumberOfCores")} cores, {Get(c, "NumberOfLogicalProcessors")} threads" + (more == "" ? "" : ", " + more)));
+            r.Add(("Cache", string.Join(", ", new[] { l3 > 0 ? $"{l3 / 1024:0} MB L3" : "", l2 > 0 ? $"{l2 / 1024:0.#} MB L2" : "" }.Where(x => x != "")))); string socket = Get(c, "SocketDesignation"); r.Add(("Socket", Real(socket) && !socket.StartsWith("CPU", StringComparison.OrdinalIgnoreCase) ? socket : ""));
+            var m = System.Text.RegularExpressions.Regex.Match(Get(c, "Description"), @"Family (\d+) Model (\d+) Stepping (\d+)"); string code = OwnExtra.Microcode(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "Update Revision", null) as byte[]);
+            r.Add(("Version", m.Success ? $"Family {m.Groups[1].Value}, model {m.Groups[2].Value}, stepping {m.Groups[3].Value}" + (code == "" ? "" : $", microcode {code}") : "")); r.Add(("Supports", OwnExtra.Instructions()));
         }
         return new("CPU", r);
     }
@@ -96,24 +99,47 @@ public static class Device
         var cards = new List<(string name, string driver, double size)>();
         foreach (var g in Ask("root\\cimv2", "SELECT Name, DriverVersion, DriverDate FROM Win32_VideoController"))
         {
-            string name = Get(g, "Name"); if (name.StartsWith("Microsoft Basic") || name.Contains("Virtual")) continue;
+            string name = Get(g, "Name"); if (name.StartsWith("Microsoft Basic", StringComparison.Ordinal) || name.Contains("Virtual")) continue;
             cards.Add((name, With(Driver(name, Get(g, "DriverVersion")), Day(Get(g, "DriverDate"))), sizes.GetValueOrDefault(name)));
         }
+        var more = OwnExtra.Facts();
         foreach (var (name, driver, size) in cards.OrderByDescending(c => c.size))
         {
-            r.Add(("Name", name + (size >= 1L << 30 ? $", {size / (1L << 30):0} GB" : ""))); r.Add(("Driver", driver));
+            r.Add(("Name", name + (size >= 1L << 30 ? $", {size / (1L << 30):0} GB" : ""))); r.Add(("Driver", driver)); if (more is not { } f || !name.StartsWith("NVIDIA", StringComparison.Ordinal)) continue; more = null; // the driver's facts are about the biggest one
+            r.Add(("Chip", string.Join(", ", new[] { f.Cores > 0 ? $"{f.Cores.ToString("#,0", CultureInfo.InvariantCulture)} CUDA cores" : "", f.Bus > 0 ? $"{f.Bus}-bit memory" : "" }.Where(x => x != "")))); r.Add(("Card BIOS", f.Bios));
+            r.Add(("Slot", f.Gen > 0 && f.Lanes > 0 ? $"PCIe {f.Gen}.0 x{f.Lanes}" + (f.CardGen > f.Gen ? $" (card can do {f.CardGen}.0)" : "") + (f.Bar > 0 && f.Memory > 0 ? ", Resizable BAR " + (f.Bar >= f.Memory * .9 ? "on" : "off") : "") : ""));
         }
         return new("GPU", r);
     }
 
+    /// Every stick of RAM, and how many slots there are.
+    internal static List<(double speed, string kind, string form)> Sticks(out int slots)
+    {
+        slots = Ask("root\\cimv2", "SELECT MemoryDevices FROM Win32_PhysicalMemoryArray").Sum(a => (int)Number(a, "MemoryDevices"));
+        return Ask("root\\cimv2", "SELECT ConfiguredClockSpeed, SMBIOSMemoryType, FormFactor FROM Win32_PhysicalMemory").Select(m => ((double)Number(m, "ConfiguredClockSpeed"), Kind((double)Number(m, "SMBIOSMemoryType")), (double)Number(m, "FormFactor") switch { 8 => "DIMM", 12 => "SODIMM", _ => "" })).ToList();
+    }
+    static string Kind(double type) => type switch { 20 => "DDR", 21 => "DDR2", 24 => "DDR3", 26 => "DDR4", 34 => "DDR5", 29 => "LPDDR3", 30 => "LPDDR4", 35 => "LPDDR5", _ => "" };
+
+    /// Whether the RAM runs at the speed it was sold for. Fast RAM needs a BIOS setting for that (XMP, EXPO or DOCP), which a BIOS reset turns off.
+    /// Windows only knows the standard speed and the one in use, so the speed it was sold for comes from its name. When that says nothing, neither does this.
+    public static string? RamSpeed(double standard, double now, string name)
+    {
+        if (now <= 0) return null;
+        double sold = System.Text.RegularExpressions.Regex.Matches(name, @"(?<!\d)\d{4}(?!\d)").Select(m => double.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault(v => v is >= 2400 and <= 9200 && (v % 200 == 0 || v % 100 is 33 or 66));
+        if (sold > now * 1.03 && Math.Abs(sold / now - 2) > 0.05) return $"{now:0} MT/s, sold as {sold:0}"; // exactly half: some PCs give the clock instead
+        return standard > 0 && now > standard * 1.03 && now < standard * 1.9 ? $"{now:0} MT/s, XMP or EXPO on" : null;
+    }
+
     static Part Memory()
     {
-        var r = new List<(string, string)>(); var sticks = new List<(double size, string name, double speed, double type)>();
-        foreach (var m in Ask("root\\cimv2", "SELECT Capacity, Manufacturer, PartNumber, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory"))
-            sticks.Add((Number(m, "Capacity") / (1L << 30), (Real(Get(m, "Manufacturer")) ? Get(m, "Manufacturer") + " " : "") + Get(m, "PartNumber"), Number(m, "ConfiguredClockSpeed"), Number(m, "SMBIOSMemoryType")));
+        var r = new List<(string, string)>(); var sticks = new List<(double size, string name, double speed, double type, double standard)>();
+        foreach (var m in Ask("root\\cimv2", "SELECT Capacity, Manufacturer, PartNumber, Speed, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory"))
+            sticks.Add((Number(m, "Capacity") / (1L << 30), (Real(Get(m, "Manufacturer")) ? Get(m, "Manufacturer") + " " : "") + Get(m, "PartNumber"), Number(m, "ConfiguredClockSpeed"), Number(m, "SMBIOSMemoryType"), Number(m, "Speed")));
         if (sticks.Count == 0) return new("Memory", r);
         string kind = sticks[0].type switch { 20 => "DDR", 21 => "DDR2", 24 => "DDR3", 26 => "DDR4", 34 => "DDR5", 29 => "LPDDR3", 30 => "LPDDR4", 35 => "LPDDR5", _ => "" };
-        r.Add(("Size", $"{sticks.Sum(s => s.size):0} GB {kind}".Trim() + $" ({string.Join(" + ", sticks.GroupBy(s => s.size).Select(g => $"{g.Count()} × {g.Key:0} GB"))})" + (sticks[0].speed > 0 ? $", {sticks.Min(s => s.speed):0} MT/s" : "")));
+        var slow = sticks.MinBy(s => s.speed); string? speed = RamSpeed(slow.standard, slow.speed, slow.name);
+        r.Add(("Size", $"{sticks.Sum(s => s.size):0} GB {kind}".Trim() + $" ({string.Join(" + ", sticks.GroupBy(s => s.size).Select(g => $"{g.Count()} × {g.Key:0} GB"))})" + (speed == null && sticks[0].speed > 0 ? $", {sticks.Min(s => s.speed):0} MT/s" : "")));
+        if (speed != null) r.Add(("Speed", speed));
         foreach (var n in sticks.Select(s => s.name.Trim()).Where(n => n != "").Distinct()) r.Add(("Name", n));
         return new("Memory", r);
     }
@@ -143,6 +169,9 @@ public static class Device
     /// How much of its rated life a drive says it has left.
     static string Life(IReadOnlyList<Raw> raw, string letter) => raw.FirstOrDefault(r => r.Label == "Drive Remaining Life" && r.Sensor.Contains($"[{letter}:")) is { Sensor: not null } r ? $", {r.Now:0}% life left" : "";
 
+    /// The names of the graphics cards.
+    internal static string Cards() { var l = new List<string>(); foreach (var g in Ask("root\\cimv2", "SELECT Name FROM Win32_VideoController")) l.Add(Get(g, "Name")); return string.Join(", ", l.Where(n => n != "")); }
+
     static Part Displays()
     {
         var names = new Dictionary<string, string>();
@@ -157,6 +186,25 @@ public static class Device
             r.Add((System.Windows.Forms.Screen.AllScreens.Length > 1 ? $"Display {++n}" : "Display", (name == "" ? "" : name + ", ") + $"{mode.Width} × {mode.Height}, {mode.Hertz} Hz" + (s.Primary && System.Windows.Forms.Screen.AllScreens.Length > 1 ? " (main)" : "")));
         }
         return new("Displays", r);
+    }
+
+    static readonly Dictionary<string, int> Fastest = new(); static string _refresh = ""; static long _refreshAt = -60_000;
+    /// A line for every monitor: what it is set to, and what it can do when that is more. Looked at again every ten seconds, because a game can change it.
+    public static string Refresh()
+    {
+        if (Environment.TickCount64 - _refreshAt < 10_000) return _refresh; _refreshAt = Environment.TickCount64;
+        var all = System.Windows.Forms.Screen.AllScreens; var names = Logic.MonitorNames(all.Select(s => s.Bounds).ToList()); string say = "";
+        foreach (int i in Logic.MonitorOrder(all.Select(s => s.Bounds).ToList()))
+        {
+            string at = all[i].DeviceName; var mode = new MODE { Size = (short)Marshal.SizeOf<MODE>() }; if (!EnumDisplaySettings(at, -1, ref mode) || mode.Hertz < 2) continue; // 0 and 1 mean "whatever it is"
+            string key = $"{at} {mode.Width} {mode.Height}"; if (!Fastest.TryGetValue(key, out int best))
+            {
+                var can = new MODE { Size = (short)Marshal.SizeOf<MODE>() }; for (int n = 0; EnumDisplaySettings(at, n, ref can); n++) if (can.Width == mode.Width && can.Height == mode.Height) best = Math.Max(best, can.Hertz);
+                Fastest[key] = best;
+            }
+            say += "\n" + Logic.Refresh(all.Length == 1 ? "Monitor" : names[i], mode.Hertz, best);
+        }
+        return _refresh = say == "" ? "" : "\n" + say;
     }
 
     static Part Network()
@@ -221,6 +269,7 @@ public sealed partial class Panel
                 update.Click += (_, _) => Go("ms-settings:windowsupdate");
                 var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { update, copy } }; DockPanel.SetDock(right, Dock.Right); head.Children.Add(right);
             }
+            if (part.Title == "Displays and Network") { var go = Link("Displays", "Display Settings"); DockPanel.SetDock(go, Dock.Right); head.Children.Add(go); }
             s.Children.Add(head);
             if (part == _parts7[0])
             {
@@ -229,7 +278,7 @@ public sealed partial class Panel
             }
             foreach (var (label, value) in part.Rows)
             {
-                var row = Cols(new[] { 104.0, 0 }, T(label, 12.5, Dim), T(value, 12.5, label == "" ? Dim : Text)); row.Margin = new Thickness(0, label == "" ? 0 : 2, 0, 2); s.Children.Add(row);
+                var row = Cols(new[] { 104.0, 0 }, T(label, 12.5, Dim), T(value, 12.5, label == "" ? Dim : Text)); row.Margin = new Thickness(0, label == "" ? 0 : 2, 0, 2); if (part.Title == "Memory" && label == "Speed") row.ToolTip = "Fast RAM needs a BIOS setting to reach its full speed, called XMP, EXPO or DOCP. A BIOS reset turns it off. Some processors, or four sticks, also run it slower."; s.Children.Add(row);
             }
             _device.Children.Add(new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 9), Margin = new Thickness(0, 0, 0, 8), Child = s });
         }

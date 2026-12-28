@@ -16,10 +16,11 @@ public sealed class Session
     public double? UsualLow { get; set; } // the middle of all seconds; missing in games saved before 1.0.3
     public double? MaxCpu { get; set; }
     public double? MaxGpu { get; set; }
-    public string MainLimit { get; set; } = "";
+    public string MainLimit { get; set => field = value ?? ""; } = "";
     public string? Background { get; set; }
-    public List<string> Events { get; set => field = value ?? new(); } = new();
+    public List<string> Events { get; set => field = value?.Where(e => e != null).ToList() ?? new(); } = new(); // a damaged file can hold anything
     public Dictionary<string, int>? Limits { get; set; } // seconds spent under each headline; missing in games saved before 1.0.6
+    public Dictionary<string, List<int>>? Stutters { get; set; } // the seconds of short hitches, by what went on at that moment; missing in games saved before 1.1.7
     public Trail? Trail { get; set; } // how it went; missing in games saved before 1.0.6
 }
 
@@ -36,7 +37,7 @@ public sealed class SessionLog
     double _fpsSum;
     readonly SortedDictionary<int, int> _lows = new(); // how many seconds each slowest-1% FPS was seen
     int _lowCount;
-    DateTime _lastHot, _lastDrop;
+    DateTime _lastHot, _lastDrop; Stutters _stutters = new();
 
     public List<Session> Past { get; } = new();
     public Session? Current { get; private set; }
@@ -99,18 +100,19 @@ public sealed class SessionLog
     public void Add(Sample s, Verdict v, string app, DateTime now, IReadOnlyList<AppUse>? apps = null, bool fullScreen = false)
     {
         if (Current != null && now - Current.End > TimeSpan.FromMinutes(2)) Finish();
+        bool others = !string.IsNullOrEmpty(s.Drawing) && !string.Equals(s.Drawing, app, StringComparison.OrdinalIgnoreCase); // the FPS is that of another program, so it stays out
         if (Current == null)
         {
             // Light games barely load a fast card, so being full screen or saved before counts too.
-            // When HWiNFO64 names the program that draws, no other one can be the game.
-            bool game = s.Fps > 0 && (string.IsNullOrEmpty(s.Drawing) || string.Equals(s.Drawing, app, StringComparison.OrdinalIgnoreCase)) && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !GameNames.NotGames.Contains(app) && app != Skipped;
+            // When HWiNFO64 names the program that draws, no other one can be the game, unless it was saved as one before.
+            bool game = s.Fps > 0 && (!others || Past.Any(p => p.App == app)) && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !GameNames.NotGames.Contains(app) && app != Skipped;
             _warm = game && app == _candidate ? _warm + 1 : game ? 1 : 0;
             _candidate = app;
             if (_warm < 10) return;
             Begin(app, now);
         }
         if (app != Current!.App) return; // alt-tabbed: do not mix in desktop readings
-        Record(s, v, now, apps);
+        Record(others ? s with { Fps = null, FpsLow = null } : s, v, now, apps);
         Others(apps);
     }
 
@@ -130,7 +132,7 @@ public sealed class SessionLog
     {
         Finish(); Skipped = "";
         Current = new Session { App = app, Start = now, End = now };
-        _others.Clear(); _lows.Clear(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
+        _others.Clear(); _lows.Clear(); _stutters = new(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
     }
 
     void Record(Sample s, Verdict v, DateTime now, IReadOnlyList<AppUse>? apps)
@@ -146,6 +148,7 @@ public sealed class SessionLog
         {
             _lastHot = now; Note(now, $"{v.Title} (CPU {s.CpuTemp:0} °C, GPU {s.GpuTemp:0} °C)");
         }
+        if (_stutters.Add(s, apps, c.UsualLow, c.App, now, c.Trail!.Seconds) || c.Stutters == null) c.Stutters = _stutters.Marks();
         if (s.Fps is not { } fps) return;
         if (_fpsCount >= 30)
         {
@@ -197,7 +200,7 @@ public sealed class SessionLog
 
     public void Finish()
     {
-        var c = Current; Current = null; _warm = 0;
+        var c = Current; Current = null; _warm = 0; if (c?.Stutters != null) c.Stutters = _stutters.Marks();
         if (c == null || !_keep || IsNever(c.App) || c.End - c.Start < TimeSpan.FromMinutes(1)) return;
         Past.Add(c);
         try

@@ -4,6 +4,9 @@
 
 ```mermaid
 flowchart TD
+  C[Processor<br>through PawnIO] -.-> B[DataHUD Sensors, optional<br>service]
+  F[Frames<br>PresentMon] -.-> B
+  B -.->|read-only<br>shared memory| A
   H[HWiNFO64<br>shared memory] --> A
   N[NVIDIA driver<br>NVML] --> A
   W[Windows<br>counters, WMI, registry] --> A
@@ -12,7 +15,7 @@ flowchart TD
   L[Game log<br>server address] --> A
   A <--> P[1.1.1.1, router, game server<br>ping]
   A <--> G[GitHub<br>newest DataHUD]
-  A <--> M[winget<br>newest HWiNFO64]
+  A <-.-> M[winget<br>newest HWiNFO64, if used]
 ```
 
 No readings, game history or settings leave the PC. The last hour of readings is kept in memory for the charts. On closing it is written to `recent.json.gz` in the DataHUD folder, without any server or city, so the charts carry on after an update or a quick restart. The next start deletes that file, and uses it only when it is less than ten minutes old.
@@ -27,13 +30,25 @@ No readings, game history or settings leave the PC. The last hour of readings is
 
 The fingerprint comes from GitHub too, so it doesn't protect against someone taking over the account. The signature does: without the maker's private key, a changed release is refused.
 
+## DataHUD Sensors
+
+Optional and in testing. HWiNFO64 is the usual source. Reading the processor needs administrator rights, and DataHUD should not have them. So a small Windows service does it and hands out numbers, nothing else.
+
+- **What it reads.** Temperature four times a second and power once, through the signed modules of PawnIO: AMD Ryzen from family 17h to 1Ah, and Intel Core. The rules follow Linux's `k10temp` and `coretemp`. An unknown processor gives nothing, never a guess.
+- **FPS.** PresentMon lists every frame. The service adds them up per quarter of a second and program. DataHUD picks the game in front, or the game that runs beside a browser or chat.
+- **How it hands them over.** A sheet of shared memory that only the service can write to. DataHUD uses it only when Windows itself owns it. Readings older than five seconds count as none.
+- **When it runs.** DataHUD starts it. It stops a minute after the last DataHUD has closed.
+- **Without it** DataHUD uses HWiNFO64 if that runs, and leaves the readings blank otherwise. With both, DataHUD Sensors comes first and HWiNFO64 adds the rest, except after a sensor test: then HWiNFO64 stays first until Work without HWiNFO64 is chosen.
+- **The sensor test** (`SensorTest.cs`) compares both for ten minutes in memory and shows the result. It is copied only on a click, and never sent.
+- **Installing.** `SensorSetup.cs` checks the signature and the fingerprint, asks Windows for permission, and puts it in Program Files. Uninstalling DataHUD offers to remove it.
+
 ## DataHUD Lite
 
 Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the taskbar measuring (`Bars.cs`), the HWiNFO64 setup and the graphics card reading (`Gpu.cs`) with the full version, so a fix there reaches both.
 
 - **Small because of what it doesn't bring.** It runs on the .NET Framework 4.8 that is part of Windows and draws with Windows' own GDI+. Nothing is downloaded besides the program itself.
 - **Graphics card.** It asks Windows, the way Task Manager does: temperature and clock from the graphics kernel (`D3DKMTQueryAdapterInfo`), load and memory from the performance counters. That works for every maker without a maker's library. NVIDIA's own library gave the same numbers, but took about 17 MB of memory. The full version uses the same way for AMD and Intel cards while HWiNFO64 is closed.
-- **CPU temperature and FPS** come from HWiNFO64 when it is open. Windows doesn't share either with ordinary programs. Without it, Lite leaves them out instead of showing blanks.
+- **CPU temperature and FPS** come from DataHUD Sensors, or from HWiNFO64 when that is open. Without either, Lite leaves them out instead of showing blanks.
 - **Updates** work like the full version's, with `DataHUD-Lite.zip`. Its signature is made over the words "DataHUD Lite", the version and the SHA-256, so neither program can be passed off as the other.
 - **One at a time.** Installing either version removes the other but leaves its settings (`OtherOne.cs`). Switch in either menu downloads the other one, checks its signature and lets it take over (`--switch`). The one that leaves is kept in the folder `Other Version` of the one that stays, and is used next time unless a newer one is out. An update of the full one turns Lite off. Lite closes when the full one opens, and doesn't start with Windows when that one does.
 
@@ -41,7 +56,12 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 
 | File | What it does |
 | --- | --- |
-| `Sensors.cs` | Reads HWiNFO64, NVIDIA and Windows |
+| `Sensors.cs` | Reads NVIDIA, Windows and, if it runs, HWiNFO64 |
+| `sensors/` | DataHUD Sensors: `core/` reads and counts, `service/` is the Windows service, `tests/` checks both sides |
+| `OwnSensors.cs`, `SensorSetup.cs` | Takes the readings of DataHUD Sensors; installs, updates and removes it. Shared with Lite |
+| `SensorTest.cs` | The comparison of DataHUD Sensors with HWiNFO64 |
+| `DriveHeat.cs`, `OwnMore.cs`, `OwnRaw.cs` | Drive temperatures, more of NVIDIA, and All Data without HWiNFO64 |
+| `GameLook.cs` | The color wheel for the numbers over full-screen games |
 | `Logic.cs` | Heat, bottleneck, version and sorting rules |
 | `Gpu.cs` | Graphics cards of every maker, read through Windows. Shared with Lite |
 | `Strip.cs`, `Strips.cs` | The strips of numbers |
@@ -61,6 +81,8 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Glow.cs` | Fades the light on a menu line in and out. Shared with Lite |
 | `Steer.cs` | Keeps a submenu open while the mouse is on its way to it. Shared with Lite |
 | `GameWatch.cs` | When a game starts and ends, for windows that open only in games |
+| `Stutters.cs` | Counts short hitches in a game and what went with them; what is just as common while the game runs smoothly doesn't count |
+| `NearPing.cs` | The ping to a Photon server that doesn't answer pings: measured at the last router before it, after three short connections say how far away the server is |
 | `PingPlace.cs` | Asks 1.1.1.1 which city it answers from |
 | `Sections.cs` | Cards, Theme and Taskbar, the three parts of editing |
 | `Since.cs` | Lowest, average and highest since Reset Readings |
@@ -89,9 +111,11 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 
 - The app isn't signed, so Windows warns when it is first opened.
 - Crashes inside native Windows or driver code aren't caught.
-- Intel processors, Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
+- DataHUD Sensors was tried on an AMD Ryzen 9800X3D and, for ten minutes, on an Intel Core i7-13700KF, where averages fit HWiNFO64 but single readings did not. Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
 - Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Lite then shows it only with HWiNFO64.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.
 - The game server is found only for games that use TCP, name the server in their log, or, on Windows 11, tie their UDP connection to one server, as Photon games such as PEAK can. For other UDP games, which most shooters are, Windows doesn't keep the address. For those DataHUD shows no game ping, because the connections it can see lead to login, lobby or chat servers.
+- DataHUD Sensors doesn't read case fans, voltages, the motherboard, RAM temperature or the hot spot of RTX 50 cards.
+- Sleep and waking up were only simulated.
 - The free HWiNFO64 stops sharing readings after 12 hours, until it is restarted.

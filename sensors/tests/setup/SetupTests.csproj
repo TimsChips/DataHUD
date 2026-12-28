@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><Version>1.2.2</Version>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <StartupObject>SetupTestMain</StartupObject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Builds the app's own source, so the tests check exactly what ships. -->
+    <NoWarn>CS0436;CS7022</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    
+    <Compile Include="../../../src/*.cs" Exclude="../../../src/Program.cs" />
+    <Compile Include="../../core/*.cs" LinkBase="Reader" />
+  </ItemGroup>
+</Project>

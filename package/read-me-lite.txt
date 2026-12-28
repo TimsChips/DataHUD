@@ -25,6 +25,7 @@ Right away: GPU temperature, CPU and GPU load, RAM, video memory and internet pi
 CPU temperature and FPS: Windows doesn't share these. A separate free program called HWiNFO64 reads them.
 Tick the box in Setup, or click Show CPU Temperature and FPS later. Windows asks for permission once, and
 HWiNFO64 then starts with Windows, minimized. If you already have it with sharing on, DataHUD Lite finds it by itself.
+Work without HWiNFO64 in the menu tries DataHUD's own sensors instead. They are new and were tried on few PCs.
 Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Then only their load shows.
 
 
@@ -36,7 +37,7 @@ Using It
 - Right-click for the menu: which numbers and monitors to use, Fahrenheit, Start with Windows, updates.
 - When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many.
 - With one monitor the numbers stay on top of full-screen games. Show over Full-Screen Games changes that.
-- If the taskbar says CLICK TO RESTART HWINFO64, click it. The free HWiNFO64 stops sharing after 12 hours.
+- If the taskbar says CLICK TO RESTART HWINFO64, click it. The free one stops sharing after 12 hours.
 - Right-click, then Where the Card Opens: Right Corner, Left Corner or By the Numbers.
 - Right-click, then Theme: Light, Dark or Windows Theme.
 - Want charts, apps and game history? Right-click the numbers and choose Switch to the Full DataHUD.
@@ -59,4 +60,5 @@ If you switched from the full DataHUD, that program is kept (about 150 MB), so s
 
 Uninstall
 ---------
-Windows Settings > Apps > Installed apps > DataHUD Lite > Uninstall. HWiNFO64 is removed separately in the same list.
+Windows Settings > Apps > Installed apps > DataHUD Lite > Uninstall. It also removes DataHUD Sensors, if you
+tried it, after Windows asks. PawnIO and HWiNFO64 are separate programs in the same list.

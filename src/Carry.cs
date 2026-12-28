@@ -18,7 +18,7 @@ public static class Carry
     public sealed record Kept(DateTime At, string Shape, List<double?> Peaks, List<Sample> History);
 
     /// Numbers are only ever added at the end while running, so one list may be longer. Anything else means the panel has changed.
-    public static bool Fits(string a, string b) => (a + ",").StartsWith(b + ",") || (b + ",").StartsWith(a + ",");
+    public static bool Fits(string a, string b) => (a + ",").StartsWith(b + ",", StringComparison.Ordinal) || (b + ",").StartsWith(a + ",", StringComparison.Ordinal);
 
     public static void Save(string folder, IEnumerable<Sample> history, string shape, List<double?> peaks)
     {
@@ -26,7 +26,7 @@ public static class Carry
         {
             string file = Path.Combine(folder, Name); Directory.CreateDirectory(folder);
             // Which server a game used is nobody's business later on.
-            var clean = history.Select(s => s with { Server = "", ServerOf = "", PingCity = "", Drawing = null, Net = null }).ToList(); if (clean.Count < 30) return;
+            var clean = history.Select(s => s with { Server = "", ServerOf = "", PingCity = "", Drawing = null, Net = null, FrontGame = "", AllFps = null, InFront = "", Hosting = false, Guests = Array.Empty<double>() }).ToList(); if (clean.Count < 30) return;
             using (var f = File.Create(file + ".new")) using (var z = new GZipStream(f, CompressionLevel.Fastest)) JsonSerializer.Serialize(z, new Kept(DateTime.UtcNow, shape, peaks, clean), How);
             File.Move(file + ".new", file, true);
         }
@@ -43,7 +43,7 @@ public static class Carry
             Kept? k; using (var f = File.OpenRead(file)) using (var z = new GZipStream(f, CompressionMode.Decompress)) k = JsonSerializer.Deserialize<Kept>(z, How);
             var gap = DateTime.UtcNow - (k?.At ?? default);
             if (k?.History == null || k.Peaks == null || gap < TimeSpan.Zero || gap > Fresh || k.History.Count > Reach.Longest || k.History.Any(s => s == null)) return null;
-            foreach (var s in k.History) { s.Drives ??= new(); s.Server ??= ""; s.ServerOf ??= ""; s.PingCity ??= ""; }
+            foreach (var s in k.History) { s.Drives ??= new(); s.Server ??= ""; s.ServerOf ??= ""; s.PingCity ??= ""; s.FrontGame ??= ""; }
             for (int i = 0; i < (int)gap.TotalSeconds; i++) k.History.Add(new Sample());
             if (k.History.Count > Reach.Longest) k.History.RemoveRange(0, k.History.Count - Reach.Longest);
             return k;
