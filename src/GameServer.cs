@@ -83,6 +83,8 @@ public sealed class GameServer
     readonly Dictionary<IPAddress, NearPing> _near = new(); // servers that don't answer themselves
     /// Whether the game runs its match on this PC, so there is no server to ping.
     public bool Hosting { get; private set; }
+    /// How the ping was found, as GamePings.cs knows it, and counters since the game was opened: pings sent, lost, and changes of server.
+    public string Way { get; private set; } = "none"; public int Sent { get; private set; } public int Lost { get; private set; } public int Moves { get; private set; } IPAddress? _before;
     /// While hosting, the players' ping to this PC, from the few games that write it down.
     public double[] Guests => _log.Guests;
     /// An Unreal game without a log that hosts takes players on port 7777, on the PC of whoever opened the lobby. Seen in Abyssus: the port opens when someone joins.
@@ -115,24 +117,25 @@ public sealed class GameServer
 
     public void Look(string game, Func<string, double?> send)
     {
-        Hosting = false;
+        Hosting = false; Way = "none";
         if (game == "") { Forget(); _log.Forget(); _game = ""; _ids = Array.Empty<uint>(); return; }
         if (game != _game || Environment.TickCount64 - _asked > 10_000)
         {
-            if (game != _game) { Forget(); _silent = null; _near.Clear(); _spoke.Clear(); }
+            if (game != _game) { Forget(); _silent = null; _near.Clear(); _spoke.Clear(); Sent = Lost = Moves = 0; _before = null; }
             _game = game; _asked = Environment.TickCount64; var found = Process.GetProcessesByName(game); _ids = found.Select(p => (uint)p.Id).ToArray(); foreach (var p in found) p.Dispose();
         }
         if (_ids.Length == 0) { Forget(); _log.Forget(); return; }
-        _log.Look(game); if (_log.Ping is { } own) { Forget(); Ping = own; return; } // no name: the game measured it
-        if (_log.Hosting) { Forget(); Hosting = true; return; }
+        _log.Look(game); if (_log.Ping is { } own) { Forget(); Ping = own; Way = "own"; Sent++; return; } // no name: the game measured it
+        if (_log.Hosting) { Forget(); Hosting = true; Way = "host"; return; }
         // The internet can have been away for a while. So a server that kept silent gets another try, and so does one that was measured at the router before it.
         if (Waking.Clock() - _tried > Again) { _tried = Waking.Clock(); _silent = null; foreach (var x in _near.Where(x => x.Value.Failed && x.Value.Worked).Select(x => x.Key).ToList()) _near.Remove(x); }
         IPAddress? room = null;
-        if ((_log.Server is { } said && !said.Equals(_silent) ? said : (room = Room(Tcp.Tied().Where(l => !(_near.TryGetValue(l.To, out var x) && x.Failed)), _ids, _at, _silent)) != null ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); Hosting = _log.Hosting || _log.Server == null && Hosts(game, _ids); return; }
+        if ((_log.Server is { } said && !said.Equals(_silent) ? said : (room = Room(Tcp.Tied().Where(l => !(_near.TryGetValue(l.To, out var x) && x.Failed)), _ids, _at, _silent)) != null ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); Hosting = _log.Hosting || _log.Server == null && Hosts(game, _ids); Way = Hosting ? "host" : _silent != null ? "silent" : "none"; return; }
+        if (!to.Equals(_before)) { if (_before != null) Moves++; _before = to; }
         if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
         Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
-        if (room != null && _near.TryGetValue(to, out var near)) { Name += " (measured at the last router before it)"; Ping = near.Next(Ping); return; }
-        Heard(to, send(to.ToString()), room != null);
+        if (room != null && _near.TryGetValue(to, out var near)) { Name += " (measured at the last router before it)"; Ping = near.Next(Ping); Way = "near"; Sent++; if (Ping == null) Lost++; return; }
+        var got = send(to.ToString()); Sent++; if (got == null) Lost++; Heard(to, got, room != null); Way = Ping == null ? "silent" : room != null ? "photon" : _log.Server != null && _log.Server.Equals(to) ? "log" : "list";
     }
 
     const int Again = 120_000;

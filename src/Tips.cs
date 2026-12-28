@@ -5,13 +5,13 @@ namespace DataHUD;
 /// Hover explanations. Looked up as "Card/Label" first, then by label alone. Keep them to a sentence or two.
 public static class Tips
 {
-    public static string? For(string card, string label) => label.StartsWith("Drive ", System.StringComparison.Ordinal) ? $"The drive holding {label[6..]}. Drives slow down when they get too hot." : label == "CPU" && card == "Temperatures" ? $"Your processor. It slows itself down at " + (Logic.LimitRead ? $"{Logic.CpuLimit:0} °C, read from the CPU itself." : $"about {Logic.CpuLimit:0} °C, the usual limit for this model.") : All.GetValueOrDefault(card + "/" + label) ?? All.GetValueOrDefault(label);
+    public static string? For(string card, string label) => label.StartsWith("Drive ", System.StringComparison.Ordinal) ? $"The drive holding {label[6..]}. Drives slow down when they get too hot." : label == "CPU" && card == "Temperatures" ? $"Your processor: CPU (Tctl/Tdie) on AMD and CPU Package on Intel in HWiNFO64. It slows itself down at " + (Logic.LimitRead ? $"{Logic.CpuLimit:0} °C, read from the CPU itself." : $"about {Logic.CpuLimit:0} °C, the usual limit for this model.") : All.GetValueOrDefault(card + "/" + label) ?? All.GetValueOrDefault(label);
 
     static readonly Dictionary<string, string> All = new()
     {
         // glance
-        ["Glance/Processor"] = "How hot your processor (CPU) is. It runs your apps and the logic behind your games.",
-        ["Glance/Graphics Card"] = "How hot your graphics card (GPU) is. It draws your games.",
+        ["Glance/Processor"] = "How hot your processor (CPU) is, the same as Tctl/Tdie (AMD) or CPU Package (Intel) in HWiNFO64. It runs your apps and the logic behind your games.",
+        ["Glance/Graphics Card"] = "How hot your graphics card (GPU) is: the main temperature, not the hot spot. It draws your games.",
         ["Glance/Game"] = "Frames shown per second in the app you're using. Higher is smoother.",
         ["Glance/Memory"] = "How full your short-term memory (RAM) is. When it's nearly full, everything slows down.",
         ["Glance/Internet"] = "How long a tiny message takes to get out and back. Lower means less lag.",
@@ -50,19 +50,19 @@ public static class Tips
         ["Windows Errors/Windows Errors"] = "Errors from Windows' System log. A few are normal, even on a healthy PC. Many of the same kind are worth a look.", ["Last Seen"] = "When it last happened.", ["Times"] = "How often it happened in the last 7 days.",
         ["Limits/Limits"] = "How close the processor is to each limit that can slow it down.", ["Power, of Limit"] = "Power it is drawing, and the most it's allowed.", ["Current, of Limit"] = "Electrical current over a longer time, as a share of the most allowed (TDC on AMD).", ["Peak Current, of Limit"] = "Electrical current in short bursts, as a share of the most allowed (EDC on AMD).", ["Heat, of Limit"] = "How close it is to the temperature where it slows itself down.", ["Slowed by Heat"] = "Whether the processor is slowing down to cool off.",
         ["Light Sleep (C1)"] = "Time CPU threads spent in a short rest between jobs.", ["Deep Sleep (C2, C3)"] = "Time CPU threads spent in a deeper rest, which saves the most power.", ["Parked Threads"] = "CPU threads Windows is leaving unused, to save power or keep games on the best cores.", ["Timer Resolution"] = "How often Windows wakes up to check on timers. Programs can make it shorter, which is more exact but uses more power.",
-        ["Core Voltage"] = "The voltage the processor cores run at. It changes with load.", ["Clock"] = "Current speed. It rises under load and drops at idle.", ["Package Power"] = "Power the whole processor is drawing.", ["Busiest Thread"] = "Load on the hardest-working CPU thread. Many games lean on one.",
+        ["Core Voltage"] = "The voltage the processor cores run at. It changes with load.", ["Clock"] = "Current speed, averaged over all cores like Speed in Task Manager. A single core can run faster.", ["Package Power"] = "Power the whole processor is drawing. CPU Package Power in HWiNFO64, and on AMD the same as PPT.", ["Busiest Thread"] = "Load on the hardest-working CPU thread. Many games lean on one.",
         ["PID"] = "The number Windows gives a process while it runs.", ["Priority"] = "Who goes first when the processor is full.", ["Threads"] = "Pieces of work it can do at the same time.", ["Handles"] = "Files, windows and other things it holds open. A number that keeps growing can be a leak.",
         ["Frame Times/1% Low"] = "FPS during the slowest 1% of frames. Far below your average means you'll feel stutter.", ["Frame Times/0.1% Low"] = "FPS during the very worst moments.", ["Frame Times/Frame Rate"] = "Frames shown per second in the app you're using.", ["Frame Times/Frame Time"] = "How long one frame takes. 16.7 ms is 60 FPS, 6.9 ms is 144 FPS.", ["Frame Times/CPU Busy"] = "Time the CPU works on each frame. It can include waiting for an FPS cap.", ["Frame Times/GPU Busy"] = "Time the graphics card works on each frame.",
-        ["Hotspot"] = "The hottest point on the graphics chip. It normally runs 5 to 20 °C above the main temperature.", ["VRAM Temp"] = "Temperature of the memory chips on the graphics card.", ["Core Clock"] = "Speed of the graphics chip.", ["Board Power"] = "Power the whole graphics card is drawing.",
+        ["Hotspot"] = "The hottest point on the graphics chip. It normally runs 5 to 20 °C above the main temperature. Newer cards such as the RTX 50 don't share it.", ["VRAM Temp"] = "Temperature of the memory chips on the graphics card.", ["Core Clock"] = "Speed of the graphics chip.", ["Board Power"] = "Power the whole graphics card is drawing, not just the chip.",
         ["Held Back By"] = "What keeps the graphics card from running faster. Voltage or Power is normal under load, Heat is not. NVIDIA cards only.", ["Performance State"] = "P0 is full speed. Higher numbers save power. NVIDIA cards only.", ["PCIe Link"] = "The connection between the graphics card and the motherboard: its generation and width. It drops at idle to save power. NVIDIA cards only.",
-        ["VRAM"] = "Memory on the graphics card. When it's full, games stutter.", ["Shared Memory"] = "Normal RAM that the graphics card is borrowing. It's much slower than video memory.",
+        ["VRAM"] = "Memory on the graphics card, like Dedicated GPU memory in Task Manager. HWiNFO64 can say about 0.3 GB more, because it adds what the driver keeps for itself.", ["Shared Memory"] = "Normal RAM that the graphics card is borrowing. It's much slower than video memory.",
         ["Commit/Commit"] = "Memory that Windows has promised to programs. It counts even if they haven't used it yet.", ["Committed"] = "Promised to programs so far. This can be more than your RAM.", ["Commit Limit"] = "The most Windows can promise: your RAM plus the page file.", ["Committed, of Limit"] = "Near 100%, programs can fail to get memory and may close, even when some RAM looks free.", ["Page File in Use"] = "How full the file is that Windows uses as spare memory on a drive.",
         ["Page Faults"] = "How often a program needed memory that wasn't right at hand. Most are solved inside RAM and cost almost nothing.", ["Hard Faults"] = "Pages that had to come from a drive. Hundreds a second for a while can mean you're short on RAM.", ["Pages Written Out"] = "Pages moved from RAM to a drive to make space.", ["Paging/Modified"] = "Memory waiting to be written to a drive.",
-        ["Compressed"] = "Memory that Windows squeezed smaller instead of moving it to the drive.", ["System Cache"] = "Files that Windows keeps in memory to open them faster.", ["Paged Pool"] = "Windows' own memory that can be moved to the drive.", ["Nonpaged Pool"] = "Windows' and drivers' memory that must stay in RAM. If it keeps growing for days, a driver may be leaking.",
+        ["Compressed"] = WindowsParts.PackedHelp, ["System Cache"] = "Files that Windows keeps in memory to open them faster.", ["Paged Pool"] = "Windows' own memory that can be moved to the drive.", ["Nonpaged Pool"] = "Windows' and drivers' memory that must stay in RAM. If it keeps growing for days, a driver may be leaking.",
         ["Memory Hardware/Memory Clock"] = "DDR memory moves data twice per tick, so 3.00 GHz is sold as 6000.", ["Timings"] = "Delays inside the memory sticks (CL, tRCD, tRP, tRAS), in clock ticks. Lower is faster at the same speed.", ["Command Rate"] = "Ticks between choosing a memory chip and using it. 1T is a little faster than 2T.",
-        ["Private"] = "Memory that only this process can use. Part of it can be in the page file.", ["Working Set"] = "How much of it is in RAM right now, including parts shared with other programs.",
-        ["Active"] = "How much of the time the drive was working.", ["Reading"] = "Data read each second.", ["Writing"] = "Data written each second.", ["Read Delay"] = "How long the drive took to answer a read. Under 1 ms is normal for an SSD, about 10 for a hard drive.", ["Write Delay"] = "How long the drive took to finish a write.", ["Slowest Drive/Slowest Drive"] = "The slowest answer from any drive, second by second.", ["Active Time"] = "How much of the time your busiest drive was working.", ["Throughput"] = "Data moving to and from all drives.",
-        ["Life Left"] = "The drive's own estimate of how much writing it can still take.", ["Drive Health/Written"] = "Everything ever written to this drive.", ["Drive Health/Heat"] = "Drives slow down when they get too hot, usually above 80 °C for an SSD.", ["Volumes/Format"] = "The file system Windows uses on it.", ["I/O"] = "What it reads and writes: mostly files, but also the network and other programs.",
+        ["Working Set"] = "How much of it is in RAM right now, including parts shared with other programs.",
+        ["Active"] = "How much of the time the drive was working.", ["Reading"] = "Data read each second. Counted like Task Manager, where a drive sold as 3500 MB/s shows about 3340.", ["Writing"] = "Data written each second.", ["Read Delay"] = "How long the drive took to answer a read. Under 1 ms is normal for an SSD, about 10 for a hard drive.", ["Write Delay"] = "How long the drive took to finish a write.", ["Slowest Drive/Slowest Drive"] = "The slowest answer from any drive, second by second.", ["Active Time"] = "How much of the time your busiest drive was working.", ["Throughput"] = "Data moving to and from all drives.",
+        ["Life Left"] = "The drive's own estimate of how much writing it can still take.", ["Drive Health/Written"] = "Everything ever written to this drive.", ["Drive Health/Heat"] = "Drives slow down when they get too hot, usually above 80 °C for an SSD.", ["Volumes/Size"] = "As Explorer counts it. A drive sold as 1 TB shows about 931 GB, because Windows counts in steps of 1024.", ["Volumes/Free"] = "Free space, as Explorer counts it.", ["Volumes/Format"] = "The file system Windows uses on it.", ["Reading and Writing by Process/Reading and Writing by Process"] = "Everything each program reads and writes: files, network and traffic between programs. The drives above only show what reaches the disk, so this can be far more.",
         ["WAN Latency"] = "The round trip to 1.1.1.1, a server usually close to you. It shows how healthy your own connection is.", ["Game Server"] = "The round trip to the server your game is connected to. Empty in menus, and for games that hide their server, as many shooters do.", ["Gateway Latency"] = "Delay to your own router. If this is high too, the problem is in your home, often Wi-Fi.", ["Packet Loss"] = "Share of tests to 1.1.1.1 that never came back in the last 5 minutes. Above 3% you'll likely notice lag.",
         ["Segments In"] = "TCP packets received.", ["Segments Out"] = "TCP packets sent.", ["Resent Segments"] = "Packets that had to be sent again because they got lost. A few are normal; many mean a poor connection.",
         ["Link Speed"] = "The speed agreed with your router or switch, not your internet speed.", ["Largest Packet (MTU)"] = "The biggest packet the adapter sends in one piece. 1500 is normal.", ["Adapter Errors"] = "Damaged packets. If this grows, try another cable or port.", ["Dropped by Adapter"] = "Packets thrown away, usually because too many came at once.",
@@ -72,7 +72,7 @@ public static class Tips
         // frame rate
         ["Game/Frame Rate"] = "Frames shown per second in the app you're using. Higher is smoother.",
         ["Frame Rate/Average"] = "Frames shown per second in the app you're using. Higher is smoother.",
-        ["Slowest 1%"] = "FPS during the slowest 1% of frames. If it's far below your average, you'll feel stutter.",
+        ["Slowest 1%"] = "Average FPS of the slowest 1% of frames, often called 1% low. If it's far below your average, you'll feel stutter.\nMeasured without HWiNFO64, it can read lower than there in fast, uneven games.",
         ["Slowest 0.1%"] = "FPS during the very worst moments. Low numbers here mean brief hitches.",
         ["Time per Frame"] = "How long one frame takes to draw. 16.7 ms is 60 FPS, 6.9 ms is 144 FPS.",
         ["Frame Time/Frame Time"] = "How long your PC takes to draw each frame. This is about your game, not your internet. A flat line is smooth; spikes are stutter.",
@@ -83,16 +83,20 @@ public static class Tips
         ["GPU Time"] = "Time the graphics card spends drawing each frame.",
         ["GPU Busy"] = "How much of each frame the graphics card is working. Near 100% means it's setting your FPS.",
         // parts
+        ["CPU/Temperature"] = "How hot the processor is. Programs list many CPU temperatures; this is the main one: CPU (Tctl/Tdie) on AMD and CPU Package on Intel in HWiNFO64.",
+        ["GPU/Temperature"] = "The main temperature of the graphics card, the one Task Manager shows. The hot spot runs higher.",
         ["Temperature"] = "How hot it is right now.",
         ["GPU/Video Memory"] = "Memory on the graphics card in use. When it fills up, games stutter.",
         ["System/RAM"] = "Memory in use by everything that is open.",
         ["Memory Temp"] = "Temperature of the memory chips on the graphics card. They're built to run hotter than the main chip.",
         ["RAM Temp"] = "Temperature of your memory sticks.",
         ["Drive Activity"] = "How busy your drives are. Long stretches near 100% slow down loading.",
+        ["CPU/Load"] = "How much of the time the processor was busy, as in Task Manager on current Windows 11 (older ones read higher). In HWiNFO64 it is Total CPU Usage; Total CPU Utility also counts boost and reads higher.",
+        ["GPU/Load"] = "How hard the graphics card is working. On NVIDIA cards it is NVIDIA's own number, as in GPU Core Load in HWiNFO64; on others it is Task Manager's.",
         ["Load"] = "How hard it's working right now.",
         ["Top Core"] = "Load on the hardest-working CPU core. Many games lean on one core, so it can hit its limit while total load looks low.",
         ["Hot Spot"] = "The hottest point on the graphics chip. It normally runs about 5 to 20 °C above the main temperature.",
-        ["Speed"] = "Current clock speed. It rises under load and drops at idle to save power.",
+        ["Speed"] = "Current clock speed. It rises under load and drops at idle to save power. For the processor it is the average of all cores, like Speed in Task Manager.",
         ["Power/CPU"] = "Power the CPU is drawing, compared with the most it's allowed.",
         ["Power/GPU"] = "Power the graphics card is drawing, compared with the most it's allowed.",
         ["Power"] = "Electricity it's using. More power means more heat.",
@@ -123,7 +127,7 @@ public static class Tips
         ["Internet Connection/Ping over Time"] = "Your own connection over time. Spikes or gaps here mean the lag is on your side. If this is flat while a game lags, it's likely the game's server or the route to it.",
         // heat
         ["Too Hot"] = "The temperature DataHUD calls overheating, marked by the line on each bar.",
-        ["Temperatures/GPU"] = "Your graphics card's main temperature.",
+        ["Temperatures/GPU"] = "Your graphics card's main temperature, the one Task Manager shows.",
         ["GPU Hot Spot"] = "The hottest point on the graphics chip. It normally runs above the main temperature.",
         ["Temperatures/Video Memory"] = "Memory chips on the graphics card. They run hotter than the chip itself.",
         ["Temperatures/RAM"] = "Your memory sticks.",
@@ -133,12 +137,13 @@ public static class Tips
         ["GPU Fan"] = "Stops completely when the card is cool. That's normal.",
         // apps
         ["CPU/CPU"] = "Your processor. It runs your apps and the logic behind your games.",
-        ["RAM/RAM"] = "Apps using the most memory right now.",
+        ["Apps GPU/GPU"] = "Apps using the graphics card most. A card has several parts that work at the same time, and each app shows the part it uses most, so the rows don't add up to the load above them.",
         ["GPU/GPU"] = "Your graphics card. It draws your games and everything else on screen.",
+        ["RAM/RAM"] = "Apps using the most memory right now. With the rows under them, they make the RAM in use.",
         // sessions
         ["Sessions/Length"] = "Time from the first to the last reading of this session.",
         ["Sessions/Average"] = "Average FPS over the whole session.",
-        ["Sessions/Slowest 1%"] = "FPS during the slowest 1% of frames, as it was for most of the game. A loading screen hardly changes it. If it's far below the average, you felt stutter.",
+        ["Sessions/Slowest 1%"] = "FPS during the slowest 1% of frames, as it was for most of the game. A loading screen hardly changes it. If it's far below the average, you felt stutter.\nMeasured without HWiNFO64, it can read lower in fast, uneven games, so only games measured the same way are compared.",
         ["Sessions/Worst Moment"] = "The lowest your slowest-1% FPS got, even for a second. Loading screens can drag this down. Games saved by DataHUD 1.0.2 and older only have this number.",
         ["Sessions/Hottest CPU"] = "Highest CPU temperature while you played.",
         ["Sessions/Hottest GPU"] = "Highest GPU temperature while you played.",

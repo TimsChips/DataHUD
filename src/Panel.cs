@@ -120,12 +120,27 @@ public sealed partial class Panel : Window
         protected override System.Windows.Size MeasureOverride(System.Windows.Size room)
         {
             double w = 0, h = 0; var rolls = Children.OfType<Roll>().ToList();
-            foreach (var e in rolls) { e.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); w = Math.Max(w, e.DesiredSize.Width); if (e.Visibility != Visibility.Collapsed) h = Math.Max(h, e.Tall.Own); }
-            Full = h = Math.Max(h, Children.OfType<Roll>().Any(e => e.Visibility == Visibility.Hidden) ? Least : 0); h = Math.Min(h, Cap);
+            foreach (var e in rolls) if (e.Aside) { w = Math.Max(w, e.Wide); h = Math.Max(h, e.Tall.Own); } else { e.Measure(new System.Windows.Size(room.Width, double.PositiveInfinity)); w = Math.Max(w, e.DesiredSize.Width); if (e.Visibility != Visibility.Collapsed) { h = Math.Max(h, e.Tall.Own); e.Wide = e.DesiredSize.Width; } }
+            Full = h = Math.Max(h, rolls.Any(e => e.Aside || e.Visibility == Visibility.Hidden) ? Least : 0); h = Math.Min(h, Cap);
             foreach (var e in rolls) { e.Tall.Room = h; e.Measure(new System.Windows.Size(room.Width, h)); }
             foreach (var e in Children.OfType<FrameworkElement>().Where(e => e is not Roll)) { e.Measure(new System.Windows.Size(room.Width, h)); w = Math.Max(w, e.DesiredSize.Width); }
             return new System.Windows.Size(w, h);
         }
+        int _turn;
+        /// Once a second. A tab nobody sees is left out of the layout: its numbers go on, but Windows needn't measure them, which was most of the work of a second. One at a time is measured again, so the panel still gets as tall as the tallest.
+        public void Turn()
+        {
+            var l = Children.OfType<Roll>().Where(e => e.Aside || e.Visibility == Visibility.Hidden).ToList(); if (l.Count == 0) return;
+            foreach (var e in l) Behind(e); var one = l[_turn++ % l.Count]; if (one.Aside) { one.Aside = false; one.Visibility = Visibility.Hidden; }
+        }
+        /// Puts a tab behind the one that shows. It has to be measured once before it can be left out.
+        public static void Behind(UIElement e)
+        {
+            if (e is Roll { Aside: false, Tall.Own: > 0 } r && r.IsMeasureValid) { r.Aside = true; r.Visibility = Visibility.Collapsed; } else if (e is not Roll { Aside: true }) e.Visibility = Visibility.Hidden;
+        }
+        /// Shows a tab, or takes it out altogether.
+        public static void Place(UIElement e, Visibility v) { if (v == Visibility.Hidden) { Behind(e); return; } if (e is Roll r) r.Aside = false; e.Visibility = v; }
+
         protected override System.Windows.Size ArrangeOverride(System.Windows.Size size)
         {
             foreach (UIElement e in Children) e.Arrange(new Rect(size));
@@ -136,7 +151,7 @@ public sealed partial class Panel : Window
     /// Scrolls one tab of cards when the panel is shorter than they are. The bar lies in the margin beside them, so nothing gets narrower.
     sealed class Roll : ScrollViewer
     {
-        public readonly Fill Tall;
+        public readonly Fill Tall; public bool Aside; public double Wide;
         static readonly ControlTemplate Look = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollViewer">
               <Grid><ScrollContentPresenter x:Name="PART_ScrollContentPresenter"/>
@@ -243,7 +258,7 @@ public sealed partial class Panel : Window
 
         var head = new DockPanel();
         DockPanel.SetDock(_customize, Dock.Right); head.Children.Add(_customize); var inside = new Grid(); var frame = new Border(); BuildOwn(head, frame, inside); _customize.Click += (_, _) => Customize(!Customizing);
-        DockPanel.SetDock(_reset, Dock.Right); head.Children.Add(_reset); IsVisibleChanged += (_, _) => { if (!IsVisible && !Customizing) { _offerUndo = false; Hint(); } if (!IsVisible) { if (_from >= 0 && Showing == View.Inspect) SetView(View.Look); CameFrom(-1); } else { Redraw(); if (Showing == View.Inspect) AskWindows(); OfferSensors(); OfferTest(); } Wake(); };
+        DockPanel.SetDock(_reset, Dock.Right); head.Children.Add(_reset); IsVisibleChanged += (_, _) => { if (!IsVisible && !Customizing) { _offerUndo = false; Hint(); } if (!IsVisible) { if (_from >= 0 && Showing == View.Inspect) SetView(View.Look); CameFrom(-1); } else { Redraw(); if (Showing == View.Inspect) AskWindows(); OfferSensors(); OfferTest(); OfferSharing(); } Wake(); };
         head.Children.Add(BuildGoogly()); DockPanel.SetDock(_title, Dock.Left); head.Children.Add(_title);
         _title.TextWrapping = _detail.TextWrapping = TextWrapping.NoWrap; _detail.TextTrimming = TextTrimming.CharacterEllipsis; _detail.Margin = new Thickness(_dot.Margin.Left + _dot.Width + _dot.Margin.Right, 1, 0, 0); // its own line, under the title
 
@@ -271,7 +286,7 @@ public sealed partial class Panel : Window
         TellTraces(); SetView(View.Look);
     }
 
-    readonly List<(string title, StackPanel body)> _tipCards = new();
+    readonly List<(string title, StackPanel body)> _tipCards = new(); readonly HashSet<DependencyObject> _appCards = new(); // lists of apps, which have titles that other cards have too
     readonly List<string> _tipped = new(), _plain = new();
 
     /// Gives every known label a tooltip. The whole row or tile reacts, not just the words.
@@ -281,7 +296,7 @@ public sealed partial class Panel : Window
         {
             if (c is not TextBlock t || c is Num) { AddTips(card, c, root ?? at); continue; }
             if (t.Text == "") continue;
-            if (Tips.For(card, t.Text) is not { } tip) { _plain.Add($"{card}/{t.Text}"); continue; }
+            if (((_appCards.Contains(root ?? at) ? Tips.For("Apps " + card, t.Text) : null) ?? Tips.For(card, t.Text)) is not { } tip) { _plain.Add($"{card}/{t.Text}"); continue; }
             
             bool header = t.TextAlignment == TextAlignment.Right || t.Parent is DockPanel; // column titles and card titles stand alone
             bool tile = t.Parent is StackPanel { Orientation: Orientation.Vertical } && at != root && root != null; // not a legend, not the card itself
@@ -442,7 +457,7 @@ public sealed partial class Panel : Window
             var a = step.Split(' '); UpdateLayout();
             Flow f = a[0].EndsWith("pt", StringComparison.Ordinal) ? _pointChips : a[0].EndsWith("chip", StringComparison.Ordinal) ? _chips : a[0].EndsWith("top", StringComparison.Ordinal) ? All.Tops : a[0].EndsWith("sec", StringComparison.Ordinal) ? All.Sections : _flows[Tab] ?? _flows[3];
             Piece Find() => f.Pieces.First(p => p.Id.StartsWith(a[1].Replace('_', ' ')));
-            if (a[0] == "tab") Select(int.Parse(a[1])); else if (a[0] == "deep") SelectDeep(int.Parse(a[1])); else if (a[0] == "sort") _procList.Press(a[1]); else if (a[0] == "unfold") { UpdateLayout(); _procList.OpenBiggest(); } else if (a[0] == "sortin") _lists.First(l => l.tab == _deepTab).list.Press(a[1].Replace('_', ' ')); else if (a[0] == "edit") Customize(true); else if (a[0] == "done") Customize(false); else if (a[0] == "reset") ResetAll(); else if (a[0] == "fresh") ResetReadings();
+            if (a[0] == "parts") PartsOpen = int.Parse(a[1]); else if (a[0] == "tab") Select(int.Parse(a[1])); else if (a[0] == "deep") SelectDeep(int.Parse(a[1])); else if (a[0] == "sort") _procList.Press(a[1]); else if (a[0] == "unfold") { UpdateLayout(); if (a.Length > 1) _procList.Unfold(a[1]); else _procList.OpenBiggest(); } else if (a[0] == "kind") _procList.Choose(a[1]); else if (a[0] == "find") _procList.Find(a[1]); else if (a[0] == "sortin") _lists.First(l => l.tab == _deepTab).list.Press(a[1].Replace('_', ' ')); else if (a[0] == "edit") Customize(true); else if (a[0] == "done") Customize(false); else if (a[0] == "reset") ResetAll(); else if (a[0] == "fresh") ResetReadings();
             else if (a[0] == "pop") PopOut?.Invoke(this, a.Length > 1); else if (a[0] == "own") InOwn(a); else if (a[0] == "menus") TryMenus(a[1]); else if (a[0] == "edges") TryEdges(a[1]); else if (a[0] == "game") OwnWindows.Pretend = (a[1] == "none" ? null : a[1], a[2]); else if (a[0] == "portraits") { UpdateLayout(); Portraits(a[1]); } else if (a[0] == "later") { string rest = string.Join(';', steps.Split(';').SkipWhile(x => x != step).Skip(1)); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(double.Parse(a[1])) }; t.Tick += (_, _) => { t.Stop(); Script(rest); }; t.Start(); return; }
             else if (a[0] == "undocard") UndoCard();
             else if (a[0] == "card") EditCard(TabNames[Tab] + "/" + a[1].Replace('_', ' ')); else if (a[0] == "back") EditCard(null);
@@ -452,7 +467,9 @@ public sealed partial class Panel : Window
             else if (a[0] == "autolevels") AutoLevels(); else if (a[0] == "unit") Degrees.Pick(a[1] == "F");
             else if (a[0] == "jump") Jump(a[1]);
             else if (a[0] == "older") { UpdateLayout(); _sessionsView.ScrollToEnd(); } else if (a[0] == "manage" && _sessionsView.Tag is SessionLog known) { ManageGames(known, a[1] == "1"); if (a.Length > 2) { _deleting = a[2]; _sessionsShown = null; ShowSessions(known); } }
+            else if (a[0] == "played" && _sessionsView.Tag is SessionLog had) { _moreNormal = a.Length > 2; if (had.Past.Count > 0) OpenPlay(had.Past[^(1 + int.Parse(a[1]))].Start, had); }
             else if (a[0] == "heavy") { _heavy = true; _openNewest = a.Length > 1 && a[1] == "open"; _sessionsShown = null; if (_sessionsView.Tag is SessionLog its) ShowSessions(its); }
+            else if (a[0] == "share") { if (a.Length > 1) { if (a[1] == "yes") _shared?.Set(true); ShowSent(); } else AskSharing(); }
             else if (a[0] == "pretend") Pretend = Enum.Parse<Hwinfo.State>(a[1]);
             else if (a[0] == "goback") GoBack();
             else if (a[0] == "fun") FunChosen?.Invoke(a[1].Replace('_', ' ')); else if (a[0] == "send") Critters.Send(a[1].Replace('_', ' ')); else if (a[0] == "poke") Critters.PokeFirst(); else if (a[0] == "play") Critters.Play(a[1], new[] { "Hamster" }); else if (a[0] == "gallery") Critters.Gallery(); else if (a[0] == "openplay" && _sessionsView.Tag is SessionLog plays && plays.Past.Count >= int.Parse(a[1])) OpenPlay(plays.Past[^int.Parse(a[1])].Start, plays);
@@ -642,6 +659,62 @@ public sealed partial class Panel : Window
         public required Num Value;
         public required Grid Root;
     }
+    Grid _packed = null!, _rest = null!; readonly Num _packedSize = N(14), _restSize = N(14);
+    /// Under the apps by RAM: what isn't an app but belongs to the RAM in use, in the same columns, without a place or a bar among the apps. Together with them it makes the number at the top.
+    void BuildRest(StackPanel to)
+    {
+        Grid Row(string sign, string name, string? line, string help, Num size)
+        {
+            var icon = new System.Windows.Controls.Image { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; Signed(icon, sign);
+            var words = T(name, 13, Text); words.TextWrapping = TextWrapping.Wrap; var text = new StackPanel { Children = { words } }; // two lines rather than cut
+            if (line != null) { var more = T(line, 11.5, Dim); more.TextWrapping = TextWrapping.Wrap; more.Margin = new Thickness(0, 1, 0, 2); text.Children.Add(more); }
+            size.VerticalAlignment = VerticalAlignment.Top; var row = Cols(new[] { 30.0, 0, 72 }, icon, text, size); row.Visibility = Visibility.Collapsed; Hover.Add(row, words, help, "RAM/" + name); to.Children.Add(row); return row;
+        }
+        _packed = Row(WindowsParts.Glyph("Memory Compression"), WindowsParts.Packed, WindowsParts.PackedLine, WindowsParts.PackedHelp, _packedSize); _rest = Row("rest", "Everything Else", null, WindowsParts.RestHelp, _restSize);
+    }
+    /// "above": what the rows over the line show, Windows included.
+    void ShowRest(IReadOnlyList<AppUse> apps, double? used, IEnumerable<double> above)
+    {
+        double packed = apps.Where(a => WindowsParts.IsPacked(a.Name)).Sum(a => a.Ram); bool some = packed >= 0.05; _packed.Visibility = some ? Visibility.Visible : Visibility.Collapsed; _packedSize.Set(packed.ToString("0.0"), "GB");
+        var rest = WindowsParts.Rest(used, some ? above.Append(packed) : above); _rest.Visibility = rest != null ? Visibility.Visible : Visibility.Collapsed; if (rest is { } r) _restSize.Set(r.ToString("0.0"), "GB");
+    }
+    /// The biggest ones above the line: apps, and a part of Windows only while it is unusually busy.
+    public static List<AppUse> Most(IReadOnlyList<AppUse> apps, Func<AppUse, double> by, int most, Func<AppUse, bool>? up = null) => apps.Apps().Where(a => by(a) >= 0.05 && (!WindowsParts.IsPart(a.Name) || up?.Invoke(a) == true)).OrderByDescending(by).Take(most).ToList();
+    /// All parts of Windows together. On the graphics card they add up within one part of the card, and the busiest part counts.
+    public static double Total(IReadOnlyList<AppUse> parts, Func<AppUse, double> by, bool gpu) => !gpu ? parts.Sum(by) : Math.Min(100, parts.SelectMany(a => a.Engines ?? new Dictionary<string, double> { [""] = a.Gpu }).GroupBy(e => e.Key).Select(g => g.Sum(e => e.Value)).DefaultIfEmpty(0).Max());
+
+    /// The one row "Windows" of a card. A click shows what is in it.
+    sealed class PartRow { public required AppRow Head; public required TextBlock Note; public required StackPanel Inside; public required (AppRow Row, TextBlock Line)[] Rows; public required string Card; public readonly Calm Calm = new(); }
+    readonly List<PartRow> _winParts = new(); static int _partsOpen; static readonly Signal PartsMoved = new();
+    /// Which cards show their parts of Windows: 1 for CPU, 2 for RAM, 4 for GPU.
+    public static int PartsOpen { get => _partsOpen; set { if (_partsOpen == value) return; _partsOpen = value; PartsMoved.Fire(); } }
+    public static Action<int>? PartsChosen;
+    static ControlTemplate Bare() => (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button"><Border Background="Transparent"><ContentPresenter/></Border></ControlTemplate>""");
+    static void Signed(System.Windows.Controls.Image i, string glyph) => i.Loaded += (_, _) => i.Source ??= Icons.Named(glyph);
+    PartRow BuildParts(StackPanel to, string card)
+    {
+        (AppRow, TextBlock) Row(bool inside)
+        {
+            var v = N(14); var r = new AppRow { Value = v, Root = null! }; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.Margin = new Thickness(0, 0, 10, 0); r.Icon.HorizontalAlignment = HorizontalAlignment.Left; r.Icon.Width = r.Icon.Height = 18;
+            var line = T("", 11.5, Dim); line.TextTrimming = TextTrimming.CharacterEllipsis; line.TextWrapping = TextWrapping.NoWrap; r.Root = Cols(new[] { 30.0, 142, 0, 62 }, r.Icon, r.Name, line, v); r.Name.Margin = new Thickness(0, 0, 4, 0); if (inside) { r.Icon.Margin = new Thickness(6, 0, 0, 0); r.Name.Margin = new Thickness(6, 0, 4, 0); } return (r, line);
+        }
+        to.Children.Add(new Border { Height = 1, Background = Line, Margin = new Thickness(0, 7, 0, 3) });
+        var (head, note) = Row(false); Signed(head.Icon, WindowsParts.Row); var rows = Enumerable.Range(0, 6).Select(_ => Row(true)).ToArray(); var inside = new StackPanel(); foreach (var r in rows) inside.Children.Add(r.Item1.Root);
+        int bit = card == "CPU" ? 1 : card == "RAM" ? 2 : 4; var b = new Button { Template = Bare(), Content = head.Root, HorizontalContentAlignment = HorizontalAlignment.Stretch, Cursor = System.Windows.Input.Cursors.Hand }; System.Windows.Automation.AutomationProperties.SetName(b, "Windows, parts by " + card); Hover.Add(b, head.Name, WindowsParts.WindowsHelp + (card == "GPU" ? "\nTheir numbers don't add up here: each shows the part of the card it uses most, and this is the busiest part." : ""), card + "/Windows");
+        void Mark() { bool on = (PartsOpen & bit) != 0; inside.Visibility = on ? Visibility.Visible : Visibility.Collapsed; head.Name.Text = on ? "▾ Windows" : "▸ Windows"; } Mark(); PartsMoved.On(b, Mark); b.Click += (_, _) => { PartsOpen ^= bit; PartsChosen?.Invoke(PartsOpen); };
+        to.Children.Add(b); to.Children.Add(inside); var p = new PartRow { Head = head, Note = note, Inside = inside, Rows = rows, Card = card }; _winParts.Add(p); return p;
+    }
+    static void ShowParts(PartRow p, IReadOnlyList<AppUse> parts, Func<AppUse, double> by, string fmt, string unit)
+    {
+        double all = Total(parts, by, p.Card == "GPU"); p.Head.Value.Set(all.ToString(fmt), unit); p.Note.Text = "Runs your PC. Nothing to close."; if (p.Inside.Visibility != Visibility.Visible) return;
+        var l = parts.Where(a => by(a) >= 0.05).OrderByDescending(by).ToList(); var top = l.Take(5).ToList(); decimal R(double v) => Math.Round((decimal)v, 1, MidpointRounding.AwayFromZero); double rest = p.Card == "GPU" ? 0 : (double)(R(all) - top.Sum(a => R(by(a))));
+        for (int i = 0; i < p.Rows.Length; i++)
+        {
+            var (r, line) = p.Rows[i]; bool last = i == top.Count && rest >= 0.1; r.Root.Visibility = i < top.Count || last ? Visibility.Visible : Visibility.Hidden; if (i >= top.Count && !last) continue; // hidden rows keep their room, so nothing jumps
+            if (last) { r.Name.Text = "Other Parts"; r.Name.ToolTip = null; r.Icon.Source = Icons.Named(WindowsParts.Row); line.Text = "Small ones together."; r.Value.Set(rest.ToString(fmt), unit); continue; }
+            var a = top[i]; r.Name.Text = WindowsParts.Name(a.Name) ?? a.Label; r.Name.ToolTip = WindowsParts.About(a.Name, a.Count); r.Icon.Source = Icons.Part(a.Name); line.Text = a.Name == "svchost" ? $"{a.Count} background services." : WindowsParts.Few(a.Name) ?? ""; r.Value.Set(by(a).ToString(fmt), unit);
+        }
+    }
     AppRow[] _byCpu = null!, _byRam = null!, _byGpu = null!;
     Num _sumCpu = null!, _sumRam = null!, _sumGpu = null!;
 
@@ -649,7 +722,7 @@ public sealed partial class Panel : Window
     {
         (_byCpu, _sumCpu) = AppList(page, "CPU", CpuC); (_byRam, _sumRam) = AppList(page, "RAM", RamC); (_byGpu, _sumGpu) = AppList(page, "GPU", GpuC);
         BuildTraffic(page);
-        ((StackPanel)((Roll)_pages[3]).Tall.Child).Children.Add(Caption("Bars compare the apps within each list. ×3 means the app has three processes running."));
+        ((StackPanel)((Roll)_pages[3]).Tall.Child).Children.Add(Caption("Bars compare the apps within each list. Windows holds the parts of Windows that run by themselves. ×3 means the app has three processes running."));
     }
 
     readonly List<(AppRow row, Num up)> _byNet = new(); readonly TextBlock _netNote = T("", 11, Dim);
@@ -672,7 +745,7 @@ public sealed partial class Panel : Window
         for (int i = 0; i < _byNet.Count; i++)
         {
             var (r, up) = _byNet[i]; r.Root.Visibility = all != null && i < all.Count ? Visibility.Visible : Visibility.Hidden; if (all == null || i >= all.Count) continue;
-            var a = all[i]; r.Name.Text = a.Label; r.Name.ToolTip = $"In the last hour: {Traffic.Size(a.HourDown)} down, {Traffic.Size(a.HourUp)} up"; r.Icon.Source = a.Icon; r.Letter.Text = a.Icon == null ? a.Label[..1].ToUpperInvariant() : ""; ((UIElement)r.Letter.Parent).Visibility = a.Icon == null ? Visibility.Visible : Visibility.Hidden;
+            var a = all[i]; r.Name.Text = a.Label; r.Name.ToolTip = $"In the last hour: {Traffic.Size(a.HourDown)} down, {Traffic.Size(a.HourUp)} up" + ((a.Label == "Windows Services" ? WindowsParts.Help("svchost") : a.Label == "Windows System" ? WindowsParts.Help("System") : null) is { } what ? "\n" + what : ""); var pic = a.Label is "Windows Services" or "Windows System" ? Icons.Part(a.Label == "Windows System" ? "System" : "svchost") : a.Icon; r.Icon.Source = pic; r.Letter.Text = pic == null ? a.Label[..1].ToUpperInvariant() : ""; ((UIElement)r.Letter.Parent).Visibility = pic == null ? Visibility.Visible : Visibility.Hidden;
             r.Bar.Set((a.Down + a.Up) / Math.Max(all[0].Down + all[0].Up, 1), GameC); foreach (var (n, mb) in new[] { (r.Value, a.Down), (up, a.Up) }) { var t = Traffic.Size(mb).Split('\u2009'); n.Set(t[0], t.Length > 1 ? t[1] : ""); }
         }
     }
@@ -682,7 +755,7 @@ public sealed partial class Panel : Window
     (AppRow[], Num) AppList(CardFlow page, string title, Brush color)
     {
         var total = new Num(13);
-        var c = Card(page, title, color, total);
+        var c = Card(page, title, color, total); _appCards.Add(_tipCards[^1].body);
         var rows = new AppRow[5];
         for (int i = 0; i < rows.Length; i++)
         {
@@ -694,29 +767,42 @@ public sealed partial class Panel : Window
             r.Root = Cols(new[] { 30.0, 170, 0, 72 }, icon, r.Name, r.Bar, v);
             c.Children.Add(r.Root);
         }
+        BuildParts(c, title); if (title == "RAM") BuildRest(c); if (title == "GPU") { _side = T("", 11.5, Dim); _side.TextWrapping = TextWrapping.Wrap; _side.Margin = new Thickness(0, 5, 0, 0); _side.Visibility = Visibility.Collapsed; c.Children.Add(_side); }
         return (rows, total);
+    }
+
+    TextBlock _side = null!;
+    /// What runs on the other graphics chip, so it neither looks like load on the graphics card nor goes missing. Null on a PC with one chip.
+    public static string? SideLine(IReadOnlyList<AppUse> apps, string? chip)
+    {
+        var l = apps.Where(a => a.Side >= 0.5).OrderByDescending(a => a.Side).Take(3).ToList(); if (chip == null) return null;
+        return l.Count == 0 ? $"Nothing is using this PC's other graphics chip ({chip})." : $"On this PC's other graphics chip ({chip}): {string.Join(", ", l.Select(a => $"{a.Label} {a.Side:0}%"))}";
     }
 
     public void ShowApps(IReadOnlyList<AppUse> apps, Sample s)
     {
-        void Fill(AppRow[] rows, Func<AppUse, double> by, double max, string fmt, string unit)
+        var side = SideLine(apps, Chips.Other); _side.Text = side ?? ""; _side.Visibility = side == null ? Visibility.Collapsed : Visibility.Visible;
+        double now = Environment.TickCount64 / 1000.0; var above = new List<double>();
+        void Fill(AppRow[] rows, PartRow part, Func<AppUse, double> by, double max, string fmt, string unit)
         {
-            var top = apps.Where(a => by(a) >= 0.05).OrderByDescending(by).Take(rows.Length).ToList();
+            double high = WindowsParts.High(part.Card); var up = apps.Where(a => WindowsParts.IsPart(a.Name) && part.Calm.Up(a.Name, by(a), high, now)).ToHashSet(); var top = Most(apps, by, rows.Length, up.Contains);
+            var parts = apps.Where(a => WindowsParts.IsPart(a.Name) && !top.Contains(a)).ToList(); ShowParts(part, parts, by, fmt, unit); if (part.Card == "RAM") above.AddRange(top.Select(by).Append(Total(parts, by, false)));
             for (int i = 0; i < rows.Length; i++)
             {
                 var r = rows[i];
                 r.Root.Visibility = i < top.Count ? Visibility.Visible : Visibility.Hidden;
                 if (i >= top.Count) continue;
                 var a = top[i];
-                r.Name.Text = a.Label + (a.Count > 1 ? $"  ×{a.Count}" : ""); r.Name.ToolTip = $"{a.Name}.exe, {a.Count} running";
-                r.Icon.Source = a.Icon; r.Letter.Text = a.Icon == null ? a.Label[..1].ToUpperInvariant() : "";
-                ((UIElement)r.Letter.Parent).Visibility = a.Icon == null ? Visibility.Visible : Visibility.Hidden;
+                r.Name.Text = a.Label + (a.Count > 1 ? $"  ×{a.Count}" : ""); r.Name.ToolTip = WindowsParts.About(a.Name, a.Count) + (up.Contains(a) && WindowsParts.Cause(a.Name) is { } why ? "\n" + why : "");
+                var pic = WindowsParts.Signed(a.Name) ? Icons.Part(a.Name) : a.Icon; r.Icon.Source = pic; r.Letter.Text = pic == null ? a.Label[..1].ToUpperInvariant() : "";
+                ((UIElement)r.Letter.Parent).Visibility = pic == null ? Visibility.Visible : Visibility.Hidden;
                 r.Bar.Set(by(a) / Math.Max(by(top[0]), max), (Brush)r.Bar.Tag); r.Value.Set(by(a).ToString(fmt), unit);
             }
         }
-        Fill(_byCpu, a => a.Cpu, 5, "0.0", "%"); Fill(_byRam, a => a.Ram, 1, "0.0", "GB"); Fill(_byGpu, a => a.Gpu, 5, "0.0", "%");
+        Fill(_byCpu, _winParts[0], a => a.Cpu, 5, "0.0", "%"); Fill(_byRam, _winParts[1], a => a.Ram, 1, "0.0", "GB"); Fill(_byGpu, _winParts[2], a => a.Gpu, 5, "0.0", "%");
+        double? used = (apps as AppList)?.RamUsed ?? s.RamUsed; ShowRest(apps, used, above); // of the same moment as the apps
         Traffic.Keep(); ShowTraffic();
-        _sumCpu.Set(Math.Min(100, apps.Sum(a => a.Cpu)).ToString("0"), "% in Use"); _sumRam.Set(s.RamUsed?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB in Use"); _sumGpu.Set(s.GpuLoad?.ToString("0") ?? "–", "% in Use");
+        _sumCpu.Set(Math.Min(100, apps.Sum(a => a.Cpu)).ToString("0"), "% in Use"); _sumRam.Set(used?.ToString("0.0") ?? "–", $"of {s.RamTotal:0} GB in Use"); _sumGpu.Set(((apps as AppList)?.GpuUsed ?? s.GpuLoad)?.ToString("0") ?? "–", "% in Use");
     }
 
     // ---- updates ----
@@ -738,7 +824,7 @@ public sealed partial class Panel : Window
         _ct.Set(s.CpuTemp, Heat(s.CpuTemp, Logic.CpuWarm, Logic.CpuHot)); _cl.Set(s.CpuLoad); _cm.Set(s.CpuCoreMax); _cc.Set(s.CpuClock); _cp.Set(s.CpuPower);
         _gt.Set(s.GpuTemp, Heat(s.GpuTemp, Logic.GpuWarm, Logic.GpuHot)); _gl.Set(s.GpuLoad); _gh.Set(s.GpuHotSpot); _gc.Set(s.GpuClock); _gp.Set(s.GpuPower);
         foreach (var x in new[] { _gh, _gp, _cp }) if (x.Now.Parent is Grid line) line.Visibility = Sensors.Alone && !Customizing && x.Peak == null ? Visibility.Collapsed : Visibility.Visible; // only HWiNFO64 knows it on this PC
-        _dA.Set(s.DiskActive); _dR.Set(s.DiskRate); _dT.Set(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Heat(s.Drives.Count > 0 ? s.Drives.Values.Max() : null, Logic.DriveWarm, Logic.DriveHot));
+        _dA.Set(s.DiskActive); _dR.Set(s.DiskRate); var hottest = s.Drives.Count > 0 ? s.Drives.MaxBy(d => d.Value) : (KeyValuePair<string, double>?)null; var fit = Logic.LevelsFor(hottest is { } at ? "Drive " + at.Key : "Drives"); _dT.Set(hottest?.Value, Heat(hottest?.Value, fit.Warm, fit.Hot));
         _gF.Set(s.Fps); _gL1.Set(s.FpsLow); _gL01.Set(s.FpsLow01); _gMs.Set(s.FrameMs);
         var share = s.GpuBusy / s.FrameMs * 100;
         if (share > 100) share = 100;
@@ -762,7 +848,7 @@ public sealed partial class Panel : Window
         if (Shown == 7 && IsVisible && raw.Count > 0 && !_askedRaw) ShowDevice(); // drive life comes from HWiNFO
         _dot.Fill = Colors[v.Level]; _dot.Level = v.Level; _dot.Gem = Theme.Now; _title.Text = Headline(v.Title);
         _detail.Text = v.Detail; // always there, so the panel keeps its height
-        if (!again) { CheckHelp(s); ShowFun(); }
+        if (!again) { CheckHelp(s); ShowFun(); if (Showing == View.Inspect) _deepBody.Turn(); else _body.Turn(); }
 
         double? share = SetStats(s);
         DrawCharts(history);
@@ -789,7 +875,7 @@ public sealed partial class Panel : Window
     const int SessionStep = 20; int _sessionsMost = SessionStep; // more are added when the list is scrolled to its end
 
     const string HistoryOff = "New games are not saved. To change that, right-click the taskbar numbers and turn on Save Game History under Settings, or choose Manage Games.";
-    static TextBlock OnlyNumbers() { var t = T("Only numbers, saved on this PC. No video or screenshots.", 12, Dim); t.Margin = new Thickness(4, 2, 0, 0); return t; }
+    static TextBlock OnlyNumbers() { var t = T("Only numbers and the names of your parts, saved on this PC. No video or screenshots.", 12, Dim); t.Margin = new Thickness(4, 2, 0, 0); return t; }
 
     public void ShowSessions(SessionLog log)
     {
@@ -841,7 +927,7 @@ public sealed partial class Panel : Window
         {
             var p = new StackPanel();
             bool open = _openPlay == s.Start; var arrow = new TextBlock { Text = open ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9, Foreground = Dim, Margin = new Thickness(8, 7, 0, 0) };
-            p.Children.Add(Cols(new[] { 0.0, 180 }, new StackPanel { Orientation = Orientation.Horizontal, Children = { T(s.App, 15, Text, true), arrow } }, H(s == log.Current ? "Playing Now" : s.Start.Year == DateTime.Now.Year ? $"{s.Start:MMM d, h:mm tt}" : $"{s.Start:MMM d yyyy, h:mm tt}")));
+            p.Children.Add(Cols(new[] { 0.0, 180 }, new StackPanel { Orientation = Orientation.Horizontal, Children = { Icons.Small(18, n => log.Icons.Of(s.App, n)), T(s.App, 15, Text, true), arrow } }, H(s == log.Current ? "Playing Now" : s.Start.Year == DateTime.Now.Year ? $"{s.Start:MMM d, h:mm tt}" : $"{s.Start:MMM d yyyy, h:mm tt}")));
             var g = new UniformGridPanel(5) { Margin = new Thickness(0, 4, 0, 0) };
             void Cell(string label, double? v, string unit)
             {
@@ -854,6 +940,7 @@ public sealed partial class Panel : Window
             p.Children.Add(g);
             var note = T($"Mostly: {(s.MainLimit == "No bottleneck" ? "Running Smoothly" : Logic.Tidy(s.MainLimit))}" + (s.Background != null ? $". Busiest in Background: {s.Background}" : ""), 12, Dim); note.Margin = new Thickness(0, 6, 0, 0);
             p.Children.Add(note);
+            if (!open && s != log.Current && Normal.Of(log.Past, s).Short is { Length: > 0 } odd) { var line = T(odd, 12, Text); line.Margin = new Thickness(0, 2, 0, 0); p.Children.Add(line); }
             if (open) PlayDetails(p, s, log);
             else if (newest) // events for the newest only
             {

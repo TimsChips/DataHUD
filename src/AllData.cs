@@ -54,7 +54,7 @@ public sealed class AllData : DockPanel
 
     static readonly (string name, string sensor, string label, string unit)[] Main =
     {
-        ("CPU Temperature", "", "CPU (Tctl/Tdie)", ""), ("CPU Temperature", "", "CPU Package", "°C"), ("CPU Load", "", "Total CPU Utility", ""), ("CPU Load", "", "Total CPU Usage", ""), ("CPU Speed (Core 0)", "", "Core 0 Clock", ""), ("CPU Speed (Core 0)", "", "P-core 0 Clock", ""), ("CPU Power", "", "CPU Package Power", ""),
+        ("CPU Temperature", "", "CPU (Tctl/Tdie)", ""), ("CPU Temperature", "", "CPU (Tdie)", ""), ("CPU Temperature", "", "CPU Package", "°C"), ("CPU Load", "", "Total CPU Usage", ""), ("CPU Speed (Core 0)", "", "Core 0 Clock", ""), ("CPU Speed (Core 0)", "", "P-core 0 Clock", ""), ("CPU Power", "", "CPU Package Power", ""),
         ("GPU Temperature", "NVIDIA", "GPU Temperature", ""), ("GPU Hot Spot", "NVIDIA", "GPU Hot Spot Temperature", ""), ("GPU Load", "NVIDIA", "GPU Core Load", ""), ("GPU Speed", "NVIDIA", "GPU Clock", ""), ("GPU Power", "NVIDIA", "GPU Power", ""),
         ("Video Memory Temperature", "NVIDIA", "GPU Memory Junction Temperature", ""), ("Video Memory Used", "NVIDIA", "GPU Memory Allocated", ""),
         ("GPU Temperature", "GPU", "GPU Temperature", ""), ("GPU Hot Spot", "GPU", "GPU Hot Spot Temperature", ""), ("GPU Load", "GPU", "GPU Utilization", ""), ("GPU Load", "GPU", "GPU D3D Usage", ""), ("GPU Speed", "GPU", "GPU Clock", ""), ("GPU Power", "GPU", "Total Board Power (TBP)", ""), ("GPU Power", "GPU", "GPU ASIC Power", ""),
@@ -301,7 +301,7 @@ public sealed class AllData : DockPanel
         ["Total UP"] = ("Uploaded Since PC Started", "Everything this adapter has sent since the PC last started."),
     };
     public static string Say(string label) => Clearer.TryGetValue(label, out var c) ? c.name : label;
-    public static string Explain(string label, string otherwise) => Clearer.TryGetValue(label, out var c) ? c.tip : otherwise;
+    public static string Explain(string label, string otherwise) => label == Bios.Label && Bios.Tip() is { } t ? t : Clearer.TryGetValue(label, out var c) ? c.tip : otherwise;
 
     public static string IdOf(Raw r) => Layout.ReadingId(r.Type, r.Label, r.Sensor);
 

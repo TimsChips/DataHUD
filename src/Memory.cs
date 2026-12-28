@@ -16,6 +16,7 @@ public static class Memory
     {
         if (open) { _shut = 0; return; }
         if (++_shut % 60 != 15) return; // and once a minute after that, or it fills up again
+        if (_shut == 15) Icons.Clear();
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); // takes about 25 ms
         var o = new Optimize { Version = 1 }; HeapSetInformation(IntPtr.Zero, 3, ref o, 8); // Windows gives back what drawing the panel left over
         if (_shut == 15 && _card != true) { RenderOptions.ProcessRenderMode = RenderMode.Default; RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; } // changing it makes Windows drop the pictures it kept of the closed panel

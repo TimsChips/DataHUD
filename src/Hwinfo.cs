@@ -9,7 +9,7 @@ namespace DataHUD;
 /// Finds and starts HWiNFO64, which CPU temperature, FPS and most sensors come from.
 public static class Hwinfo
 {
-    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp, New }
+    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp, New, Leftover }
     public const string Page = "https://www.hwinfo.com/download/";
 
     public static bool Running { get { var all = Process.GetProcessesByName("HWiNFO64"); foreach (var p in all) p.Dispose(); return all.Length > 0; } }
@@ -30,10 +30,28 @@ public static class Hwinfo
         return places.Select(p => Path.Combine(p, "HWiNFO64.EXE")).FirstOrDefault(File.Exists);
     }
 
+    /// Whether Windows lists it as installed. When it is removed while it runs, its program file stays behind: no entry in Start and none among the installed apps, so after closing it nobody finds it again.
+    public static bool Listed
+    {
+        get
+        {
+            foreach (var hive in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+                foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
+                {
+                    using var k = hive.OpenSubKey(root);
+                    foreach (var n in k?.GetSubKeyNames() ?? Array.Empty<string>()) { using var a = k!.OpenSubKey(n); if (a?.GetValue("DisplayName") is string name && name.StartsWith("HWiNFO", StringComparison.Ordinal)) return true; }
+                }
+            return false;
+        }
+    }
+    /// Installed the normal way, and its program is there. A leftover doesn't count.
+    public static bool Installed => Find() != null && Listed;
+
     /// The version that is installed, or null.
     public static string? Version { get { try { return Find() is { } exe ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null; } catch (IOException) { return null; } } }
 
-    public static State Check(bool sharing, bool cpuTemp) => sharing ? cpuTemp ? State.Fine : State.NoCpuTemp : Running ? State.NotSharing : Find() != null ? State.Closed : State.Missing;
+    public static State Check(bool sharing, bool cpuTemp) => sharing ? Judge(true, cpuTemp, true, true, true) : Judge(false, false, Running, Find() != null, Listed);
+    public static State Judge(bool sharing, bool cpuTemp, bool running, bool file, bool listed) => sharing ? cpuTemp ? State.Fine : State.NoCpuTemp : running ? State.NotSharing : !file ? State.Missing : listed ? State.Closed : State.Leftover;
 
     public static async Task<bool> CanInstall()
     {

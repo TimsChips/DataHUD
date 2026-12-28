@@ -23,7 +23,7 @@ public sealed class SetupWindow : Window
     readonly StackPanel _body = new() { Margin = new Thickness(0, 18, 0, 0) }, _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
     /// Runs after the window is gone, as the last thing the program does.
     public Action? CleanUp;
-    readonly bool _fresh = Hwinfo.Find() == null; // HWiNFO64 wasn't there when Setup opened
+    readonly bool _fresh = !Hwinfo.Installed; // HWiNFO64 wasn't there when Setup opened
     readonly System.Windows.Threading.DispatcherTimer _look = new() { Interval = TimeSpan.FromSeconds(2) };
     bool _busy; System.Threading.Tasks.Task<Updates.Found>? _newest; // looked up while the first page shows
 
@@ -38,7 +38,7 @@ public sealed class SetupWindow : Window
         Content = new StackPanel { Background = Panel.Back, Children = { new StackPanel { Margin = new Thickness(24, 22, 24, 22), Children = { head, _body, _buttons } } } };
         SourceInitialized += (_, _) => { int dark = 1; DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref dark, 4); };
         Closing += (_, e) => e.Cancel = _busy; // not halfway through
-        Closed += (_, _) => _look.Stop(); _look.Tick += (_, _) => { if (Hwinfo.Find() != null) Found(); };
+        Closed += (_, _) => _look.Stop(); _look.Tick += (_, _) => { if (Hwinfo.Installed) Found(); };
         if (stopped != null) { ShowActivated = false; Stopped(stopped); } else if (uninstall) AskRemove(); else Welcome();
     }
 
@@ -81,7 +81,7 @@ public sealed class SetupWindow : Window
 
     void Welcome()
     {
-        bool again = _it.Installed, have = Hwinfo.Find() != null, ready = have && HwinfoSetup.Ready();
+        bool again = _it.Installed, have = Hwinfo.Installed, ready = have && HwinfoSetup.Ready();
         if (have) _newest = Updates.Check();
         Page(again ? "Update DataHUD" : "Install DataHUD", again ? "Your settings and game history stay as they are." : "CPU and GPU temperature, FPS and more, right on your taskbar.");
         _body.Children.Add(Card(
@@ -145,7 +145,7 @@ public sealed class SetupWindow : Window
     /// HWiNFO64 isn't there yet. Setup installs it only after a click on its own button.
     void Offer(string? wrong = null)
     {
-        Page(wrong == null ? "One More Step" : "HWiNFO64 wasn't Installed", wrong ?? "DataHUD is installed. CPU temperature, FPS and most sensors come from HWiNFO64, a free app from another maker.");
+        Page(wrong == null ? "One More Step" : "HWiNFO64 wasn't Installed", wrong ?? (Hwinfo.Find() != null ? "DataHUD is installed. Only a leftover of HWiNFO64 is on this PC, from when it was uninstalled. Installing it again puts that right." : "DataHUD is installed. CPU temperature, FPS and most sensors come from HWiNFO64, a free app from another maker."));
         _body.Children.Add(Card(Row("\uE896", "Install HWiNFO64", "Windows' own installer (winget) gets the newest version from its maker and checks that it's genuine.").row,
             Row(Chip, "Then It Stays Out of the Way", "It shares its readings with DataHUD and starts with Windows, minimized. You only see its icon by the clock.").row,
             Row("\uE8D7", "Choose Yes Once", "Windows asks for permission to install it and set it up.").row));
@@ -259,7 +259,7 @@ public sealed class SetupWindow : Window
     void Removed(bool data)
     {
         Page("DataHUD was Removed", data ? "Your settings and game history are in the Recycle Bin." : "Your settings and game history are still in Documents, in the " + System.IO.Path.GetFileName(_data) + " folder.");
-        if (Hwinfo.Find() != null) _body.Children.Add(Note("If you don't need HWiNFO64 anymore, uninstall it in Windows Settings."));
+        if (Hwinfo.Find() != null) _body.Children.Add(Note("If you don't need HWiNFO64 anymore, close it first, then uninstall it in Windows Settings."));
         Add("Open Installed Apps", () => Open("ms-settings:appsfeatures")); Add("Done", Close, true);
     }
 

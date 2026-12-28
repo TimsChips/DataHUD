@@ -24,6 +24,12 @@ public static class Reach
     /// Readings taken since the start. Groups are counted from there, so a point keeps its value while it moves left.
     public static int Total;
 
+    /// Seconds without a reading since the last one, for example while the PC slept. A reading that is just late doesn't count. The clock also runs during sleep, and nobody can set it.
+    public static int Missed(long last, long now) => last == 0 || now - last < 3000 ? 0 : (int)Math.Min(Longest, (now - last + 500) / 1000 - 1);
+
+    /// How long to wait for the next second. Counted from a fixed beat, so an hour of readings is an hour and not a minute more; after a long break the beat starts anew.
+    public static int Wait(ref long due, long now) { due += 1000; if (now - due > 1000) due = now; return (int)Math.Clamp(due - now, 100, 1000); }
+
     /// Forgets all but the last few seconds, which the headline is worked out from.
     public static void Restart<T>(List<T> all) => all.RemoveRange(0, Math.Max(0, all.Count - 5));
 

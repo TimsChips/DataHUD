@@ -40,7 +40,7 @@ public sealed class Num : TextBlock
 
     public void Set(string value, string unit = "", Brush? color = null)
     {
-        _last = (value, unit, color);
+        if (_last == (value, unit, color)) return; _last = (value, unit, color);
         Apply();
     }
 

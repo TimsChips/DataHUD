@@ -13,6 +13,15 @@ public static class DriveHeat
         foreach (int what in new[] { 52, 51 }) if (DeviceIoControl(h, 0x2D1400, new[] { what, 0, 0 }, 12, o, o.Length, out int got, IntPtr.Zero) && got >= 40 && BitConverter.ToInt16(o, 12) > 0 && BitConverter.ToInt16(o, 26) is > 0 and < 125 and var t) return t;
         return null;
     }
+    /// The temperatures the drive itself calls a warning and critical, and whether it is a hard disk. Missing where it doesn't say.
+    static (double? Warn, double? Critical, bool Disk) Limits(int drive)
+    {
+        using var h = Open(@"\\.\PhysicalDrive" + drive); if (h.IsInvalid) return default; var o = new byte[512]; double? warn = null, critical = null;
+        foreach (int what in new[] { 52, 51 }) if (critical == null && DeviceIoControl(h, 0x2D1400, new[] { what, 0, 0 }, 12, o, o.Length, out int got, IntPtr.Zero) && got >= 40) { critical = BitConverter.ToInt16(o, 8) is > 0 and < 125 and var c ? c : null; warn = BitConverter.ToInt16(o, 10) is > 0 and < 125 and var w ? w : null; }
+        var seek = new byte[12]; return (warn, critical, DeviceIoControl(h, 0x2D1400, new[] { 7, 0, 0 }, 12, seek, 12, out int n, IntPtr.Zero) && n >= 9 && seek[8] != 0); // a drive that has to move something to seek
+    }
+    /// Asked once per start; drives don't change their mind.
+    public static void Learn() { var l = new Dictionary<string, (double?, double?, bool)>(); foreach (var (n, letters) in Disks()) l[string.Join(", ", letters)] = Limits(n); Logic.DriveLimits = l; }
     /// "C:" or "C:, D:" to temperature.
     public static Dictionary<string, double> All() { var r = new Dictionary<string, double>(); foreach (var (n, l) in Disks()) if (Of(n) is { } t) r[string.Join(", ", l)] = t; return r; }
     /// The number of each drive, and its letters.

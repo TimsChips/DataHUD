@@ -1,13 +1,13 @@
 using System; using System.Collections.Generic; using System.Linq;
 namespace DataHud.Reader;
 
-/// What DataHUD shows about the program in front. Slowest 1%: the average of the slowest frames, as HWiNFO64's "1% low".
+/// What DataHUD shows about the program in front. Slowest 1%: the average of the slowest frames of the last second, the same meaning as HWiNFO64's "1% low". Where FPS is high and uneven HWiNFO64 reads higher (17% at 290 FPS): it uses the same frame times but counts fewer of them. Why isn't known.
 public sealed record Rate(double Fps, double Ms, double? Low, double? Low01, double? HighMs, double? CpuMs, double? GpuMs, int Pid);
 
 /// FPS of the program in front, from quarter-second counts of the frames every program draws. When it isn't sure it gives nothing.
 public sealed class FrameRate
 {
-    public const int Window = 8, First = 4;     // quarters: a number averages 2 seconds and first shows after 1
+    public const int Window = 8, First = 4;     // quarters: a number averages 2 seconds and first shows after 1. The slowest frames are those of the last second
     sealed record Count(long Quarter, int Pid, string App, string Chain, int Frames, double Sum, double Cpu, double Gpu, float[]? Slow);
     readonly List<Count> _all = new(); int _pid; string _app = ""; long _since = long.MinValue;
 
@@ -39,7 +39,8 @@ public sealed class FrameRate
         if (fps is not (> 0 and < 2000)) return null;
         var slow = main.Where(c => c.Slow != null).SelectMany(c => c.Slow!).Where(x => x > 0).OrderByDescending(x => x).ToList(); bool known = main.All(c => c.Slow != null);
         bool Sure(int k) => known && slow.Count >= k && (k <= Drawn.Kept || main.All(c => c.Frames <= Drawn.Kept || c.Slow!.Min() <= slow[k - 1]));     // eight per quarter are kept; none of the others may have been slower than the last one used
-        double? Slowest(double part) { int k = Math.Max(1, (int)Math.Ceiling(frames * part)); return Sure(k) ? slow.Take(k).Average(x => (double)x) : null; }
+        var late = main.Where(c => c.Quarter >= quarter - First).ToList(); if (late.Sum(c => c.Frames) < 2) late = main; int recent = late.Sum(c => c.Frames); var worst = late.Where(c => c.Slow != null).SelectMany(c => c.Slow!).Where(x => x > 0).OrderByDescending(x => x).ToList();
+        double? Slowest(double part) { int k = Math.Max(1, (int)Math.Ceiling(recent * part)); return known && worst.Count >= k && (k <= Drawn.Kept || late.All(c => c.Frames <= Drawn.Kept || c.Slow!.Min() <= worst[k - 1])) ? worst.Take(k).Average(x => (double)x) : null; }
         double? one = Slowest(.01), tenth = Slowest(.001); int edge = (int)(frames * .01); double cpu = main.Sum(c => c.Cpu) / frames, gpu = main.Sum(c => c.Gpu) / frames;
         return new(fps, covered / frames, one > 0 ? 1000 / one : null, tenth > 0 ? 1000 / tenth : null, Sure(edge + 1) ? slow[edge] : null, cpu > 0 ? cpu : null, gpu > 0 ? gpu : null, main[0].Pid);
     }

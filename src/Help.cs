@@ -29,7 +29,7 @@ public sealed partial class Panel
         _helpWords.Margin = new Thickness(0, 4, 0, 0); _helpWords.LineHeight = 18;
         _helpGo.Click += (_, _) =>
         {
-            if (_helpFor == Hwinfo.State.NoCpuTemp) _ = CheckUpdates(true, null); else if (_helpFor == Hwinfo.State.Missing) _ = InstallHwinfo(); else _ = Fix(_helpFor);
+            if (_helpFor == Hwinfo.State.NoCpuTemp) _ = CheckUpdates(true, null); else if (_helpFor is Hwinfo.State.Missing or Hwinfo.State.Leftover) _ = InstallHwinfo(); else _ = Fix(_helpFor);
         };
         return _help = new Border
         {
@@ -54,7 +54,7 @@ public sealed partial class Panel
             _helpWords.Text = code switch
             {
                 HwinfoSetup.NoPermission => "Windows needs your permission first. Choose Yes when it asks.",
-                HwinfoSetup.NotInstalled => "HWiNFO64 isn't installed anymore.",
+                HwinfoSetup.NotInstalled => Hwinfo.Running ? "This HWiNFO64 runs without being installed, so DataHUD can't restart it. Right-click its icon by the clock, choose Settings, tick Shared Memory Support and choose OK. Or close it, and DataHUD offers to install it." : "HWiNFO64 isn't installed anymore.",
                 _ => was == Hwinfo.State.New ? "Something went wrong while setting it up. Try again." : "It couldn't be restarted. Right-click the HWiNFO64 icon by the clock, choose Settings, tick Shared Memory Support and choose OK."
             };
             return false;
@@ -73,7 +73,7 @@ public sealed partial class Panel
         if (_missing == 0 && _noTemp < 20) { ShowHelp(Hwinfo.State.Fine); return; }
         if (_missing is > 0 and < 5 || !IsVisible || DateTime.Now - _startedAt < TimeSpan.FromSeconds(25)) return; // it takes a while to start
         if (_helpFor != Hwinfo.State.Fine && (_missing + _noTemp) % 3 != 0) return;
-        var now = Hwinfo.Check(_missing == 0, false); if (now == Hwinfo.State.Missing) _fresh = true;
+        var now = Hwinfo.Check(_missing == 0, false); if (now is Hwinfo.State.Missing or Hwinfo.State.Leftover) _fresh = true;
         ShowHelp(_fresh && (now is Hwinfo.State.Closed or Hwinfo.State.NotSharing) ? Hwinfo.State.New : now);
     }
 
@@ -86,9 +86,10 @@ public sealed partial class Panel
             Hwinfo.State.Closed => ("HWiNFO64 isn't Running", "CPU temperature, FPS and most sensors come from it. Start it and they'll be back in a few seconds.", "Start HWiNFO64"),
             Hwinfo.State.Missing when !SensorSetup.ReadsThisCpu => ("CPU Temperature and FPS are Off", "DataHUD can't read this processor by itself. HWiNFO64 can, a free app that many people use. DataHUD installs it with Windows' own installer. Windows asks for permission once.", "Install HWiNFO64"),
             Hwinfo.State.Missing => ("HWiNFO64 isn't Installed", "CPU temperature and FPS come from this free, widely used app. DataHUD can install it with Windows' own installer. Or try DataHUD's own sensors, which are new and don't need it. Windows asks for permission once.", "Install HWiNFO64"),
+            Hwinfo.State.Leftover => ("HWiNFO64 isn't Fully Installed", "Only its program file is left on this PC, so you won't find it in Start. That happens when it is uninstalled while it runs. DataHUD can install it again with Windows' own installer. Windows asks for permission once.", "Install HWiNFO64"),
             Hwinfo.State.New => ("HWiNFO64 is Almost Ready", "DataHUD can turn on sharing and start it with Windows, minimized. Let its own installer finish first. Windows will ask for permission.", "Set Up HWiNFO64"),
             Hwinfo.State.NoCpuTemp => ("CPU Temperature is Missing", "HWiNFO64 is working but doesn't list a CPU temperature. A newer version may know your CPU.", "Check for Updates"),
-            Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it, minimized, gives you another 12. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
+            Hwinfo.State.NotSharing => ("HWiNFO64 Stopped Sharing Its Readings", "The free version does this after 12 hours. Restarting it, minimized, gives you another 12. If you close and open it yourself, sharing can stay off; this button turns it on. Windows will ask for permission, and the numbers return in a few seconds.", "Restart HWiNFO64"),
             _ => ("", "", "")
         };
         _helpTitle.Text = title; _helpWords.Text = words; _helpGo.Content = go; _helpGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _helpPage.Visibility = now == Hwinfo.State.Missing && SensorSetup.ReadsThisCpu ? Visibility.Visible : Visibility.Collapsed;

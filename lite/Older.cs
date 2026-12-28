@@ -49,6 +49,8 @@ namespace DataHUD
         public static double Show(double c) => F ? c * 1.8 + 32 : c;
         public static string Say(double c) => $"{Show(c):0} {(F ? "°F" : "°C")}";
     }
+    /// Lite lists no apps, so nothing has to be left out.
+    static class WindowsParts { public static System.Collections.Generic.IEnumerable<AppUse> Apps(this System.Collections.Generic.IEnumerable<AppUse> all) => all; }
     public record AppUse(string Name, double Cpu, double Ram, double Gpu, int Count = 1) { public string Label = Name; }
 }
 

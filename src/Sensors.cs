@@ -44,6 +44,8 @@ public static class Adapters
         }
     }
     public static string? Gateway() { InUse(); return _gateway; }
+    /// Wi-Fi or cable, of the one that leads to the internet. No names.
+    public static string Kind() { var n = InUse().FirstOrDefault(x => x.GetIPProperties().GatewayAddresses.Any(a => a.Address.ToString() == _gateway)); return n?.NetworkInterfaceType switch { NetworkInterfaceType.Wireless80211 => "Wi-Fi", NetworkInterfaceType.Ethernet => "cable", _ => "" }; }
 }
 
 public sealed class Sensors
@@ -64,7 +66,8 @@ public sealed class Sensors
         _cores = _cpu.Names.Where(i => !i.Contains("_Total")).OrderBy(i => i.Split(',').Aggregate(0, (n, x) => n * 1000 + (int.TryParse(x, out int v) ? v : 0))).ToArray();
         _idle = _disk.Names.Where(i => i != "_Total").ToArray();
         _baseMhz = Logic.BaseMhz();
-        try { if (nvidia && nvmlInit_v2() == 0) { nvmlDeviceGetHandleByIndex_v2(MainCard(), out _gpu); _gpuName = NameOf(_gpu); } }
+        System.Threading.Tasks.Task.Run(DriveHeat.Learn);
+        try { if (nvidia && nvmlInit_v2() == 0) { nvmlDeviceGetHandleByIndex_v2(MainCard(), out _gpu); _gpuName = NameOf(_gpu); Chips.Nvidia = _gpu != IntPtr.Zero; Logic.CardLimit = Logic.Card(Gives(3), Gives(1)); } }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
         if (_gpu == IntPtr.Zero) _vramTotal = LargestVram();
     }
@@ -76,12 +79,12 @@ public sealed class Sensors
         _cpu.Read(); _disk.Read(); var cores = _cores.Select(c => Pct(_cpu.Get("% Processor Time", c))).ToList();
         var s = new Sample
         {
-            Cores = cores.Select(c => c ?? 0).ToArray(),
-            CpuLoad = Pct(_cpu.Get("% Processor Utility", "_Total")),
+            Cores = cores.Any(c => c != null) ? cores.Select(c => c ?? 0).ToArray() : null, // Windows can skip a second; that is no 0%
+            CpuLoad = Pct(_cpu.Get(Logic.LoadCounter, "_Total")),
             CpuCoreMax = cores.Max(),
             CpuClock = _baseMhz > 0 ? _cpu.Get("% Processor Performance", "_Total") * _baseMhz / 100 / 1000 : null,
             DiskActive = Pct(100 - _idle.Select(i => _disk.Get("% Idle Time", i)).Min()),
-            DiskRate = _disk.Get("Disk Bytes/sec", "_Total") / 1e6,
+            DiskRate = _disk.Get("Disk Bytes/sec", "_Total") / Logic.MB,
         };
         var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
         if (GlobalMemoryStatusEx(ref m))
@@ -96,10 +99,13 @@ public sealed class Sensors
         // HWiNFO64 stays the main one while the two are compared, and after that until someone decides otherwise.
         bool there = s.HwinfoOk; var theirs = (s.CpuTemp, s.CpuPower, s.Fps, s.Drawing); HwinfoReads = s.HwinfoOk && theirs.CpuTemp != null; bool keep = KeepHwinfo && HwinfoReads; var ours = keep ? new Sample() : s;
         if (_ownPart.Fill(ours)) { if (!keep) s.HwinfoOk = true; Check?.Add(theirs.CpuTemp, theirs.CpuPower, theirs.Fps, theirs.Drawing, ours.CpuTemp, ours.CpuPower, ours.Fps, ours.Drawing); }
+        if (s.FpsLow != null) s.LowBy ??= "hwinfo";
         if (s.Drives.Count == 0) { if (_heatAt == 0 || Environment.TickCount64 - _heatAt > 10_000) { _heatAt = Environment.TickCount64; _heat = DriveHeat.All(); } foreach (var (k, v) in _heat) s.Drives[k] = v; }
         // An AMD or Intel card while HWiNFO64 is closed: Windows knows the main numbers too. Not on battery, so the card can sleep.
-        if (_gpu == IntPtr.Zero && s.GpuTemp == null && s.GpuLoad == null && !Power.OnBattery) (_windows ??= new()).Read(s);
+        // Its load always comes from Windows, which counts the busiest part as Task Manager and the list of apps do.
+        if (_gpu == IntPtr.Zero && !_resting) { _windows ??= new(); if (s.GpuTemp == null && s.GpuLoad == null && !Power.OnBattery) _windows.Read(s); else _windows.Load(s); }
         Alone = !there && s.HwinfoOk; if (Alone && _gpu != IntPtr.Zero) NvMore.Fill(s, _gpuName ?? ""); if (Alone) OwnRaw.Fill(raw, s, Chip, _gpuName ?? "", _baseMhz > 0 ? _cores.Select(c => _cpu.Get("% Processor Performance", c) * _baseMhz / 100).ToArray() : Array.Empty<double?>(), WantRaw ? _extra ??= new() : null, _gpu);
+        if (raw.Count > 0 && Bios.Last is { } start) { double b = start.Ms / 1000.0; raw.Add(new(8, "Motherboard: Last Start", Bios.Label, "s", b, b, b, b)); }
         LastRaw = raw;
         return s;
     }
@@ -138,6 +144,7 @@ public sealed class Sensors
         // 0x20 = software thermal slowdown, 0x40 = hardware thermal slowdown
         if (_fans) try { for (uint i = 0; i < 4; i++) { var fan = new Fan { Version = 12 | 1u << 24, Which = i }; if (nvmlDeviceGetFanSpeedRPM(_gpu, ref fan) != 0) break; s.GpuFan = Math.Max(s.GpuFan ?? 0, fan.Rpm); } } catch (EntryPointNotFoundException) { _fans = false; } // drivers before 2025
         if (nvmlDeviceGetCurrentClocksThrottleReasons(_gpu, out var r) == 0) s.GpuThrottle = (r & 0x60) != 0;
+        if (s.GpuLoad >= 30 && Environment.TickCount64 - _linkAt > 10_000) try { _linkAt = Environment.TickCount64; if (nvmlDeviceGetCurrPcieLinkGeneration(_gpu, out uint gen) == 0 && nvmlDeviceGetCurrPcieLinkWidth(_gpu, out uint wide) == 0) s.Link = ((int)gen, (int)wide, nvmlDeviceGetGpuMaxPcieLinkGeneration(_gpu, out uint most) == 0 ? (int)most : 0, nvmlDeviceGetMaxPcieLinkWidth(_gpu, out uint wider) == 0 ? (int)wider : 0); } catch (EntryPointNotFoundException) { _linkAt = long.MaxValue / 2; } // an old driver
     }
 
     void ReadNet(Sample s)
@@ -274,8 +281,7 @@ public sealed class Sensors
                     else if (label is "Motherboard" or "Mainboard" or "System" or "System 1" or "System1") s.BoardTemp ??= c;
                     else if (label == "Drive Temperature" && sensor.LastIndexOf('[') is var p and >= 0)
                         s.Drives[sensor[(p + 1)..].TrimEnd(']', ' ')] = c;
-                    int rank = label.StartsWith("CPU (Tctl/Tdie)", StringComparison.Ordinal) ? 0 : label.StartsWith("CPU Die (average)", StringComparison.Ordinal) ? 1
-                             : label.StartsWith("CPU Package", StringComparison.Ordinal) ? 2 : 99;
+                    int rank = Logic.CpuTempRank(label);
                     if (rank < best && val > 0) { best = rank; s.CpuTemp = c; }
                 }
                 else if (type == 3)
@@ -345,16 +351,22 @@ public sealed class Sensors
     }
     [StructLayout(LayoutKind.Sequential)] struct Util { public uint gpu, memory; }
     [StructLayout(LayoutKind.Sequential)] struct Mem { public ulong total, free, used; }
+    /// RAM in use in GB at this moment.
+    public static double? RamNow() { var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() }; return GlobalMemoryStatusEx(ref m) ? (m.ullTotalPhys - m.ullAvailPhys) / 1073741824.0 : null; }
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
     [StructLayout(LayoutKind.Sequential)] struct Mem2 { public uint version; public ulong total, reserved, free, used; }
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetMemoryInfo_v2(IntPtr d, ref Mem2 m);
     [DllImport("nvml.dll")] static extern int nvmlInit_v2();
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperatureThreshold(IntPtr d, int which, out uint t);
+    uint? Gives(int which) { try { return _gpu != IntPtr.Zero && nvmlDeviceGetTemperatureThreshold(_gpu, which, out uint t) == 0 ? t : null; } catch (EntryPointNotFoundException) { return null; } }
     [DllImport("nvml.dll")] static extern int nvmlShutdown();
     [StructLayout(LayoutKind.Sequential)] struct Fan { public uint Version, Which, Rpm; } bool _fans = true; [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeedRPM(IntPtr d, ref Fan f);
     /// HWiNFO64 isn't there, so some parts have no reading at all.
     /// Whether HWiNFO64 gave a CPU temperature just now, whether it goes first, and the comparison that runs.
     public static volatile bool HwinfoReads, KeepHwinfo; public static volatile SensorCheck? Check;
     public static bool Alone { get; private set; } static readonly string Chip = (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim();
+    long _linkAt = -60_000; [DllImport("nvml.dll")] static extern int nvmlDeviceGetCurrPcieLinkGeneration(IntPtr d, out uint v); [DllImport("nvml.dll")] static extern int nvmlDeviceGetCurrPcieLinkWidth(IntPtr d, out uint v);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetGpuMaxPcieLinkGeneration(IntPtr d, out uint v); [DllImport("nvml.dll")] static extern int nvmlDeviceGetMaxPcieLinkWidth(IntPtr d, out uint v);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetCount_v2(out uint n);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetName(IntPtr d, byte[] name, uint room);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr d);

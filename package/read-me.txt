@@ -168,7 +168,7 @@ DataHUD may not need HWiNFO64 in a later version. To find out, its own sensors a
    Own Sensors. Windows asks for permission once, for a small helper and PawnIO, a signed driver.
 2. Use your PC as usual for ten minutes, and play something if you can.
 3. You see the result. Copy Result copies it, so you can send it to the person who gave you DataHUD.
-Nothing is sent by itself. The result holds how closely the numbers matched, your processor, graphics card and versions.
+Nothing is sent by itself, unless you said yes to sharing. The result holds how closely the numbers matched, your processor, graphics card and versions.
 DataHUD goes on using HWiNFO64 afterwards. Work without HWiNFO64, in the same menu, changes that.
 
 
@@ -187,7 +187,17 @@ DataHUD only reads. It never changes your Windows settings, your files or your o
 own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
 installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
 
-Nothing about you or your PC is sent anywhere. DataHUD sends a tiny ping to 1.1.1.1, to your router and
+Nothing about you or your PC is sent anywhere, unless you say yes to Share Results. DataHUD asks that once. A no is
+final, and closing the question counts as one. If you say yes, it sends a small report at most once a day: for games
+on its list, minutes played, ping and how it was found, FPS, the size of the game's window, a steady FPS value
+(probably a cap) and GPU load; any other game is only "other game", with its ping and minutes; the result of the
+sensor test; the models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its
+sensors, and the date. Never your name, your files, an account, an address, or anything that links two reports.
+What's Sent? shows it word for word. Share Results in the right-click menu, under Settings, turns it off and deletes
+what wasn't sent yet. Reports go to a small inbox at Cloudflare, run by the maker of DataHUD. Cloudflare sees your IP
+address on the way, as with any website; the inbox doesn't save it. Reports are deleted after 12 months. A single one
+can't be deleted for you, because nothing says which is yours.
+DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
 city it answers from. If the server of a game made with Photon, such as PEAK, doesn't answer pings, DataHUD
 opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the
@@ -196,7 +206,11 @@ server's address or the ping. It looks up the server's name through your normal 
 When it starts and once a day it asks GitHub for the newest DataHUD, and,
 if you use HWiNFO64, Windows' own installer (winget) for the newest one. You can turn that off in the right-click menu.
 Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures, the busiest
-other app and which apps were busy during stutters. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
+other app and which apps were busy during stutters, with a small copy of the game's icon. To compare a session
+with earlier ones it also keeps the models of your processor and graphics card, the size of the game's window, how
+busy the graphics card was, its PCIe speed, and the versions of the graphics driver, Windows and DataHUD. No
+serial numbers. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
+DataHUD also keeps how long the motherboard took at the last few starts, to say what is usual for this PC.
 Heavy Apps are kept there too: the app's name, when it ran, how much it used and the temperatures. The Heavy Apps
 part of Sessions deletes them.
 

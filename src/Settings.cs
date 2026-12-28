@@ -23,6 +23,7 @@ public sealed class Settings
     public Layout? Layout { get; set; } // null is the standard layout
     public string? StripText { get; set; } // null follows the taskbar
     public bool TaskbarApp { get; set; } // a taskbar button like other apps have
+    public int WindowsParts { get; set; } // which cards of the Apps tab show what Windows consists of
     public string? StripStyle { get; set; } // Grouped, Line or Bare (called Compact); null is stacked
     public string? StripSpacing { get; set; } // Tight or Roomy; null is normal
     public string? Position { get; set; } // of the numbers; null is by the clock
@@ -49,6 +50,8 @@ public sealed class Settings
     public string? SensorTest { get; set; } // the comparison with HWiNFO64, see SensorTest.cs; null is not asked yet
     public bool GameHistory { get; set; } = true; // save the numbers of each game
     public List<string>? NeverSave { get; set; } // games left out of it; null is none
+    public List<string>? HiddenFacts { get; set; } // facts about the parts, under a game, that were hidden; null is none
+    public List<Bios.Start>? Starts { get; set; } // how long the motherboard took at the last few starts, see Bios.cs
     public bool Blur { get; set; }
     public List<Pinned>? Windows { get; set; } // left open; null is none
     /// What a newer version added stays in the file when an older one is run for a while.

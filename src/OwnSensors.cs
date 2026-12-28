@@ -28,7 +28,7 @@ public sealed class OwnSensors
         if (n.Frames.Count > 0)
         {
             var r = _rate.Look(n.Quarter); if (r == null && _rate.Steady(_front, n.Quarter) && _rate.Everyone(n.Quarter).FirstOrDefault(x => x.Pid == _front) is { Fps: > 0 } at && GameNames.IsGame(Name(_front))) r = new(at.Fps, 1000 / at.Fps, null, null, null, null, null, _front);     // just clicked: the FPS is known already, the slowest frames follow
-            s.Fps = r?.Fps; s.FrameMs = r?.Ms; s.FpsLow = r?.Low; s.FpsLow01 = r?.Low01; s.FrameMsHigh = r?.HighMs; s.CpuBusy = r?.CpuMs; s.GpuBusy = r?.GpuMs; s.Drawing = r == null ? null : Name(r.Pid);
+            s.Fps = r?.Fps; s.FrameMs = r?.Ms; s.FpsLow = r?.Low; s.LowBy = r?.Low == null ? null : "own"; s.FpsLow01 = r?.Low01; s.FrameMsHigh = r?.HighMs; s.CpuBusy = r?.CpuMs; s.GpuBusy = r?.GpuMs; s.Drawing = r == null ? null : Name(r.Pid);
             // Two copies of one game, as with two accounts: the one in front, or last in front, keeps the plain name, the others are "RuneLite 2" and so on.
             s.AllFps = _rate.Everyone(n.Quarter).Select(x => (x.Pid, Name: Name(x.Pid), x.Fps)).Where(x => GameNames.IsGame(x.Name) && x.Fps >= 10).GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(g => g.OrderBy(x => x.Pid == _front ? 0 : 1).ThenBy(x => x.Pid).Select((x, i) => (i == 0 ? x.Name : $"{x.Name} {i + 1}", x.Fps))).OrderByDescending(x => x.Fps).ToList();

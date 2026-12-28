@@ -13,7 +13,7 @@ namespace DataHUD;
 /// One second of what Windows keeps count of, for the charts of Inspect. Sizes are in GB, delays in ms.
 public sealed record Deep
 {
-    public double? Switches, Calls, Interrupts, Queue, User, Kernel, Dpc, Interrupt, Processes, Threads, C1, C2, C3;
+    public double? Switches, Calls, Interrupts, Queue, User, Kernel, Dpc, Interrupt, Processes, Threads, Handles, C1, C2, C3;
     public double? InUse, Modified, Standby, Free, Commit, CommitLimit, Compressed, Paged, Nonpaged, Cached, Faults, HardFaults, PagesOut, PageFile;
     public double? ReadMs, WriteMs, DiskQueue; // of the slowest drive
     public double? Resent, SegmentsIn, SegmentsOut, Open;
@@ -22,7 +22,9 @@ public sealed record Deep
 }
 
 public sealed record DriveUse(string Name, double Active, double? ReadMs, double? WriteMs, double Queue, double Reads, double Writes, double ReadRate, double WriteRate);
-public sealed record Proc(long Id, string Name, double Cpu, double Private, double InRam, double Gpu, double Vram, double Io, int Threads, int Handles, int Priority, int Count = 1, Fold Fold = Fold.Closed);
+/// Memory is what Task Manager's Processes page shows: its own memory that is in RAM. Committed can partly be in the page file, and InRam counts shared parts too.
+/// Engines: how much of each part of the graphics card it uses, for adding up an app. App is the program it belongs to; Key and Depth place a row in a list that opens.
+public sealed record Proc(long Id, string Name, double Cpu, double Memory, double Committed, double InRam, double Gpu, double Vram, double Io, int Threads, int Handles, int Priority, int Count = 1, Fold Fold = Fold.Closed, IReadOnlyDictionary<string, double>? Engines = null, long Born = 0, string App = "", AppKind Kind = AppKind.Background, string Key = "", int Depth = 0);
 /// How a row of a grouped list shows: an app that can be opened, one that is open, or one process under it.
 public enum Fold { Closed, Open, Inside }
 public sealed record Sockets(string App, int Online, int Local, int Listening);
@@ -86,8 +88,9 @@ public sealed class DeepReader
         @"\TCPv4\Segments Retransmitted/sec", @"\TCPv6\Segments Retransmitted/sec", @"\TCPv4\Segments Received/sec", @"\TCPv6\Segments Received/sec", @"\TCPv4\Segments Sent/sec", @"\TCPv6\Segments Sent/sec");
     static Pdh Gpu() => new(@"\GPU Engine(*)\Utilization Percentage", @"\GPU Process Memory(*)\Local Usage", @"\GPU Adapter Memory(*)\Shared Usage");
 
+    bool _ready; readonly Dictionary<(long, long), bool> _real = new();
     readonly double _base = Logic.BaseMhz() / 1000;
-    Dictionary<string, double> _engines = new(); Dictionary<long, double> _gpuBy = new(), _vramBy = new(); double? _shared; List<Sockets> _sockets = new(); List<Proc> _procs = new();
+    Dictionary<string, double> _engines = new(); Dictionary<long, double> _gpuBy = new(), _vramBy = new(); Dictionary<long, Dictionary<string, double>> _enginesBy = new(); double? _shared; List<Sockets> _sockets = new(); List<Proc> _procs = new();
 
     DeepLists Read(Pdh p, Pdh g, int n)
     {
@@ -103,6 +106,7 @@ public sealed class DeepReader
             Resent = Sum(@"\TCPv4\Segments Retransmitted/sec", @"\TCPv6\Segments Retransmitted/sec"), SegmentsIn = Sum(@"\TCPv4\Segments Received/sec", @"\TCPv6\Segments Received/sec"), SegmentsOut = Sum(@"\TCPv4\Segments Sent/sec", @"\TCPv6\Segments Sent/sec")
         };
         var m = new MEMORY { Length = (uint)Marshal.SizeOf<MEMORY>() }; if (GlobalMemoryStatusEx(ref m)) d.InUse = Math.Max(0, m.Total / GB - (d.Modified + d.Standby + d.Free ?? m.Free / GB));
+        var pi = new PERF { Size = (uint)Marshal.SizeOf<PERF>() }; if (GetPerformanceInfo(ref pi, pi.Size)) { d.Processes = pi.Processes; d.Threads = pi.Threads; d.Handles = pi.Handles; } // the counter for threads also counts some that have ended (about 1% more)
         var l = new DeepLists { Now = d };
 
         var speed = p.Many(Each + "% Processor Performance").Where(x => !x.name.Contains("_Total")).OrderBy(x => Place(x.name)).ToList();
@@ -115,21 +119,23 @@ public sealed class DeepReader
         foreach (var name in disk[0].Keys.Where(k => k != "_Total"))
         {
             double V(int i) => disk[i].GetValueOrDefault(name);
-            l.Drives.Add(new(DriveName(name), Math.Clamp(100 - V(0), 0, 100), V(4) > 0 ? V(1) * 1000 : null, V(5) > 0 ? V(2) * 1000 : null, V(3), V(4), V(5), V(6) / 1e6, V(7) / 1e6));
+            l.Drives.Add(new(DriveName(name), Math.Clamp(100 - V(0), 0, 100), V(4) > 0 ? V(1) * 1000 : null, V(5) > 0 ? V(2) * 1000 : null, V(3), V(4), V(5), V(6) / Logic.MB, V(7) / Logic.MB));
         }
         l.Drives.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name)); d.ReadMs = l.Drives.Max(x => x.ReadMs); d.WriteMs = l.Drives.Max(x => x.WriteMs); d.DiskQueue = l.Drives.Count > 0 ? l.Drives.Max(x => x.Queue) : null;
 
         if (n % 2 == 0) // the long lists take the most work, so every other second
         {
             g.Collect(); var all = g.Many(@"\GPU Engine(*)\Utilization Percentage"); var engine = new Dictionary<string, double>(); var by = new Dictionary<(long, string), double>();
-            foreach (var (name, v) in all) if (v > 0 && Engine(name) is { } e) { engine[e.engine] = engine.GetValueOrDefault(e.engine) + v; by[(e.pid, e.engine)] = by.GetValueOrDefault((e.pid, e.engine)) + v; }
+            foreach (var (name, v) in all) if (v > 0 && Engine(name) is { } e) { if (Chips.IsMain(name)) engine[e.engine] = engine.GetValueOrDefault(e.engine) + v; by[(e.pid, e.engine)] = by.GetValueOrDefault((e.pid, e.engine)) + v; }
             _engines = EngineKinds.ToDictionary(k => k, k => Math.Min(100, engine.Where(e => Kind(e.Key) == k).Select(e => e.Value).DefaultIfEmpty(0).Max()));
             if (all.Count == 0) _engines = new();
-            _gpuBy = by.GroupBy(x => x.Key.Item1).ToDictionary(x => x.Key, x => Math.Min(100, x.Max(e => e.Value)));
+            _gpuBy = by.Where(x => Chips.IsMain(x.Key.Item2)).GroupBy(x => x.Key.Item1).ToDictionary(x => x.Key, x => Math.Min(100, x.Max(e => e.Value)));
+            _enginesBy = by.GroupBy(x => x.Key.Item1).ToDictionary(x => x.Key, x => x.ToDictionary(e => e.Key.Item2, e => e.Value));
             // "Dedicated Usage" gives the desktop everyone's windows as well, several GB too many.
-            _vramBy = g.Many(@"\GPU Process Memory(*)\Local Usage").GroupBy(x => Pid(x.name)).ToDictionary(x => x.Key, x => x.Sum(v => v.value) / GB);
-            var shared = g.Many(@"\GPU Adapter Memory(*)\Shared Usage"); _shared = shared.Count > 0 ? shared.Sum(x => x.value) / GB : null;
-            var names = new Dictionary<long, string>(); _procs = Snapshot(names); _sockets = Connections(names);
+            _vramBy = g.Many(@"\GPU Process Memory(*)\Local Usage").Where(x => Chips.IsMain(x.name)).GroupBy(x => Pid(x.name)).ToDictionary(x => x.Key, x => x.Sum(v => v.value) / GB);
+            var shared = g.Many(@"\GPU Adapter Memory(*)\Shared Usage").Where(x => Chips.IsMain(x.name)).ToList(); _shared = shared.Count > 0 ? shared.Sum(x => x.value) / GB : null;
+            var names = new Dictionary<long, string>(); _procs = Snapshot(names); if (!_ready) { _ready = true; AppTree.Nest(_procs, null, "", (_, _) => true, x => x.Cpu, false, out _); } // once here, so .NET has it ready before the Processes tab is clicked
+            _sockets = Connections(names);
         }
         d.Engines = _engines; d.SharedVram = _shared; l.Procs = _procs; l.Sockets = _sockets; d.Open = _sockets.Sum(s => s.Online);
         d.Compressed = _procs.FirstOrDefault(x => x.Name is "Memory Compression" or "MemCompression")?.InRam;
@@ -157,26 +163,29 @@ public sealed class DeepReader
     // ---- processes ----
 
     IntPtr _buf = Marshal.AllocHGlobal(1 << 20); int _size = 1 << 20; long _time;
-    Dictionary<(long, long), long> _cpu = new(), _io = new();
+    Dictionary<(long, long), long> _cpu = new(), _io = new(); readonly AppTree _tree = new();
 
     List<Proc> Snapshot(Dictionary<long, string> names)
     {
         int st, tries = 0; while ((st = NtQuerySystemInformation(5, _buf, _size, out int need)) == unchecked((int)0xC0000004)) { if (need < 0 || need > 64 << 20 || ++tries > 10) return new(); _size = need + (1 << 18); _buf = Marshal.ReAllocHGlobal(_buf, _size); }
-        var all = new List<Proc>(); if (st != 0) return all;
+        var all = new List<Proc>(); var ties = new List<AppTree.One>(); if (st != 0) return all;
         long now = Stopwatch.GetTimestamp(); double secs = _time == 0 ? 0 : (now - _time) / (double)Stopwatch.Frequency; _time = now; var cpus = new Dictionary<(long, long), long>(); var ios = new Dictionary<(long, long), long>();
         for (var p = _buf; ;)
         {
             int next = Marshal.ReadInt32(p); long id = Marshal.ReadInt64(p, 80);
             if (id != 0)
             {
-                int len = (ushort)Marshal.ReadInt16(p, 56) / 2; string name = len > 0 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 64), len) : "System"; if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-                var key = (id, Marshal.ReadInt64(p, 32)); long cpu = Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48), io = Marshal.ReadInt64(p, 232) + Marshal.ReadInt64(p, 240); cpus[key] = cpu; ios[key] = io; names[id] = name;
-                all.Add(new(id, name, secs > 0 && _cpu.TryGetValue(key, out long was) ? (cpu - was) / 1e7 / secs / Environment.ProcessorCount * 100 : 0, Marshal.ReadInt64(p, 200) / 1073741824.0, Marshal.ReadInt64(p, 144) / 1073741824.0,
-                    _gpuBy.GetValueOrDefault(id), _vramBy.GetValueOrDefault(id), secs > 0 && _io.TryGetValue(key, out was) ? Math.Max(0, io - was) / 1e6 / secs : 0, Marshal.ReadInt32(p, 4), Marshal.ReadInt32(p, 96), Marshal.ReadInt32(p, 72)));
+                int len = (ushort)Marshal.ReadInt16(p, 56) / 2; string name = len > 0 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 64), len) : "System"; bool exe = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase); if (exe) name = name[..^4];
+                var key = (id, Marshal.ReadInt64(p, 32)); if (WindowsParts.Signed(name)) { if (!_real.TryGetValue(key, out bool real)) _real[key] = real = WindowsParts.Real(name, exe, id, Marshal.ReadInt64(p, 88), () => AppMonitor.PlaceOf(id)); if (!real) name += ".exe"; } // as on the Apps tab
+                long cpu = Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48), io = Marshal.ReadInt64(p, 232) + Marshal.ReadInt64(p, 240); cpus[key] = cpu; ios[key] = io; names[id] = name; ties.Add(new(id, key.Item2, Marshal.ReadInt64(p, 88), name));
+                all.Add(new(id, name, secs > 0 && _cpu.TryGetValue(key, out long was) ? (cpu - was) / 1e7 / secs / Environment.ProcessorCount * 100 : 0, Marshal.ReadInt64(p, 8) / 1073741824.0, Marshal.ReadInt64(p, 200) / 1073741824.0, Marshal.ReadInt64(p, 144) / 1073741824.0,
+                    _gpuBy.GetValueOrDefault(id), _vramBy.GetValueOrDefault(id), secs > 0 && _io.TryGetValue(key, out was) ? Math.Max(0, io - was) / Logic.MB / secs : 0, Marshal.ReadInt32(p, 4), Marshal.ReadInt32(p, 96), Marshal.ReadInt32(p, 72), Engines: _enginesBy.GetValueOrDefault(id), Born: key.Item2));
             }
             if (next == 0) break; p += next;
         }
-        _cpu = cpus; _io = ios; return all;
+        _cpu = cpus; _io = ios; if (_real.Count > cpus.Count + 200) foreach (var gone in _real.Keys.Where(k => !cpus.ContainsKey(k)).ToList()) _real.Remove(gone); var small = new HashSet<long>(); var apps = _tree.Sort(ties, AppTree.Windowed(small), small);
+        for (int i = 0; i < all.Count; i++) { var (app, kind) = apps[all[i].Id]; all[i] = all[i] with { App = app, Kind = kind }; }
+        return all;
     }
 
     /// The word Task Manager uses for a base priority.
@@ -231,6 +240,8 @@ public sealed class DeepReader
 
     [StructLayout(LayoutKind.Sequential)] struct MEMORY { public uint Length, Load; public ulong Total, Free, A, B, C, D, E; }
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORY m);
+    [StructLayout(LayoutKind.Sequential)] struct PERF { public uint Size; public nuint A, B, C, D, E, F, G, H, I, J; public uint Handles, Processes, Threads; }
+    [DllImport("psapi.dll")] static extern bool GetPerformanceInfo(ref PERF p, uint size);
     // Microsoft promises neither this function nor its answers, so a Windows without it leaves the list empty.
     static int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need) { try { return Ask(cls, buf, len, out need); } catch (EntryPointNotFoundException) { need = 0; return -1; } }
     [DllImport("ntdll.dll", EntryPoint = "NtQuerySystemInformation")] static extern int Ask(int cls, IntPtr buf, int len, out int need);

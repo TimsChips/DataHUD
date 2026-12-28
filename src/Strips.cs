@@ -74,8 +74,9 @@ public sealed partial class Strips
     public Strips(bool wanted, bool? overGames, bool every, ICollection<string>? off)
     {
         _wanted = wanted; _overGames = overGames; _every = every; _off = off ?? Array.Empty<string>();
-        Sync();
-        new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sync(), Dispatcher.CurrentDispatcher).Start();
+        Known(); Sync();
+        // At sign-in the taskbar can come later than DataHUD. Until there is one it is looked for more often.
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(_all.Count > 0 ? 2 : 0.25) }; timer.Tick += (_, _) => { Sync(); if (_all.Count > 0 && timer.Interval.TotalSeconds < 2) { timer.Interval = TimeSpan.FromSeconds(2); LookTimer.Change(0, -1); } }; timer.Start();
         LookTimer.Change(0, -1);
     }
 

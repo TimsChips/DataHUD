@@ -52,6 +52,7 @@ public static class Program
         string? Arg(string n) { int i = Array.IndexOf(args, n); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
         string? shot = Arg("--shot"); if (Arg("--battery") is { } pretend) Power.Pretend(pretend == "1"); // developer check
 
+        Boot.Begin(Arg("--timing"));
         if (Setup(args, Arg, shot)) return;
         _shotMode = shot != null; _fill = Array.IndexOf(args, "--fill") >= 0;
 
@@ -65,28 +66,62 @@ public static class Program
 
         // Test runs (--shot, --data, --bars) keep to themselves; a normal start replaces a copy from another folder.
         bool normal = shot == null && Arg("--data") == null && Arg("--bars") == null;
-        string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName, inst = normal ? me : me + Environment.ProcessId;
+        string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName, inst = normal ? me : Arg("--inst") ?? me + Environment.ProcessId;
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Quit"); using var iconOn = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".IconOn"); using var iconOff = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".IconOff");
         if (normal) ReplaceOtherCopies(me, quit);
 
         // Starting the app a second time just toggles the panel of the running one.
         using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, inst + ".Toggle", out bool first);
         if (!first) { signal.Set(); return; }
+        Hurry(true); Strips.LookAhead(); // where the clock and the weather are, meanwhile
 
-        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Boot.Mark("other copies"); var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         Hover.Init(); app.Resources = Hover.Style(); Theme.Use(Theme.Standard(LightTaskbar()));
         Logic.StartLimit(Arg("--cpu") ?? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "");
-        Memory.Draw(); _panel = new Panel();
-        if (double.TryParse(Arg("--height"), out var room)) _panel.Room = room;
-        _panel.Deactivated += (_, _) => { if (!_pin.Checked && !_panel.Customizing && !_panel.MenuOpen) Hide(); }; // stays open while things are being moved
-        _panel.SizeChanged += (_, _) => _panel.Place();
         WarnColors.Use(Arg("--warn")); Strip.Look(Arg("--style"), Arg("--spacing")); if (Arg("--looks") is { } looks) { Strip.Looks(looks, double.Parse(Arg("--scale") ?? "1", System.Globalization.CultureInfo.InvariantCulture), Logic.TextSize(int.TryParse(Arg("--text"), out var much) ? much : null) / 100.0); return; } if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars, Logic.TextSize(int.TryParse(Arg("--text"), out var size) ? size : null) / 100.0); return; }
+        Boot.Mark("app and theme");
         _set = Settings.Load(System.IO.Path.Combine(folder, "settings.json"));
         bool light = Arg("--light") is { } said ? said == "1" : LightTaskbar(); // developer check: --light 1 pretends Windows is in light mode
         WarnColors.Use(Arg("--warn") ?? _set.WarningColors); Theme.Cute = _set.CuteFaces || Array.IndexOf(args, "--cute") >= 0; Theme.Use(Arg("--theme") ?? _set.Theme ?? Theme.Standard(light));
+        Degrees.Use(Arg("--unit") is { } deg ? deg == "F" : _set.Fahrenheit == true); // developer check: --unit F
+        Logic.Own = Panel.Sound(_set.HeatLevels); int textSize = Logic.TextSize(int.TryParse(Arg("--text"), out var big) ? big : _set.TextSize); // developer check: --text 130
+        _set.Blur |= Array.IndexOf(args, "--blur") >= 0; _net = new NetMonitor(_set.Ping); Boot.Mark("settings");
+        string map = Arg("--map") ?? @"Global\HWiNFO_SENS_SM2";
+        var reader = new Thread(() =>
+        {
+            var sensors = new Sensors(map, Array.IndexOf(args, "--no-nvidia") < 0);
+            Boot.Mark("sensors opened"); var mon = new AppMonitor(); Boot.Mark("app monitor");
+            var apps = new List<AppUse>();
+            Thread.Sleep(FirstLook); var clock = System.Diagnostics.Stopwatch.StartNew(); long due = 0; // the first numbers need two looks; these are close together, so nobody waits a whole second
+            for (int n = 0; ; n++)
+            {
+                if (n > 0) Thread.Sleep(Reach.Wait(ref due, clock.ElapsedMilliseconds));
+                Sample s;
+                try
+                {
+                    sensors.WantRaw = _seen || _set.Layout?.NeedsRaw == true || Fresh.On; // ready before the All data tab is opened
+                    s = sensors.Read(); _net.Fill(s);
+                    if (n > 0 && (n - 1) % (_seen || _log?.Current != null ? 2 : Power.OnBattery ? 15 : 5) == 0) apps = mon.Read(true);
+                } catch (Exception) { continue; } // skip one bad second, keep running
+                Boot.Once("first reading"); if (s.CpuTemp != null) Boot.Once("first temperature read"); var a = apps; var raw = sensors.LastRaw;
+                app.Dispatcher.BeginInvoke(() => OnSample(s, a, raw));
+            }
+        }) { IsBackground = true };
+
+        // The taskbar numbers come before everything else, in their place and with dashes. The panel takes longer to make and nobody sees it yet.
+        if (shot == null)
+        {
+            Strip.Look(Arg("--style") ?? _set.StripStyle, Arg("--spacing") ?? _set.StripSpacing); _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors, FpsAlways = _set.FpsAlways };
+            ShowGameLook(); _strip.SpotOn = _set.SpotOn; _strip.TextColor = Panel.Ink(_set.StripText); _strip.Big = textSize / 100.0; _strip.Arrange(_set.Layout ?? new()); _strip.SetHidden(_set.Blur); Boot.Mark("strip made");
+            app.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded); Boot.Mark("strip painted");
+        }
+        reader.Start(); // not sooner: it loads libraries, and on a busy PC the first window then waited for it for seconds
+        Memory.Draw(); _panel = new Panel(); Boot.Mark("panel made");
+        if (double.TryParse(Arg("--height"), out var room)) _panel.Room = room;
+        _panel.Deactivated += (_, _) => { if (!_pin.Checked && !_panel.Customizing && !_panel.MenuOpen) Hide(); }; // stays open while things are being moved
+        _panel.SizeChanged += (_, _) => _panel.Place();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => app.Dispatcher.BeginInvoke(() => { if (_set.Theme == null && Arg("--theme") == null && Arg("--light") == null && Theme.Now.Name != Theme.Standard(LightTaskbar())) Theme.Use(Theme.Standard(LightTaskbar())); });
         _panel.ThemeChosen += Choose; _panel.CuteChosen += on => { Theme.Cute = _set.CuteFaces = on; _set.Save(); Theme.Use(Theme.Now.Name); }; _panel.WarnChosen += w => { WarnColors.Use(w); _set.WarningColors = WarnColors.Standard ? null : w; _set.Save(); Theme.Use(Theme.Now.Name); _strip?.TakeColors(); if (_iconLevel is { } l) SetIcon(l); };
-        Degrees.Use(Arg("--unit") is { } deg ? deg == "F" : _set.Fahrenheit == true); // developer check: --unit F
         Degrees.Changed.On(app, () => { foreach (var w in Panel.Every) w.LimitChanged(); if (_last is not { } l) return;
             _strip?.Update(l.s, l.v, l.raw); Tell(l.s, l.v); // everything at once, not at the next reading
             foreach (var w in Panel.Every.Where(w => w.IsVisible)) { w.Update(l.s, l.v, History, l.raw, true); if (w.Shown == 4) w.ShowSessions(_log); if (w.Shown == 5) w.All.Update(l.raw); } });
@@ -94,14 +129,14 @@ public static class Program
         _panel.Solid = _set.Opacity ?? 100; _panel.OpacityChosen += v => { if (_own != null) foreach (var w in _own.Open) w.Opacity = v / 100.0; int? now = v == 100 ? null : v; if (_set.Opacity == now) return; _set.Opacity = now; _set.Save(); };
         _panel.SetReach(int.TryParse(Arg("--reach"), out var far) ? far : _set.Seconds ?? Reach.Usual); _panel.ReachChosen += SpanChosen; void SpanChosen(int r) { foreach (var w in Panel.Active) w.SetReach(r); _set.Seconds = r == Reach.Usual ? null : r; _set.Save(); }
         _panel.SetView(Enum.TryParse<View>(Arg("--view") ?? _set.View, out var view) && Enum.IsDefined(view) ? view : View.Look); _panel.ViewChosen += v => { _set.View = v == View.Look ? null : v.ToString(); _set.Save(); };
+        Panel.PartsChosen = n => { _set.WindowsParts = n; _set.Save(); };
         ProcList.GroupChosen = on => { _set.GroupApps = on; _set.Save(); };
-        _net = new NetMonitor(_set.Ping);
         void Restart() { _net.Reset(); Reach.Restart(History); Fresh.Start(); }
         _panel.ReadingsReset += Restart;
-        _log = new SessionLog(folder) { Keep = _set.GameHistory }; _log.TakeNever(_set.NeverSave);
+        Boot.Mark("panel set up"); Handover.Wait(inst); _log = new SessionLog(folder) { Keep = _set.GameHistory, Facts = ThisPc.Read, Window = ThisPc.Window }; ThisPc.Hushed = _set.HiddenFacts?.ToList() ?? new(); ThisPc.Changed += () => { _set.HiddenFacts = ThisPc.Hushed.Count > 0 ? ThisPc.Hushed.ToList() : null; _set.Save(); }; _log.TakeNever(_set.NeverSave);
         void Relist() { foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }
         _log.NeverChanged += () => { _set.NeverSave = _log.Never.Count > 0 ? _log.Never.ToList() : null; _set.Save(); Relist(); };
-        _place = normal ? new() : new(System.IO.Path.Combine(folder, "place"), "none"); // test copies have a desktop of their own
+        Boot.Mark("session history"); _place = normal ? new() : new(System.IO.Path.Combine(folder, "place"), "none"); // test copies have a desktop of their own
         if (shot == null || Arg("--fun") != null)
         {
             _fun = Fun.Load(folder); if (double.TryParse(Arg("--fun"), out var crumbs)) { _fun.Crumbs = crumbs; _fun.Playing = true; } // developer check: --fun 3000
@@ -109,7 +144,7 @@ public static class Program
             _panel.Critters.Talk = who => _last is { } l ? Fun.Say(who, l.s, Random.Shared.Next()) : "Hi!";
             _panel.Critters.Poked += _ => _fun.Earn(1); _panel.Critters.Numbers = () => Strip.GameInFront() ? null : _strip?.Seen(_openOn); _panel.Googly = _fun.Uses(Fun.Googly);
         }
-        Carry.Kept? old = null;
+        Boot.Mark("fun and place"); Carry.Kept? old = null;
         if (shot == null && Carry.Load(folder) is { } kept)
         {
             History.AddRange(kept.History); Reach.Total += kept.History.Count; old = kept;
@@ -117,9 +152,9 @@ public static class Program
         if (!normal && Arg("--preview") is { } after) { var soon = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(double.Parse(after)) }; soon.Tick += (_, _) => { soon.Stop(); _strip?.Preview(); }; soon.Start(); } // developer check: how the numbers look over a game
         if (!normal && Arg("--look") is { } lookFile) app.Dispatcher.BeginInvoke(() => { PickLook(false); foreach (bool back in new[] { false, true }) { _look!.Turn(back); _look.UpdateLayout(); var b = new RenderTargetBitmap((int)(_look.ActualWidth * 2), (int)(_look.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32); b.Render((System.Windows.Media.Visual)_look.Content); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b)); using var o = System.IO.File.Create(lookFile + (back ? "2.png" : "1.png")); e.Save(o); } }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); // developer check: the window with the color wheel
         _playFile = normal ? null : Arg("--playing"); // developer check: a game counts as open while this file is there
-        if (shot == null)
+        Boot.Mark("saved charts");
+        if (_strip != null)
         {
-            Strip.Look(Arg("--style") ?? _set.StripStyle, Arg("--spacing") ?? _set.StripSpacing); _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors, FpsAlways = _set.FpsAlways };
             _strip.Clicked += s => Toggle(normal && !Strip.GameInFront(), s.Bar); // never pull focus out of a full-screen game; test copies never take it
             _strip.FixClicked += s => Fix(s, normal, Arg("--fix"));
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
@@ -127,8 +162,8 @@ public static class Program
         void Put(Spot at) { _set.Position = at == Spot.Clock ? null : at.Write(); _set.Positions = null; Placed(at); } // on every monitor
         void PutOn(string monitor, Spot at) { (_set.Positions ??= new())[monitor] = at.Write(); Placed(at); }
         void Placed(Spot at) { _set.Save(); _panel.SetSpot(at); if (_strip != null) _strip.SpotOn = _set.SpotOn; }
-        if (_strip != null) { ShowGameLook(); _strip.GameMoved += at => { _set.GameSpot = at.Write(); _set.Save(); ShowGameLook(); }; }
-        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.SpotOn = _set.SpotOn; _strip.Moved += PutOn;
+        if (_strip != null) { _strip.GameMoved += at => { _set.GameSpot = at.Write(); _set.Save(); ShowGameLook(); }; }
+        _put = Put; _panel.SetSpot(Spot.Read(_set.Position)); if (_strip != null) { _strip.Moved += PutOn;
             _strip.Crossed += (from, to, at) =>
             {
                 var off = Logic.MoveMonitor(Strips.Monitors().Select(m => m.Id).ToList(), _set.EveryMonitor, (ICollection<string>?)_set.OffMonitors ?? Array.Empty<string>(), from, to);
@@ -136,23 +171,21 @@ public static class Program
             }; } _panel.SpotChosen += Put;
         Panel.TakeTest(_set.SensorTest); Panel.TestStateChanged += x => { _set.SensorTest = x; _set.Save(); }; _panel.TestDone += words => _tray?.ShowBalloonTip(5000, "Sensor Test is Done", words, Forms.ToolTipIcon.Info);
         if (!normal && Arg("--sensor-test") is { } made) app.Dispatcher.BeginInvoke(() => _panel.PretendTest(made), System.Windows.Threading.DispatcherPriority.ApplicationIdle); // developer check
-        _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText); if (_strip != null) _strip.TextColor = _panel.TextColor;
+        _panel.TakeLevels(_set.HeatLevels); _panel.SetInk(_set.StripText);
         _panel.TextColorChanged += c => { _set.StripText = c == "" ? null : c; _set.Save(); if (_strip != null) _strip.TextColor = c; };
-        void Size(int v) { _panel.SetTextSize(v); if (_strip != null) _strip.Big = v / 100.0; }
-        Size(Logic.TextSize(int.TryParse(Arg("--text"), out var big) ? big : _set.TextSize)); _panel.TextSizeChosen += v => { Size(v); _set.TextSize = v == 100 ? null : v; _set.Save(); }; // developer check: --text 130
+        _panel.SetTextSize(textSize); _panel.TextSizeChosen += v => { _panel.SetTextSize(v); if (_strip != null) _strip.Big = v / 100.0; _set.TextSize = v == 100 ? null : v; _set.Save(); }; // developer check: --text 130
         _panel.Escaped += Hide;
-        _panel.LinksOn = _set.Links; ProcList.Grouped = _set.GroupApps; _panel.Arrange(_set.Layout); _strip?.Arrange(_set.Layout ?? new());
+        _panel.LinksOn = _set.Links; ProcList.Grouped = _set.GroupApps; Panel.PartsOpen = _set.WindowsParts; _panel.Arrange(_set.Layout);
         if (old != null && Carry.Fits(old.Shape, _panel.PeakShape)) _panel.Peaks = old.Peaks; // after Arrange: numbers the user added have peaks too
         _panel.LevelsChanged += () => { _set.HeatLevels = Logic.Own.Count > 0 ? Logic.Own : null; _set.Save(); };
         _panel.LayoutChanged += l => { _set.Layout = l; _set.Save(); _strip?.Arrange(l ?? new()); if (_own != null) foreach (var w in _own.Open) w.Arrange(l); };
         void Blur(bool on) { _set.Blur = on; _strip?.SetHidden(on); }
         if (_strip != null) _strip.ToggleClicked += () => { Blur(!_set.Blur); _set.Save(); };
-        Blur(_set.Blur || Array.IndexOf(args, "--blur") >= 0);
         if (Arg("--find") is { } find) _panel.All.Search(find);
         if (int.TryParse(Arg("--deep"), out int deep) && deep is >= 0 and < 10) _panel.SelectDeep(deep); else if (int.TryParse(Arg("--tab"), out int tab) && tab is >= 0 and < 8) _panel.Select(tab);
         _own = new OwnWindows(_panel, w => { w.ReachChosen += SpanChosen; w.ReadingsReset += Restart; w.SetReach(Reach.Seconds); }, l => { _set.Windows = l; _set.Save(); }, !normal);
         _own.Moved += Hide; app.SessionEnding += (_, _) => _own.Leaving = true;
-        BuildTray(app); _own.Restore(_set.Windows);
+        Boot.Mark("arranged"); BuildTray(app); Boot.Mark("menu and icon"); _own.Restore(_set.Windows);
         if (!normal && Arg("--feed") is { } feed) { SelfUpdate.Test(feed, Arg("--test-root"), Arg("--test-key"), folder); if (Array.IndexOf(args, "--update-now") >= 0) _ = _panel.UpdateNow(); if (Array.IndexOf(args, "--switch-now") >= 0) _ = _panel.SwitchNow(true, new Installer(Arg("--test-root"), Arg("--test-key")).Lite); } // developer check
         if (Rescue.Reopened) _panel.SayReopened(Rescue.FileIn(folder));
         if (!normal && Arg("--crash") is { } crash && !(crash == "once" && Rescue.Reopened))
@@ -161,8 +194,9 @@ public static class Program
             Rescue.Break(crash, app.Dispatcher);
         }
 
+        bool leaving = false, again = false; app.Exit += (_, _) => leaving = true;
         foreach (var (asked, on) in new[] { (iconOn, true), (iconOff, false) }) ThreadPool.RegisterWaitForSingleObject(asked, (_, _) => app.Dispatcher.BeginInvoke(() => _iconLine.Checked = on), null, -1, false); // from Setup's last page
-        ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(() => Toggle(true)), null, -1, false);
+        var opened = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => { if (leaving) again = true; else app.Dispatcher.BeginInvoke(() => { if (leaving) again = true; else Toggle(true); }); }, null, -1, false);
 
         ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => Leave(app)), null, -1, true);
         if (normal) RefreshAutostart();
@@ -184,29 +218,6 @@ public static class Program
             return IntPtr.Zero;
         });
         RegisterHotKey(hwnd, 1, 0x4003, 0x53); // Ctrl+Alt+S, no repeat
-
-        string map = Arg("--map") ?? @"Global\HWiNFO_SENS_SM2";
-        new Thread(() =>
-        {
-            var sensors = new Sensors(map, Array.IndexOf(args, "--no-nvidia") < 0);
-            var mon = new AppMonitor();
-            var apps = new List<AppUse>();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            for (int n = 0; ; n++)
-            {
-                Thread.Sleep((int)Math.Clamp(1000 - clock.ElapsedMilliseconds, 100, 1000));
-                clock.Restart();
-                Sample s;
-                try
-                {
-                    sensors.WantRaw = _seen || _set.Layout?.NeedsRaw == true || Fresh.On; // ready before the All data tab is opened
-                    s = sensors.Read(); _net.Fill(s);
-                    if (n % (_seen || _log.Current != null ? 2 : Power.OnBattery ? 15 : 5) == 0) apps = mon.Read(true);
-                } catch (Exception) { continue; } // skip one bad second, keep running
-                var a = apps; var raw = sensors.LastRaw;
-                app.Dispatcher.BeginInvoke(() => OnSample(s, a, raw));
-            }
-        }) { IsBackground = true }.Start();
 
         if (shot != null)
         {
@@ -248,22 +259,40 @@ public static class Program
             };
             t.Start();
         }
-        app.Run();
-        if (shot == null) { _log.Finish(); _log.Work.Finish(); _fun?.Save(); Carry.Save(folder, History, _panel.PeakShape, _panel.Peaks); }
-        _tray.Visible = false; _tray.Dispose();
+        app.Dispatcher.BeginInvoke(() => Boot.Mark("idle"), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Bios.Before = _set.Starts ?? new(); Bios.Found = s => app.Dispatcher.BeginInvoke(() => { if (Bios.With(_set.Starts, s) is { } l) { Bios.Before = _set.Starts = l; _set.Save(); } });
+        System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ => Bios.Look());
+        System.Threading.Tasks.Task.Delay(15_000).ContinueWith(_ => app.Dispatcher.BeginInvoke(() => Hurry(false))); // also when nothing could be read
+        _shared = new(folder); _panel.TakeShared(_shared, () => { lock (_log.Past) return _log.Past.ToList(); }); if (Arg("--data") != null && Arg("--inbox") is { } fake) Share.Address = fake; // tests only: a pretend inbox on this PC
+        _ready = true; app.Run(); Boot.Mark("leaving");
+        // From here on a new start is a new copy, which waits until this one has saved. Before, it only told this one to open its panel, and nothing came.
+        using var saving = Handover.Hold(inst); opened.Unregister(null); again |= signal.WaitOne(0); signal.Dispose();
+        if (shot == null) { _log.Finish(); _log.Work.Finish(); _shared?.Save(true); _fun?.Save(); Carry.Save(folder, History, _panel.PeakShape, _panel.Peaks); }
+        Boot.Mark("saved"); _tray.Visible = false; _tray.Dispose(); Boot.Mark("gone"); Boot.Save();
+        if (again && shot == null) { saving.Dispose(); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false })?.Dispose(); } // someone opened it again in that moment
     }
 
-    static (Sample s, Verdict v, List<Raw> raw)? _last;
+    static (Sample s, Verdict v, List<Raw> raw)? _last; static long _at;
     static void Tell(Sample s, Verdict v)
     {
         static string T(double? t) => t is { } x ? Degrees.Say(x) : "N/A";
         _tray.Text = Logic.TrayText($"{v.Title}\nCPU {T(s.CpuTemp)}, GPU {T(s.GpuTemp)}" + (s.Fps is { } f ? $", {f:0} FPS" : ""));
     }
+    static GamePings? _shared; static bool _ready, _hurried; const int FirstLook = 300;
+    /// A little ahead of other programs until the first numbers are there. On a PC that is busy with something else they took 5 to 8 seconds.
+    static void Hurry(bool on)
+    {
+        if (on == _hurried) return; _hurried = on;
+        try { using var me = System.Diagnostics.Process.GetCurrentProcess(); if (on ? me.PriorityClass == System.Diagnostics.ProcessPriorityClass.Normal : me.PriorityClass == System.Diagnostics.ProcessPriorityClass.AboveNormal) me.PriorityClass = on ? System.Diagnostics.ProcessPriorityClass.AboveNormal : System.Diagnostics.ProcessPriorityClass.Normal; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
     static void OnSample(Sample s, List<AppUse> apps, List<Raw> raw)
     {
+        if (!_ready) { System.Windows.Application.Current.Dispatcher.BeginInvoke(() => OnSample(s, apps, raw), System.Windows.Threading.DispatcherPriority.ApplicationIdle); return; } // the panel isn't there yet
+        Boot.Once("first numbers"); Hurry(false);
         if (Sensors.Alone && !Fresh.On) Fresh.Start(); // nobody else counts the lowest and highest then
         Fresh.Apply(raw);
-        if (apps.MaxBy(a => a.Cpu) is { Cpu: >= 1 } top) (s.App, s.AppCpu) = (top.Label, top.Cpu);
+        if (apps.Apps().MaxBy(a => a.Cpu) is { Cpu: >= 1 } top) (s.App, s.AppCpu) = (top.Label, top.Cpu);
         if (_fill && s.HwinfoOk) // developer check: a made-up hour before the first real second
         {
             _fill = false; var rnd = new Random(1);
@@ -276,10 +305,12 @@ public static class Program
             }
         }
         if (Logic.TakeLimit(s.CpuTempLimit)) foreach (var w in Panel.Active) w.LimitChanged();
+        // While the PC slept nothing was read. Those seconds stay empty, so "5 minutes ago" on a chart is true.
+        long at = Waking.Clock(); int missed = Reach.Missed(_at, at); _at = at; for (int i = 0; i < missed; i++) History.Add(new Sample());
         History.Add(s);
-        Reach.Total++; if (History.Count > Reach.Longest) History.RemoveAt(0);
+        Reach.Total += missed + 1; if (History.Count > Reach.Longest) History.RemoveRange(0, History.Count - Reach.Longest);
         var v = Logic.Blame(Logic.Judge(History.TakeLast(5).ToList()), apps);
-        Panel.KeepDeep(History.Count); var all = Panel.Active.ToList(); var open = all.Where(p => p.IsVisible).ToList();
+        Panel.KeepDeep(History.Count, missed); var all = Panel.Active.ToList(); var open = all.Where(p => p.IsVisible).ToList();
         _seen = open.Count > 0;
         foreach (var p in open)
         {
@@ -301,6 +332,7 @@ public static class Program
         _net.Games = Logic.ToPing(_games, _played, s.GamePing != null ? s.ServerOf : "");
         bool game = Strip.GameInFront(); _panel.Scene.Paused = (game || Power.OnBattery) && !_shotMode; // on battery a moving theme stands still
         if (!_shotMode) { _log.Add(s, v, front, DateTime.Now, apps, game); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || _played.Contains(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
+        if (!_shotMode) { _shared?.Add(s, front); if (Reach.Total % 60 == 0) _shared?.Mail(s.InGame, _log.Past); }
         if (_playFile is { } play) OwnWindows.Pretend = System.IO.File.Exists(play) ? ("Pretend", "Pretend") : (null, "nothing");
         _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
         if (_strip != null) _strip.Dark = _set.DarkInGames && _watch.On;
@@ -565,10 +597,12 @@ public static class Program
         var own = new Forms.ToolStripMenuItem("Work without HWiNFO64") { ToolTipText = "Adds DataHUD Sensors, a small helper that reads CPU temperature, power and FPS.\nFans, RAM and motherboard temperatures only come from HWiNFO64." }; sub.Add(own);
         own.Click += (_, _) => { Open(); if (SensorSetup.Here && Sensors.KeepHwinfo) _panel.UseOwn(); else if (SensorSetup.Here) _panel.AskSensorsOff(); else _ = _panel.TurnOnSensors(); }; menu.Opening += (_, _) => own.Checked = SensorSetup.Here && !Sensors.KeepHwinfo;
         sub.Add(new Forms.ToolStripMenuItem("Test DataHUD's Own Sensors", null, (_, _) => { Open(); _panel.AskTest(); }) { ToolTipText = "Compares them with HWiNFO64 on this PC for ten minutes. You see the result first, and nothing is sent." });
+        var share = new Forms.ToolStripMenuItem("Share Results") { ToolTipText = "Sends your game stats and PC parts now and then, never your name or files.\nTurning it off deletes what wasn't sent yet." }; share.Click += (_, _) => { if (_shared is { Sharing: true }) _shared.Set(false); else { Open(); _panel.AskSharing(); } };
+        var what = new Forms.ToolStripMenuItem("What's Sent?", null, (_, _) => { Open(); _panel.ShowSent(); }); sub.Add(share); sub.Add(what); menu.Opening += (_, _) => { share.Checked = _shared?.Sharing == true; share.Visible = what.Visible = Share.Offered; };
         sub.Add(Option("Check for Updates at Start", _set.CheckUpdates, x => _set.CheckUpdates = x));
         Line();
         sub.Add(Option("Overheating Alert", _set.AlertHot, x => _set.AlertHot = x, "A Windows notification when something stays too hot for 10 seconds. At most one every 5 minutes."));
-        var keep = Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures and playing time of each game on this PC, for the Sessions tab. Other apps that work your PC hard are saved there too, under Heavy Apps.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."); sub.Add(keep); _log.KeepAsked += x => keep.Checked = x;
+        var keep = Option("Save Game History", _set.GameHistory, x => { _set.GameHistory = x; _log.Keep = x; foreach (var w in Panel.Active) if (w.Shown == 4) w.ShowSessions(_log); }, "Saves FPS, temperatures, playing time and the models of your parts for each game on this PC, for the Sessions tab. Other apps that work your PC hard are saved there too, under Heavy Apps.\nOnly numbers: no video, sound or screenshots. Turning it off keeps what is already saved."); sub.Add(keep); _log.KeepAsked += x => keep.Checked = x;
         sub.Add(Option("Show Ping", _set.Ping, x => { _set.Ping = x; _net.Enabled = x; }, "In a game, the taskbar shows the ping to the game's own server.\nIf a game's ping can't be read, as in Valorant and many other shooters, it says how your internet is doing instead: Stable, Slow, Spikes, Drops or Offline.\nWhile pings get lost or jump around, it says PING LOSS or PING SPIKES."));
         sub.Add(Option("Show Links to Windows Settings", _set.Links, x => { _set.Links = x; foreach (var w in Panel.Active) w.LinksOn = x; }));
         sub = items; Line();

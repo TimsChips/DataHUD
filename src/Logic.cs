@@ -18,6 +18,8 @@ public record Sample
     public double? Room, RoomTotal; // GB: what programs can still ask for, RAM and page file together
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
+    public string? LowBy; // who measured the FPS: "hwinfo" or "own"
+    public string Way = ""; public int WaySent, WayLost, WayMoves; // how the game's ping was found, for GamePings.cs
     public string Server = "", ServerOf = "", PingCity = ""; // what GamePing measures, and the game it belongs to
     public bool Hosting; // that game runs its match on this PC
     public double[] Guests = System.Array.Empty<double>(); // and the players' ping to it, if the game writes that down
@@ -26,6 +28,7 @@ public record Sample
     public NetStats? Net; public NetHealth? NetHealth, GameHealth, RouterHealth; // the last minute
     public bool PingOn;
     public bool HwinfoOk;
+    public (int Gen, int Lanes, int Most, int MostLanes)? Link; // the PCIe connection of an NVIDIA card, only now and then
     public double[]? Cores; // load of each CPU thread
     public string? Drawing; // the program the frame rate belongs to
     public List<(string Name, double Fps)>? AllFps; // every game that draws, from the own reader
@@ -40,10 +43,27 @@ public record Verdict(Level Level, string Title, string Detail)
 {
     /// How hot the hottest main part is: 0 cool, 1 warm, 2 hot, 3 overheating, and everything between.
     public double Heat { get; init; }
+    /// What holds the PC back right now. Warm and hot don't, so then it is what lies under them.
+    public string Held { get => field ?? Title; init; }
 }
 
 public static class Logic
 {
+    /// How CPU load is counted, everywhere: the share of the time the processor was busy, as Task Manager on current Windows 11 and HWiNFO64's "Total CPU Usage" do. Task Manager on older Windows still counts boost.
+    /// "% Processor Utility" also counts boost, so it reads higher and can pass 100%. DataHUD used that up to 1.2.3.
+    public const string LoadCounter = "% Processor Time";
+    /// Saved with every game, so numbers counted in another way are never compared. Games from before have none.
+    public const int LoadWay = 2;
+    /// A megabyte as Windows counts it, in Task Manager and Explorer.
+    public const double MB = 1048576;
+
+    /// HWiNFO64 lists up to a dozen CPU temperatures. This picks the main one: Tctl/Tdie on AMD, Package on Intel. Both follow the hottest spot, and the processor slows itself down by them, so the heat warnings need them.
+    /// Ryzen Master is said to be closer to CPU Die (average), a few degrees lower; AMD doesn't say. Lower goes first, 99 is none of them.
+    /// Not used: CCD and single cores (part of the chip), Core Max on newer chips, and the socket sensor on the motherboard, which is slow and reads lower.
+    public static int CpuTempRank(string label) =>
+        label.StartsWith("CPU (Tctl/Tdie)", System.StringComparison.Ordinal) ? 0 : label.StartsWith("CPU (Tdie)", System.StringComparison.Ordinal) ? 1 : label.StartsWith("CPU Die (average)", System.StringComparison.Ordinal) ? 2
+        : label.StartsWith("CPU Package", System.StringComparison.Ordinal) ? 3 : label == "Core Max" ? 4 : 99;
+
     /// What was going on in one reading, in the order of the event lanes. The limits follow the same rules as the headline.
     public static Level[] Events(Sample s)
     {
@@ -168,8 +188,28 @@ public static class Logic
         }
         if (!s.Played || s.ServerOf == "") return (ms is { } i ? $"{i:0}" : "–", h.Bad ? Notice(h) : "PING", $"Game ping: no game open\n{net}{more}\n\nIn a game, this becomes the game's ping.\nIf a game hides it, you see how your internet is doing, such as Stable.", h.Bad);
         if (s.Hosting) return (h.Word == "" ? "–" : h.Word, "HOST", $"Game ping: none, your PC is the server\n{(s.Guests.Length == 0 ? "" : $"{(s.Guests.Length == 1 ? "Player's" : "Players'")} ping to you: {string.Join(", ", s.Guests.Select(p => $"{p:0}"))} ms\n")}{net}{more}\n\n• You have no delay\n• Others connect over your internet\n• {(h.Bad ? "They probably notice this too" : "Stable means your side is fine")}", h.Bad);
-        return (h.Word == "" ? "–" : h.Word, "NET", $"Game ping: not shown\n{net}{more}\n\n{s.ServerOf} doesn't share its ping, or you play alone or at a friend's.\nSo this is your internet.{(h.Word == "Stable" ? " Stable is good." : "")}", h.Bad);
+        return (h.Word == "" ? "–" : h.Word, "NET", $"Game ping: not shown\n{net}{more}\n\n{NoServer(s.ServerOf)}{(h.Word == "" || h.Bad ? "" : $"\n{h.Word} is about your internet, not the game.")}", h.Bad);
     }
+
+    /// Why a game has no ping, as far as DataHUD knows. By the program's name; the second part is the game's own.
+    enum Play { Alone, Found, Hides }
+    static readonly Dictionary<string, (string Name, Play Is)> Known = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Without any online play of their own. Only games where that is certain.
+        ["TESV"] = ("Skyrim", Play.Alone), ["SkyrimSE"] = ("Skyrim", Play.Alone), ["SkyrimVR"] = ("Skyrim VR", Play.Alone), ["Oblivion"] = ("Oblivion", Play.Alone), ["Fallout3"] = ("Fallout 3", Play.Alone), ["FalloutNV"] = ("Fallout: New Vegas", Play.Alone), ["Fallout4"] = ("Fallout 4", Play.Alone), ["Starfield"] = ("Starfield", Play.Alone),
+        ["witcher3"] = ("The Witcher 3", Play.Alone), ["Cyberpunk2077"] = ("Cyberpunk 2077", Play.Alone), ["HogwartsLegacy"] = ("Hogwarts Legacy", Play.Alone), ["hollow_knight"] = ("Hollow Knight", Play.Alone), ["Hollow Knight Silksong"] = ("Hollow Knight: Silksong", Play.Alone), ["Hades"] = ("Hades", Play.Alone), ["Hades2"] = ("Hades II", Play.Alone), ["Balatro"] = ("Balatro", Play.Alone),
+        // Their server is found during a match, so without one there is most likely no match.
+        ["RocketLeague"] = ("Rocket League", Play.Found), ["FortniteClient-Win64-Shipping"] = ("Fortnite", Play.Found), ["EscapeFromTarkov"] = ("Escape from Tarkov", Play.Found), ["valheim"] = ("Valheim", Play.Found), ["enshrouded"] = ("Enshrouded", Play.Found), ["SlayTheSpire2"] = ("Slay the Spire 2", Play.Found), ["League of Legends"] = ("League of Legends", Play.Found),
+        // Online, but no other program can see where.
+        ["VALORANT-Win64-Shipping"] = ("Valorant", Play.Hides), ["Marvel-Win64-Shipping"] = ("Marvel Rivals", Play.Hides), ["r5apex"] = ("Apex Legends", Play.Hides), ["r5apex_dx12"] = ("Apex Legends", Play.Hides), ["cs2"] = ("Counter-Strike 2", Play.Hides), ["Overwatch"] = ("Overwatch", Play.Hides),
+    };
+    /// Never says for certain that someone plays alone when it is only likely.
+    public static string NoServer(string game) => !Known.TryGetValue(game, out var k) ? "No game server found. You may be playing alone,\nor the game doesn't show its server." : k.Is switch
+    {
+        Play.Alone => $"{k.Name} is a single-player game,\nso there's no server to ping.",
+        Play.Hides => $"{k.Name} keeps its server hidden from other programs.\nThe game itself may show your ping.",
+        _ => k.Name == "Rocket League" ? "No match server right now. You're probably\nin Free Play, training or a menu." : $"No {k.Name} server right now. You're probably\nin a menu or playing alone.",
+    };
     public const string Offline = "Offline";
     static string Notice(NetHealth h) => h.Word == "Spikes" ? "PING SPIKES" : "PING LOSS";
     static string Trouble(NetHealth h) => h.Word == "Down" ? "No answer in the last few seconds." : h.Word == "Drops" ? $"{h.Lost} of the last {h.Of} pings got lost, so games can freeze or jump." : $"{h.Spikes} of the last {h.Of} pings were slow, so games can stutter.";
@@ -418,7 +458,7 @@ public static class Logic
     public static bool Newer(string a, string b) => Version.TryParse(Short(a), out var x) && Version.TryParse(Short(b), out var y) && x > y;
 
     /// Sessions saved by older versions have "Is" and "Its" capitalized.
-    public static string Tidy(string? title) => (title ?? "").Replace(" Is ", " is ").Replace(" Its ", " its ");
+    public static string Tidy(string? title) => (title ?? "").Replace(" Is ", " is ").Replace(" Its ", " its ").Replace("GPU at Full Power", GpuFull);
 
     /// The temperature where this CPU slows itself down. The levels below are counted back from it.
     public static double CpuLimit = 95;
@@ -474,11 +514,22 @@ public static class Logic
 
     public static Levels Automatic(string part) => part switch
     {
-        // Someone who sets a lower limit in the BIOS runs right at it on purpose; that is not overheating.
-        "CPU" => new(Math.Max(CpuLimit, _usual) - 15, Math.Max(CpuLimit, _usual) - 3), "GPU" => new(78, 84), "GPU Hot Spot" or "Video Memory" => new(95, 105), "RAM" => new(65, 80), "Motherboard" => new(70, 85), _ => new(70, 80)
+        // A processor may run at its limit: AMD calls that normal under full load, and it slows down to stay there. Only above it something is wrong.
+        // Someone who sets a lower limit in the BIOS runs right at it on purpose. The card's own limit where NVIDIA tells it.
+        "CPU" => new(Math.Max(CpuLimit, _usual) - 15, Math.Max(CpuLimit, _usual) + Over), "GPU" => CardLimit is { } card ? new(card - 10, card) : new(78, 84), "GPU Hot Spot" or "Video Memory" => new(95, 105), "RAM" => new(65, 80), "Motherboard" => new(70, 85), _ => new(70, 80)
     };
-    /// Levels for a part; every "Drive X:" shares the ones for Drives.
-    public static Levels LevelsFor(string part) { if (part.StartsWith("Drive ", StringComparison.Ordinal)) part = "Drives"; return Own.TryGetValue(part, out var l) && Sane(l.Warm, l.Hot) ? l : Automatic(part); }
+    /// Readings swing a degree or two around the limit.
+    const double Over = 3;
+    /// The highest temperature the graphics card is made for, from its driver. Null when it doesn't say.
+    public static double? CardLimit; public static double? Card(uint? most, uint? slows) => most is >= 70 and <= 110 ? most : slows is >= 72 and <= 112 ? slows - 2 : null;
+    /// What each drive says about itself, and whether it is a hard disk, by its letters.
+    public static Dictionary<string, (double? Warn, double? Critical, bool Disk)> DriveLimits = new();
+    static Levels ForDrive(string letters)
+    {
+        DriveLimits.TryGetValue(letters, out var d); double hot = d.Warn is >= 45 and <= 110 ? d.Warn.Value : d.Critical is >= 50 and <= 115 ? d.Critical.Value - 5 : d.Disk ? 60 : 80; return new(hot - 10, hot);
+    }
+    /// Levels for a part. A drive has its own, unless someone set one for all drives.
+    public static Levels LevelsFor(string part) { if (part.StartsWith("Drive ", StringComparison.Ordinal)) { if (Own.TryGetValue("Drives", out var all) && Sane(all.Warm, all.Hot)) return all; return ForDrive(part[6..]); } if (part.StartsWith("Drive ", StringComparison.Ordinal)) part = "Drives"; return Own.TryGetValue(part, out var l) && Sane(l.Warm, l.Hot) ? l : Automatic(part); }
     public static bool Sane(double warm, double hot) => warm >= 30 && hot <= 120 && hot - warm >= 2;
 
     public static double CpuWarm => LevelsFor("CPU").Warm;
@@ -493,7 +544,8 @@ public static class Logic
     {
         if (cpu.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return 100;
         if (System.Text.RegularExpressions.Regex.IsMatch(cpu, @"\b7\d{3}X3D")) return 89;
-        return System.Text.RegularExpressions.Regex.IsMatch(cpu, @"Ryzen \d 5\d{3}(X|XT|X3D|G|GT|GE)?\b") ? 90 : 95;
+        if (System.Text.RegularExpressions.Regex.IsMatch(cpu, @"Ryzen \d (PRO )?(5600XT?|5\d{3}G[TE]?)\b")) return 95; // unlike the rest of the desktop 5000s
+        return System.Text.RegularExpressions.Regex.IsMatch(cpu, @"Ryzen \d 5\d{3}(X|XT|X3D)?\b") ? 90 : 95;
     }
 
     /// Every part has a warm level and an overheating level; "running hot" starts halfway between them.
@@ -506,9 +558,9 @@ public static class Logic
     /// Names the app behind a CPU or RAM warning.
     public static Verdict Blame(Verdict v, IReadOnlyList<AppUse> apps)
     {
-        if (apps.Count == 0) return v;
+        apps = apps.Apps().ToList(); if (apps.Count == 0) return v;
         if (v.Title == "CPU at its Limit" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } c) return v with { Detail = $"Busiest app: {Name(c)}, {c.Cpu:0}% of the CPU." };
-        if (v.Title is "CPU is Running Warm" or "CPU is Running Hot" or "CPU is Overheating" or "CPU is Throttling" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } h)
+        if (v.Title is "CPU is Running Warm" or "CPU is Running Hot" or "CPU is Overheating" or "CPU is Throttling" or AtLimit && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } h)
             return v with { Detail = $"{v.Detail} Busiest app: {Name(h)}, {h.Cpu:0}%." };
         if (v.Title == "Almost Out of Memory" && apps.MaxBy(a => a.Ram) is { } m) return v with { Detail = $"Close some apps to make room. Biggest: {Name(m)}, {m.Ram:0.0} GB." };
         if (v.Title == "RAM is Nearly Full" && apps.MaxBy(a => a.Ram) is { } r) return v with { Detail = $"Biggest app: {Name(r)}, {r.Ram:0.0} GB." };
@@ -547,13 +599,19 @@ public static class Logic
         // Without HWiNFO there is no CPU temperature, so "running smoothly" would be a guess.
         if (v.Level is Level.Good or Level.Info && s.Count >= 5 && s.All(x => !x.HwinfoOk && x.CpuTemp == null)) v = new(Level.Warn, "Some Readings are Missing", "HWiNFO64 isn't sharing its sensors.");
         double heat = v.Level == Level.Hot ? 3 : Math.Max(HeatOf(Avg(s.Select(x => x.CpuTemp)), CpuWarm, CpuHot), Math.Max(HeatOf(Avg(s.Select(x => x.GpuTemp)), GpuWarm, GpuHot), HeatOf(Avg(s.Select(x => x.GpuMemTemp)), VramWarm, VramHot)));
-        return v with { Heat = heat };
+        return v with { Heat = heat, Held = v.Title.Contains("is Running ") ? Decide(s, false).Title : v.Title };
     }
 
     /// Windows has hardly anything left to hand out. A program that asks for more then can close by itself, also while some RAM is still free.
     public static bool Tight(Sample s) => s.Room is { } room && s.RoomTotal is > 0 and var all && room < Math.Max(1, all * 0.03);
 
-    static Verdict Decide(IReadOnlyList<Sample> s)
+    public const string AtLimit = "CPU at its Temperature Limit", GpuFull = "GPU at its Limit";
+    static double? _base; static double BaseGhz => _base ??= BaseMhz() / 1000;
+    /// At its limit although it hardly works, or so slow that it falls below its normal speed: then the cooler isn't doing its job.
+    public static string? BadCooling(double load, double? ghz, double normal) => load < 25 ? "although it isn't working hard" : load >= 50 && ghz is > 0 && normal > 0 && ghz < normal * 0.9 ? "and slower than its normal speed" : null;
+
+    /// heat: also say when something is only warm or hot. Without it, what holds the PC back is found under that.
+    static Verdict Decide(IReadOnlyList<Sample> s, bool heat = true)
     {
         if (s.Count == 0) return new(Level.Good, "Starting Up", "Collecting the first readings.");
         double? A(Func<Sample, double?> f) => Avg(s.Select(f));
@@ -568,23 +626,25 @@ public static class Logic
             return new(Level.Hot, "CPU is Throttling", "Slowing itself down to cool off.");
         if (s.Count(x => x.GpuThrottle) >= half)
             return new(Level.Hot, "GPU is Throttling", "Slowing itself down to cool off.");
-        if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, "+ (cpuT < CpuLimit ? "close to" : "at") + $" its limit of {LimitText}.");
+        if (cpuT >= CpuHot) return new(Level.Hot, "CPU is Overheating", Own.ContainsKey("CPU") ? $"{Degrees.Say(cpuT.Value)}, past the {Degrees.Say(CpuHot)} you set." : $"{Degrees.Say(cpuT.Value)}, above its limit of {LimitText}. Check its cooler.");
+        bool atLimit = cpuT >= CpuLimit - 1; if (atLimit && BadCooling(cpu, A(x => x.CpuClock), BaseGhz) is { } bad) return new(Level.Hot, "CPU is Overheating", $"{Degrees.Say(cpuT!.Value)}, {bad}. Check its cooler.");
         if (gpuT >= GpuHot) return new(Level.Hot, "GPU is Overheating", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
         if (A(x => x.GpuMemTemp) >= VramHot) return new(Level.Hot, "Video Memory is Overheating", "Check the graphics card's airflow.");
         if (s.Count(Tight) >= half) return new(Level.High, "Almost Out of Memory", "Close some apps to make room.");
-        if (cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");
-        if (gpuT >= Halfway(GpuWarm, GpuHot)) return new(Level.High, "GPU is Running Hot", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
-        foreach (var d in s[^1].Drives.Keys)
-            if (A(x => x.Drives.TryGetValue(d, out var t) ? t : null) >= DriveHot)
+        if (atLimit) return new(CpuLimit < _usual - Over ? Level.Warn : Level.High, AtLimit, $"{Degrees.Say(cpuT!.Value)}, as hot as it is made to run. It slows down a little to stay there.");
+        if (heat && cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");
+        if (heat && gpuT >= Halfway(GpuWarm, GpuHot)) return new(Level.High, "GPU is Running Hot", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
+        if (heat) foreach (var d in s[^1].Drives.Keys)
+            if (A(x => x.Drives.TryGetValue(d, out var t) ? t : null) >= LevelsFor("Drive " + d).Hot)
                 return new(Level.High, $"Drive {d} is Running Hot", "It may slow down to cool off. Check its heatsink and airflow.");
         if (vram >= 95) return new(Level.Warn, "Video Memory is Full", "Lower texture quality to avoid stutter.");
         if (ram >= 92) return new(Level.Warn, "RAM is Nearly Full", "Close some apps to avoid stutter.");
-        if (gpu >= 93 || (gpu >= 60 && busy >= 90)) return new(Level.Info, "GPU at Full Power", "Normal in games. Lower the graphics settings for more FPS.");
+        if (gpu >= 93 || (gpu >= 60 && busy >= 90)) return new(Level.Info, GpuFull, s.Any(x => x.InGame) ? "Normal in games. Lower the graphics settings for more FPS." : "The graphics card is fully busy.");
         if (cpu >= 90 || (core >= 90 && gpu >= 25))
-            return new(Level.Warn, "CPU at its Limit", "The graphics card is waiting on the processor.");
+            return new(Level.Warn, "CPU at its Limit", gpu >= 25 && s.Any(x => x.InGame) ? "The graphics card is waiting on the processor." : "The processor is fully busy.");
         if (disk >= 95) return new(Level.Warn, "Drive at its Limit", "A drive is constantly busy, so loading will be slow.");
-        if (cpuT >= CpuWarm) return new(Level.Warn, "CPU is Running Warm", $"{Degrees.Say(cpuT.Value)}. Fine for now.");
-        if (gpuT >= GpuWarm) return new(Level.Warn, "GPU is Running Warm", $"{Degrees.Say(gpuT.Value)}. Fine for now.");
+        if (heat && cpuT >= CpuWarm) return new(Level.Warn, "CPU is Running Warm", $"{Degrees.Say(cpuT.Value)}. Fine for now.");
+        if (heat && gpuT >= GpuWarm) return new(Level.Warn, "GPU is Running Warm", $"{Degrees.Say(gpuT.Value)}. Fine for now.");
         if (s[^1].Loss >= 3) return new(Level.Warn, "Unstable Connection", $"{s[^1].Loss:0}% of pings lost in the last 5 minutes.");
         return new(Level.Good, "Running Smoothly", cpuT == null ? "CPU temperature is not being read." : "Temperatures are fine.");
     }

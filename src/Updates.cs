@@ -41,7 +41,8 @@ public sealed partial class Panel
     // ---- updates ----
 
     readonly TextBlock _newTitle = T("", 13, Text, true), _newWords = T("", 12.5, Theme.Words);
-    readonly Button _newGo = SmallButton(""), _newSkip = SmallButton("");
+    readonly Button _newGo = SmallButton(""), _newSkip = SmallButton(""), _newAlso = SmallButton("");
+    readonly ScrollViewer _newRoll = new() { MaxHeight = 400, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; // only a long report scrolls
     Border _new = null!;
     Action? _go, _skip;
     bool _updating;
@@ -49,22 +50,25 @@ public sealed partial class Panel
 
     Border BuildUpdates()
     {
-        _newWords.Margin = new Thickness(0, 4, 0, 0); _newWords.LineHeight = 18; _newGo.Background = Theme.Button; _newGo.Margin = _newSkip.Margin = new Thickness(0, 0, 8, 0);
+        _newRoll.Content = _newWords; _newWords.Margin = new Thickness(0, 4, 0, 0); _newWords.LineHeight = 18; _newGo.Background = Theme.Button; _newGo.Margin = _newSkip.Margin = _newAlso.Margin = new Thickness(0, 0, 8, 0); _newAlso.Click += (_, _) => _also?.Invoke();
         _newGo.Click += (_, _) => _go?.Invoke(); _newSkip.Click += (_, _) => _skip?.Invoke();
         return _new = new Border
         {
             Visibility = Visibility.Collapsed, BorderBrush = Theme.Frame, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(13, 10, 13, 11), Margin = new Thickness(0, 12, 0, 0),
-            Child = new StackPanel { Children = { _newTitle, _newWords, new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0), Children = { _newGo, _newSkip } } } }
+            Child = new StackPanel { Children = { _newTitle, _newRoll, new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0), Children = { _newGo, _newAlso, _newSkip } } } }
         };
     }
 
-    void Say(string title, string words, string go = "", Action? onGo = null, string skip = "OK", Action? onSkip = null)
+    void Say(string title, string words, string go = "", Action? onGo = null, string skip = "OK", Action? onSkip = null, string also = "", Action? onAlso = null)
     {
         void Close() => _new.Visibility = Visibility.Collapsed;
         _newTitle.Text = title; _newWords.Text = words; _newGo.Content = go; _newSkip.Content = skip; _go = onGo; _skip = onSkip ?? Close;
         _newGo.Visibility = go == "" ? Visibility.Collapsed : Visibility.Visible; _newSkip.Visibility = skip == "" ? Visibility.Collapsed : Visibility.Visible;
+        if (BarStyle is { } bar) _newRoll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar; _newRoll.ScrollToTop();
+        _newGo.Background = Theme.Button; _newGo.MinWidth = _newAlso.MinWidth = 0; _newAlso.Content = also; _also = onAlso; _newAlso.Visibility = also == "" ? Visibility.Collapsed : Visibility.Visible;
         _new.Visibility = Visibility.Visible;
     }
+    Action? _also;
     /// Waits in the panel until it is opened next.
     public void SayReopened(string file) => Say("DataHUD Reopened Itself", "It ran into a problem and closed, so it started again. If this keeps happening, send the error file to the person who gave you DataHUD.",
         System.IO.File.Exists(file) ? "Show Error File" : "", () => Rescue.Show(file));

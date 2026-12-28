@@ -46,6 +46,9 @@ public static class Device
         if (!name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) return version;
         string d = new(version.Where(char.IsDigit).ToArray()); return d.Length < 5 ? version : $"{d[^5..^2]}.{d[^2..]}";
     }
+    /// Room on a drive, as Explorer counts it, which cuts off instead of rounding. That is about 7 to 9% less than what the drive was sold as.
+    public static string Space(double bytes) { double g = bytes / 1024 / Logic.MB; bool t = g >= 1000; double v = t ? g / 1024 : g, k = v >= 100 ? 1 : v >= 10 ? 10 : 100; return (Math.Floor(v * k) / k).ToString(k == 1 ? "0" : k == 10 ? "0.0" : "0.00") + (t ? " TB" : " GB"); }
+    /// A drive, as it says on the box.
     public static string Size(double bytes) => bytes >= 1e12 ? $"{bytes / 1e12:0.##} TB" : $"{bytes / 1e9:0} GB";
     static string Maker(string s) => s.StartsWith("ASUSTeK", StringComparison.Ordinal) ? "ASUS" : s.StartsWith("Micro-Star", StringComparison.Ordinal) ? "MSI" : s.StartsWith("Gigabyte", StringComparison.OrdinalIgnoreCase) ? "Gigabyte" : s;
 
@@ -62,6 +65,7 @@ public static class Device
         foreach (var c in Ask("root\\cimv2", "SELECT Manufacturer, Model FROM Win32_ComputerSystem")) { string m = Get(c, "Model"); if (Real(m)) r.Add(("Model", $"{Maker(Get(c, "Manufacturer"))} {m}")); }
         foreach (var b in Ask("root\\cimv2", "SELECT Manufacturer, Product FROM Win32_BaseBoard")) { string p = Get(b, "Product"); if (Real(p)) r.Add(("Motherboard", $"{Maker(Get(b, "Manufacturer"))} {p}")); }
         foreach (var b in Ask("root\\cimv2", "SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS")) r.Add(("BIOS", With(Get(b, "SMBIOSBIOSVersion"), Day(Get(b, "ReleaseDate")))));
+        Bios.Look(); if (Bios.Last is { } start) r.Add((Bios.Label, Bios.Text(start)));
         const string key = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
         string V(string n) => Microsoft.Win32.Registry.GetValue(key, n, "")?.ToString() ?? "";
         foreach (var o in Ask("root\\cimv2", "SELECT Caption, InstallDate FROM Win32_OperatingSystem"))
@@ -161,7 +165,7 @@ public static class Device
         foreach (var (id, name, about) in disks.OrderBy(d => letters.TryGetValue(d.id, out var l) ? l.Min() : "~"))
         {
             var mine = letters.GetValueOrDefault(id) ?? new(); r.Add((mine.Count > 0 ? "Drive " + string.Join(" ", mine.Order().Select(l => l + ":")) : "Drive", name)); r.Add(("", about));
-            foreach (var l in mine.Order()) try { var v = new DriveInfo(l); if (v.IsReady) r.Add(("", (mine.Count > 1 ? l + ": " : "") + $"{Size(v.AvailableFreeSpace)} free of {Size(v.TotalSize)}" + Life(raw, l))); } catch (IOException) { }
+            foreach (var l in mine.Order()) try { var v = new DriveInfo(l); if (v.IsReady) r.Add(("", (mine.Count > 1 ? l + ": " : "") + $"{Space(v.AvailableFreeSpace)} free of {Space(v.TotalSize)}" + Life(raw, l))); } catch (IOException) { }
         }
         return new("Drives", r);
     }
@@ -278,7 +282,7 @@ public sealed partial class Panel
             }
             foreach (var (label, value) in part.Rows)
             {
-                var row = Cols(new[] { 104.0, 0 }, T(label, 12.5, Dim), T(value, 12.5, label == "" ? Dim : Text)); row.Margin = new Thickness(0, label == "" ? 0 : 2, 0, 2); if (part.Title == "Memory" && label == "Speed") row.ToolTip = "Fast RAM needs a BIOS setting to reach its full speed, called XMP, EXPO or DOCP. A BIOS reset turns it off. Some processors, or four sticks, also run it slower."; s.Children.Add(row);
+                var row = Cols(new[] { 104.0, 0 }, T(label, 12.5, Dim), T(value, 12.5, label == "" ? Dim : Text)); row.Margin = new Thickness(0, label == "" ? 0 : 2, 0, 2); if (part.Title == "Memory" && label == "Speed") row.ToolTip = "Fast RAM needs a BIOS setting to reach its full speed, called XMP, EXPO or DOCP. A BIOS reset turns it off. Some processors, or four sticks, also run it slower."; if (label == Bios.Label) row.ToolTip = Bios.Tip(); s.Children.Add(row);
             }
             _device.Children.Add(new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 9), Margin = new Thickness(0, 0, 0, 8), Child = s });
         }

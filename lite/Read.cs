@@ -25,7 +25,7 @@ sealed class Reader
         Logic.StartLimit(Microsoft.Win32.Registry.GetValue(Cpu, "ProcessorNameString", "") as string ?? "");
         if (Perf.PdhOpenQuery(null, IntPtr.Zero, out _query) == 0)
         {
-            Perf.PdhAddEnglishCounter(_query, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out _util);
+            Perf.PdhAddEnglishCounter(_query, @"\Processor Information(_Total)\" + Logic.LoadCounter, IntPtr.Zero, out _util);
             Perf.PdhAddEnglishCounter(_query, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _perf);
             Perf.PdhCollectQueryData(_query);
         }
@@ -87,7 +87,7 @@ sealed class Reader
                     v.ReadArray(off + (long)i * size, b, 0, 316); uint type = BitConverter.ToUInt32(b, 0), si = BitConverter.ToUInt32(b, 4); if (type == 0) continue;
                     string label = Text(b, 12, 128), sensor = si < sCount ? names[si] : ""; double val = BitConverter.ToDouble(b, 284);
                     void Keep(string key, bool over = false) { if (over || !_found.ContainsKey(key)) { var n = new byte[132]; Array.Copy(b, 8, n, 0, 132); _found[key] = (i, n); } }
-                    if (type == 1 && val > 0) { int rank = label.StartsWith("CPU (Tctl/Tdie)", StringComparison.Ordinal) ? 0 : label.StartsWith("CPU Die (average)", StringComparison.Ordinal) ? 1 : label.StartsWith("CPU Package", StringComparison.Ordinal) ? 2 : 99; if (rank < best) { best = rank; Keep("cpu", true); } else if (label == "GPU Temperature" && Logic.IsGpu(sensor)) Keep("gpu"); }
+                    if (type == 1 && val > 0) { int rank = Logic.CpuTempRank(label); if (rank < best) { best = rank; Keep("cpu", true); } else if (label == "GPU Temperature" && Logic.IsGpu(sensor)) Keep("gpu"); }
                     else if (label.StartsWith("Framerate", StringComparison.OrdinalIgnoreCase)) { if (label.Contains("0.1% low", StringComparison.OrdinalIgnoreCase)) { } else if (label.Contains("1% low", StringComparison.OrdinalIgnoreCase)) Keep("low"); else if (!label.Contains('%')) { Keep("fps"); _drawing = si; } }
                     else if (label.Contains("Thermal Throttling") && !Logic.IsGpu(sensor)) Keep("slow" + i);
                 }

@@ -56,6 +56,7 @@ public sealed partial class Panel
     void Rest(string title, LiveList list, int least, Brush? key = null, UIElement? right = null)
     {
         var card = DeepCardOf(title, out var body, key, right); var head = body.Children[0]; body.Children.Remove(head); DockPanel.SetDock(head, Dock.Top);
+        if (Tips.For(title, title) is { } tip && ((DockPanel)head).Children.OfType<TextBlock>().FirstOrDefault() is { } words) Hover.Add(words, words, tip, title + "/" + title);
         card.Child = new DockPanel { Children = { head, new Leftover(list, 30 + least * 23) } }; _lists.Add((_making, list)); _deepPages[_making].Children.Add(card);
     }
     /// Asks for a little room and takes what it gets, so a long list never makes the panel taller.
@@ -190,7 +191,7 @@ public sealed partial class Panel
         var d1 = DeepCardOf("Drives", out a); var drives = new Table(a, new[] { 0.0, 62, 62, 54, 60 }, new[] { "Drive", "Read", "Write", "Queue", "IOPS" }, "Waiting for the first readings.");
         OnShow(x => drives.Fill(x.L?.Drives.Take(5).Select(v => new[] { v.Name, Ms(v.ReadMs), Ms(v.WriteMs), v.Queue.ToString("0"), (v.Reads + v.Writes).ToString("#,0") }).ToList() ?? new()));
         var t1 = DeepCardOf("Totals", out b);
-        Fact(b, "Processes", x => Say(x.Now?.Processes, "#,0", "")); Fact(b, "Threads", x => Say(x.Now?.Threads, "#,0", "")); Fact(b, "Handles", x => Say(x.L?.Procs.Sum(p => (double)p.Handles), "#,0", "")); Fact(b, "Open Connections", x => Say(x.Now?.Open, "0", ""));
+        Fact(b, "Processes", x => Say(x.Now?.Processes, "#,0", "")); Fact(b, "Threads", x => Say(x.Now?.Threads, "#,0", "")); Fact(b, "Handles", x => Say(x.Now?.Handles, "#,0", "")); Fact(b, "Open Connections", x => Say(x.Now?.Open, "0", ""));
         Pair(d1, t1);
         BuildEvents(6, false);
     }
@@ -262,7 +263,7 @@ public sealed partial class Panel
         Fact(a, "Compressed", x => Size(x.Now?.Compressed)); Fact(a, "System Cache", x => Size(x.Now?.Cached)); Fact(a, "Paged Pool", x => Size(x.Now?.Paged)); Fact(a, "Nonpaged Pool", x => Size(x.Now?.Nonpaged));
         var hw = DeepCardOf("Memory Hardware", out b, RamC);
         Fact(b, "Speed", _ => RamFacts.Last is { Speed: > 0 } r ? ($"{r.Speed}", "MT/s") : ("–", "")); Fact(b, "Slots Used", _ => RamFacts.Last is { } r ? ($"{r.Used} of {r.Slots}", "") : ("–", "")); Fact(b, "Type", _ => RamFacts.Last is { } r ? ($"{r.Kind} {r.Form}".Trim(), "") : ("–", "")); Fact(b, "Hardware Reserved", _ => RamFacts.Last is { ReservedMB: > 0 } r ? ($"{r.ReservedMB:0}", "MB") : ("–", "")); Fact(b, "Timings", _ => (Timings(), "")); Fact(b, "Command Rate", _ => Hw("Command Rate") is { } r ? ($"{r.Now:0}T", "") : ("–", "")); Fact(b, "Temperature", x => Say(x.S.RamTemp, "0", "°C")); Pair(pool, hw);
-        TopList("Memory by Process", RamC, 8, "Private", "Working Set", "Handles");
+        TopList("Memory by Process", RamC, 8, "Memory", "Committed", "Working Set", "Handles");
     }
     string Timings() { var t = new[] { "Tcas", "Trcd", "Trp", "Tras" }.Select(l => Hw(l)?.Now).ToList(); return t.All(v => v > 0) ? string.Join("-", t.Select(v => v!.Value.ToString("0"))) : "–"; }
 
@@ -278,7 +279,7 @@ public sealed partial class Panel
         OnShow(_ =>
         {
             if (DateTime.Now - asked < TimeSpan.FromSeconds(30)) return; asked = DateTime.Now; // can wake a sleeping drive, so not every second, and not on this thread
-            Task.Run(() => System.IO.DriveInfo.GetDrives().Where(d => d.DriveType == System.IO.DriveType.Fixed).Select(d => { try { return !d.IsReady ? null : new[] { d.Name[..2] + (d.VolumeLabel == "" ? "" : "  " + d.VolumeLabel), d.DriveFormat, Device.Size(d.TotalSize), Device.Size(d.AvailableFreeSpace), $"{100 - 100.0 * d.AvailableFreeSpace / Math.Max(1, d.TotalSize):0}%" }; } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return null; } }).Where(r => r != null).Take(8).ToList())
+            Task.Run(() => System.IO.DriveInfo.GetDrives().Where(d => d.DriveType == System.IO.DriveType.Fixed).Select(d => { try { return !d.IsReady ? null : new[] { d.Name[..2] + (d.VolumeLabel == "" ? "" : "  " + d.VolumeLabel), d.DriveFormat, Device.Space(d.TotalSize), Device.Space(d.AvailableFreeSpace), $"{100 - 100.0 * d.AvailableFreeSpace / Math.Max(1, d.TotalSize):0}%" }; } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return null; } }).Where(r => r != null).Take(8).ToList())
                 .ContinueWith(r => { if (r.IsCompletedSuccessfully) s.Fill(r.Result!); }, TaskScheduler.FromCurrentSynchronizationContext());
         });
         TopList("Reading and Writing by Process", null, 8, "I/O MB/s", "CPU");
@@ -380,7 +381,7 @@ public sealed partial class Panel
         if (Showing == View.Inspect) _deviceView.Visibility = _deepTab == DeepDevice ? Visibility.Visible : Visibility.Hidden;
         for (int i = 0; i < DeepNames.Length; i++)
         {
-            bool on = i == _deepTab; if (_deepRolls[i] is { } p) p.Visibility = on ? Visibility.Visible : Visibility.Hidden;
+            bool on = i == _deepTab; if (_deepRolls[i] is { } p) Pages.Place(p, on ? Visibility.Visible : Visibility.Hidden);
             _deepTabs[i].Foreground = on && _section == Section.Cards ? Text : Dim; _deepTabs[i].Background = on && _section == Section.Cards ? Raised : System.Windows.Media.Brushes.Transparent;
         }
         _procList.Visibility = _deepTab == DeepProcs ? Visibility.Visible : Visibility.Hidden;
@@ -390,10 +391,10 @@ public sealed partial class Panel
     static void Wake() => Reader.On = Every.Any(p => p.IsVisible && p.Showing == View.Inspect);
 
     /// Called every second. While Inspect is closed the seconds stay empty, so the charts keep their time.
-    public static void KeepDeep(int count)
+    public static void KeepDeep(int count, int missed = 0)
     {
         Wake();
-        _deepLog.Add(Reader.On ? Reader.Last?.Now : null);
+        for (; missed > 0; missed--) _deepLog.Add(null); _deepLog.Add(Reader.On ? Reader.Last?.Now : null);
         if (_deepLog.Count > count) _deepLog.RemoveRange(0, _deepLog.Count - count); while (_deepLog.Count < count) _deepLog.Insert(0, null);
     }
 

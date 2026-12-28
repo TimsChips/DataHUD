@@ -118,8 +118,9 @@ public sealed class SensorCheck
     string Summary()
     {
         var all = new[] { (Name: "CPU temperature", Is: Temp, Long: Jumpy), (Name: "CPU power", Is: Power, Long: Power.How != By.One), (Name: "FPS", Is: Fps, Long: Fps.How != By.One) }; string List(IEnumerable<string> x) => string.Join(", ", x.DefaultIfEmpty("none"));
-        return $"Failed: {(Silent ? "CPU temperature" : List(all.Where(x => x.Is.Match == false).Select(x => x.Name)))}\r\nCompared over 30 seconds: {List(all.Where(x => x.Is.Count > 0 && x.Long).Select(x => x.Name))}\r\n";
+        return $"Not compared: slowest 1%\r\nFailed: {(Silent ? "CPU temperature" : List(all.Where(x => x.Is.Match == false).Select(x => x.Name)))}\r\nCompared over 30 seconds: {List(all.Where(x => x.Is.Count > 0 && x.Long).Select(x => x.Name))}\r\n";
     }
+    public string[] LongParts() => new[] { ("temp", Temp.Count > 0 && Jumpy), ("power", Power.Count > 0 && Power.How != By.One), ("fps", Fps.Count > 0 && Fps.How != By.One) }.Where(x => x.Item2).Select(x => x.Item1).ToArray();
     public string Text(string pc) { var t = Temp; return "DataHUD sensor test: " + (Match switch { true => "matches HWiNFO64", false => "does NOT match HWiNFO64", _ => "too few readings" }) + "\r\n" + (Silent ? "DataHUD Sensors gave no temperature\r\n" : "") + string.Join("\r\n", Lines()) + "\r\n" + Summary() + FormattableString.Invariant($"{t.Count} comparisons, {t.Low:0} to {t.High:0} °C\r\n") + pc; }
 }
 
@@ -147,8 +148,8 @@ public sealed partial class Panel
         if (Sensors.Check != null) { ShowTest(); return; }
         if (!Sensors.HwinfoReads) { Say("The Test Needs HWiNFO64", "It compares DataHUD's own sensors with HWiNFO64, so HWiNFO64 has to be running and sharing its readings."); return; }
         if (!SensorSetup.ReadsThisCpu) { Say("Not for This Processor", "DataHUD's own sensors read AMD Ryzen from 2017 on and Intel Core."); return; }
-        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far one AMD PC and one Intel PC match in temperature and power. A second Intel PC matched in temperature only." + (SensorSetup.Outdated ? $"\nIt first updates DataHUD Sensors from {SensorSetup.Version?.Split('+')[0]} to {SensorSetup.Newest}. Windows asks for permission once." : SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
-            "Start Test", () => _ = StartTest(), "No Thanks", () => { _new.Visibility = Visibility.Collapsed; if (TestState == null) SetTest("no"); });
+        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far one AMD PC and two Intel PCs match in temperature and power. FPS fits on the two where it was compared." + (SensorSetup.Outdated ? $"\nIt first updates DataHUD Sensors from {SensorSetup.Version?.Split('+')[0]} to {SensorSetup.Newest}. Windows asks for permission once." : SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
+            "Start Test", () => _ = StartTest(), "No Thanks", () => { _new.Visibility = Visibility.Collapsed; if (TestState == null) SetTest("no"); else if (TestState == "again") SetTest("kept"); }); // either way it doesn't ask again by itself
     }
     async System.Threading.Tasks.Task StartTest()
     {
@@ -169,7 +170,7 @@ public sealed partial class Panel
     public void WatchTest()
     {
         if (Sensors.Check is not { } c) return; bool waited = c.Waiting; c.Tick(Sensors.HwinfoReads); if (c.Waiting != waited && _newTitle.Text is ("Comparing with HWiNFO64" or "The Test is Waiting")) ShowTest(); if (!c.Done) { if (IsVisible && c.Looks % 20 == 0 && _newTitle.Text == "Comparing with HWiNFO64") ShowTest(); return; }
-        Sensors.Check = null; _result = c; SetTest(AfterTestState(TestState, "kept")); ShowResult(); TestDone?.Invoke(c.Match == true ? "It matches HWiNFO64. Open DataHUD to see how close." : "Open DataHUD to see the result.");
+        Sensors.Check = null; _result = c; _shared?.Tested(c); SetTest(AfterTestState(TestState, "kept")); ShowResult(); TestDone?.Invoke(c.Match == true ? "It matches HWiNFO64. Open DataHUD to see how close." : "Open DataHUD to see the result.");
     }
     void ShowResult()
     {

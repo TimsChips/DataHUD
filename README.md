@@ -51,7 +51,7 @@ We are testing **DataHUD Sensors**, a small part that reads them without HWiNFO6
 2. Choose Yes when Windows asks for permission. Use your PC as usual for ten minutes, and play something if you can.
 3. You see how close the two are. **Copy Result** copies it, so you can send it to the person who gave you DataHUD or [post it here](https://github.com/TimsChips/DataHUD/issues/new/choose).
 
-**Nothing is sent by itself.** The result holds how closely the numbers matched, your processor, graphics card, and the versions of Windows and DataHUD. DataHUD goes on using HWiNFO64 afterwards, unless you choose **Work without HWiNFO64**.
+**Nothing is sent by itself,** unless you said yes to [sharing](#sharing-results). The result holds how closely the numbers matched, your processor, graphics card, and the versions of Windows and DataHUD. DataHUD goes on using HWiNFO64 afterwards, unless you choose **Work without HWiNFO64**.
 
 ### Results So Far
 
@@ -69,21 +69,21 @@ We are testing **DataHUD Sensors**, a small part that reads them without HWiNFO6
 
 Over the six hours, the average temperature differed by about 0.01 °C and the average power by less than 0.1%.
 
-**Two Intel PCs have taken the ten-minute test. One matched, one did not.**
+**Two Intel PCs have taken the ten-minute test, and both match.**
 
 - **Core i7-13700KF: temperature and power matched.** Over 300 comparisons, every average of 30 seconds was within 4 °C and within 15%, and the overall averages were 0.6 °C and 0.2% apart. FPS was not compared, because HWiNFO64 was watching another program. An earlier version of the test, which compared single readings, had said no: only 38% of temperatures were within 2 °C.
-- **Core i7-10700K: temperature matched, power and FPS did not.** Its power readings were within 10% in 84% of 299 comparisons, and the test asks for 85%. FPS was within 5% in 78%, and the test asks for 90%. The averages were 0.4% and 0.7% apart.
+- **Core i7-10700K: temperature, power and FPS matched.** Over 301 comparisons, every average of 30 seconds was within 4 °C, and power was within 10% in 98% of them. The overall averages were 0.0 °C and 0.2% apart. FPS jumped a lot, so it was scored with wider limits: every average of 30 seconds was within 10%, and the overall averages were 0.3% apart. That is a good sign, not an exact match. An earlier version of the test had said no for power and FPS.
 
-Some processors jump so fast that two programs never catch the same moment, so the test compares averages of 30 seconds there. Up to 1.2.2 it did so only above a certain amount of jumping, and the second PC may have been just below it. From 1.2.3 on it also does so when single readings differ but the average fits, with closer limits. That PC has not repeated the test yet, so it still counts as not matching.
+Some processors jump so fast that two programs never catch the same moment, so the test compares averages of 30 seconds there. Since 1.2.3 it also does so when single readings differ but the average fits, with closer limits.
 
 **Most of the difference on the first PC seems to be timing.** The sensors tested here read once a second and HWiNFO64 every two seconds, and under heavy, changing load the temperature moves in between. In a separate eight-hour test that read the same sensor four times a second, 98.6% of temperatures were within 0.5 °C and 97.0% of power readings within 2%.
 
-**The limits of this test:** the PC has a Ryzen 7 9800X3D, a GeForce RTX 5080 and Windows 11, and only two other PCs have sent a result so far (see above). Both programs read the same sensor in the processor, so this shows that DataHUD reads it the way HWiNFO64 does, not how exact the sensor is. The two games, Rocket League and Overwatch, ran at a steady 144 FPS most of the time, which is easy to match. Slowest 1% reads about 3 FPS lower than HWiNFO64. If a number looks wrong on your PC, [tell us](https://github.com/TimsChips/DataHUD/issues/new/choose).
+**The limits of this test:** the PC has a Ryzen 7 9800X3D, a GeForce RTX 5080 and Windows 11, and only two other PCs have sent a result so far (see above). Both programs read the same sensor in the processor, so this shows that DataHUD reads it the way HWiNFO64 does, not how exact the sensor is. The two games, Rocket League and Overwatch, ran at a steady 144 FPS most of the time, which is easy to match. Slowest 1% read about 3 FPS lower than HWiNFO64 in these capped games. In Rocket League without a cap, at 294 FPS on average, it read much lower: 185 against 233, and 193 with the way it is counted now. Both use the same frames, but HWiNFO64 counts fewer of them; we don't know why. So DataHUD never compares the two with each other. If a number looks wrong on your PC, [tell us](https://github.com/TimsChips/DataHUD/issues/new/choose).
 
 | DataHUD Sensors on | CPU temperature and power | FPS |
 |---|---|---|
 | **AMD Ryzen, 2017 and newer** | Yes, tried on one | Yes |
-| **Intel Core** | Being tested: of two PCs, one matched, the other in temperature only | One PC, averages fit, single readings did not |
+| **Intel Core** | Being tested: both PCs so far matched | One PC, matched with wide limits |
 | **Older processors, Snapdragon** | Only with HWiNFO64 | Not tried |
 
 Graphics cards: everything for NVIDIA except the hot spot of the RTX 50 series. AMD and Intel cards show temperature, load, speed and memory, but no power or fan speed.
@@ -238,9 +238,25 @@ The pictures show a real PC with made-up readings and games.
 
 **DataHUD only reads. It never changes your Windows settings, your files or your other programs.** It writes only its own things: its program folder, its settings and game history in `Documents\DataHUD`, and its entries under Startup Apps and Installed Apps. It installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
 
-Your readings and game history stay on your PC. The game history holds each game's name, when you played, FPS, temperatures, the busiest other app and which apps were busy during stutters. Heavy Apps holds the app's name, when it ran, what it used and the temperatures. You can turn both off or delete them. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. If the server of a Photon game doesn't answer pings, DataHUD opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the last router before it. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
+Your readings and game history stay on your PC. The one exception is [Share Results](#sharing-results), a small report that is only sent if you say yes to it. The game history holds each game's name, when you played, FPS, temperatures, the busiest other app and which apps were busy during stutters, with a small copy of the game's icon. To compare a session with earlier ones, it also holds the models of your processor and graphics card, the size of the game's window, how busy the graphics card was, its PCIe speed, and the versions of the graphics driver, Windows and DataHUD. No serial numbers. If you say yes to sharing results (below), what waits to be sent is kept here too, and deleted when you turn it off. DataHUD also keeps how long the motherboard took at the last few starts, to say what is usual for this PC. Heavy Apps holds the app's name, when it ran, what it used and the temperatures. You can turn both off or delete them. To find a game's server, DataHUD reads the game's own log and keeps nothing from it but the server's address or the ping. DataHUD pings 1.1.1.1, your router and the server your game is connected to, to measure your connection, and asks 1.1.1.1 which city it answers from. If the server of a Photon game doesn't answer pings, DataHUD opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the last router before it. It looks up the name of the game's server through your normal internet name service (DNS). It also asks GitHub and winget for new versions. Both can be turned off in the right-click menu.
 
 DataHUD doesn't touch your games: it doesn't read their memory, add anything to them or press keys. HWiNFO64 supplies FPS and uses a driver of its own. DataHUD Sensors, if you try it, counts frames the way Windows itself reports them (Intel's PresentMon) and reads the processor through a driver, PawnIO. An anti-cheat has the last word: FACEIT blocked an older PawnIO, and the version used here was not tried with it. If you want no doubt, close them while you play.
+
+### Sharing Results
+
+**Off unless you say yes to one small question.** It comes once, the first time you open the panel after an install or an update. A no is final, and closing it counts as one. Until you say yes, nothing for it is written down or sent.
+
+If you say yes, DataHUD sends a small report at most once a day, at a random time and not during a game:
+
+- **Games on [DataHUD's own list](src/Titles.cs):** the name, minutes played, how the ping was found, what the taskbar said, how high the ping was, lost pings and how often the server changed. If DataHUD's own sensors measured them: average FPS, slowest 1%, the size of the game's window, a steady FPS value (probably a cap) and GPU load. Any other game is only "other game", with its ping and minutes.
+- **The result of the sensor test,** if you take it.
+- **Your PC:** the models of processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and DataHUD Sensors, and the date.
+
+**What it never holds:** your name, the PC's name, your files, an account, an address, a server's name, or anything that links two reports. Numbers are rounded. A rare processor and graphics card together can still stand out.
+
+**What's Sent?** shows the next report word for word, or an example before you say yes. **Share Results** in the right-click menu, under Settings, turns it off at once and deletes what wasn't sent yet.
+
+**Where it goes:** to a small inbox at Cloudflare, run by the maker of DataHUD. As with any website, Cloudflare sees your IP address on the way. The inbox doesn't read, save or log it, and doesn't store when a report arrived. Reports are deleted after 12 months; copies in the database's history last up to 7 more days. Because nothing links a report to you, a single one can't be found and deleted for you. If anything is published, it is totals over several reports.
 
 ## Build It
 

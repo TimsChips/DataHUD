@@ -55,17 +55,20 @@ static partial class Program
         _strips = new(_set); _strips.Opened += s => Open(s.Bar, s.Pixels); _strips.MenuWanted += s => Menu(s.Pixels); _strips.Toggled += () => { _set.Hidden = !_set.Hidden; _set.Save(); Show(); }; _strips.Fixed += () => _ = Fix();
         _tray = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath), Text = "DataHUD Lite", Visible = _normal }; _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) OpenFirst(); else if (e.Button == MouseButtons.Right) Menu(null); };
         string map = Arg("--map") ?? "Global\\HWiNFO_SENS_SM2"; if (Arg("--feed") is { } feed) Updater.Test(feed, new[] { "--test-root", Arg("--test-root")!, "--test-key", Arg("--test-key")!, "--data", data });
-        var loop = new Thread(() => { _read = new(map); int turn = 0; while (true) { var t = Stopwatch.StartNew(); Thread.Sleep(1000); try { var s = _read.Read(); _ping.Fill(s); if (++turn % 30 == 5) GC.Collect(); // on processors with a big cache .NET would otherwise let leftovers pile up to many times what is in use
+        var loop = new Thread(() => { _read = new(map); int turn = 0; while (true) { var t = Stopwatch.StartNew(); Thread.Sleep(turn == 0 ? 300 : 1000); /* the first numbers need two looks, close together */ try { var s = _read.Read(); _ping.Fill(s); if (++turn % 30 == 5) GC.Collect(); // on processors with a big cache .NET would otherwise let leftovers pile up to many times what is in use
                 bool sharing = _read.Sharing; _ui.BeginInvoke(new Action(() => Take(s, sharing))); } catch (InvalidOperationException) { return; } } }, 512 * 1024) { IsBackground = true, Name = "Readings" }; loop.Start();
-        new Thread(() => { while (true) { int w = WaitHandle.WaitAny(new WaitHandle[] { quit, toggle }); try { _ui.BeginInvoke(new Action(() => { if (w == 0) Quit(); else OpenFirst(); })); } catch (InvalidOperationException) { return; } if (w == 0) return; } }, 256 * 1024) { IsBackground = true }.Start();
+        new Thread(() => { while (true) { int w = WaitHandle.WaitAny(new WaitHandle[] { quit, toggle }); try { _ui.BeginInvoke(new Action(() => { if (w == 0) Quit(); else if (_closing) _again = true; else OpenFirst(); })); if (w == 1 && _closing) _again = true; } catch (InvalidOperationException) { return; } if (w == 0) return; } }, 256 * 1024) { IsBackground = true }.Start();
         var sync = new System.Windows.Forms.Timer { Interval = 2000 }; sync.Tick += (_, _) => { if (one && _place.Full.Open) Quit(); else _strips.Sync(); /* only one of the two is used at a time */ }; sync.Start(); _strips.Sync();
         var day = new System.Windows.Forms.Timer { Interval = 30_000 }; day.Tick += (_, _) => { day.Interval = 24 * 3600 * 1000; Updater.Tidy(); if (_set.CheckUpdates) _ = Look(false); }; if (_normal) day.Start();
         if (Has("--heat")) _ui.BeginInvoke(new Action(() => _ = GetHeat(true))); if (Has("--update-now")) _ui.BeginInvoke(new Action(async () => { await Look(false); await Update(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note + "|" + _new?.Version); }));
         if (Has("--switched")) { Updater.Tidy(); if (one) _place.Full.Sweep(); _ui.BeginInvoke(new Action(() => { Say("You now have DataHUD Lite."); if (_normal) OpenFirst(); })); } if (Has("--switch-now")) _ui.BeginInvoke(new Action(async () => { await Switch(); File.WriteAllText(Path.Combine(data, "update.txt"), _card.Note); }));
-        Application.Run(); _tray.Visible = false; return 0;
+        Application.Run(); _closing = true; _tray.Visible = false;
+        if (_again || toggle.WaitOne(0)) { toggle.Dispose(); Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--run" + more) { UseShellExecute = false })?.Dispose(); } // opened again while it was closing
+        return 0;
     }
 
-    static void Quit() { _tray.Visible = false; Application.Exit(); }
+    static volatile bool _closing, _again;
+    static void Quit() { _closing = true; _tray.Visible = false; Application.Exit(); }
 
     /// Writes down what happened and opens again, but not when it keeps going wrong.
     static void Broke(Exception? e, string data)
@@ -149,7 +152,7 @@ static partial class Program
     /// Installs or starts HWiNFO64 and turns on its sharing. Only ever after a click.
     static async Task GetHeat(bool agreed = false)
     {
-        if (_card.Working) return; bool have = Hwinfo.Find() != null;
+        if (_card.Working) return; bool have = Hwinfo.Running || Hwinfo.Installed;
         if (!agreed && !Ask.Yes("CPU Temperature and FPS", have ? "HWiNFO64 is on this PC, but DataHUD Lite can't read it yet. This turns on its sharing and starts it with Windows, minimized. Windows may ask for permission."
             : "Windows doesn't share these. HWiNFO64 reads them: a separate program, free for personal use. It installs through Windows' own installer, starts with Windows and stays minimized. Windows asks for permission once.", have ? "Set Up" : "Install", _set.Opens)) return;
         if (!_normal) return; // test copies never touch HWiNFO64
@@ -161,7 +164,7 @@ static partial class Program
     /// CLICK TO RESTART HWINFO64.
     static async Task Fix()
     {
-        if (_fixing || !_normal) return; if (Environment.TickCount64 - _triedAt < 180_000 || Hwinfo.Find() == null) { _hadHeat = false; Show(); await GetHeat(); return; }
+        if (_fixing || !_normal) return; if (Environment.TickCount64 - _triedAt < 180_000 || !Hwinfo.Running && !Hwinfo.Installed) { _hadHeat = false; Show(); await GetHeat(); return; }
         _fixing = true; _triedAt = Environment.TickCount64; Show(); if (Hwinfo.Running ? await HwinfoSetup.Ask(false, true) != HwinfoSetup.Done : !await Hwinfo.Start()) { _fixing = false; Show(); }
     }
 

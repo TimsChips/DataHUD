@@ -49,6 +49,12 @@ public sealed partial class Strips
     static bool Settling => Environment.TickCount64 - _began < 120_000 || Environment.TickCount64 - _stirred < 30_000;
     static long _stirred = -60_000;
 
+    static readonly ManualResetEventSlim Looked = new();
+    /// Starts looking at the taskbars before there are numbers to place.
+    public static void LookAhead() => LookTimer.Change(0, -1);
+    /// Waits a moment for that first look, so the numbers don't jump to their place a second later. Never long: Explorer can be busy.
+    static void Known() => Looked.Wait(300);
+
     static void LookNow()
     {
         try
@@ -62,7 +68,7 @@ public sealed partial class Strips
             else foreach (var b in News.Keys) if (NewsMoved(b)) FindTaken(b);
         }
         catch (Exception) { }
-        finally { long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 2000 : News.IsEmpty ? 10000 : 1500, -1); }
+        finally { Looked.Set(); long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 2000 : News.IsEmpty ? 10000 : 1500, -1); }
     }
 
     /// The weather and news button and where it was. It gets wider and narrower with every headline, so just this one is asked again and again, which is quick.

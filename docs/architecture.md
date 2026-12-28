@@ -73,6 +73,10 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Deep.cs`, `WindowsFacts.cs` | The extra readings Inspect needs. They are read only while it is open |
 | `GameServer.cs`, `GameLog.cs` | Finds the server a game is connected to, from Windows or the game's own log, and pings it |
 | `LiveList.cs` | Lists that sort and scroll |
+| `AppTree.cs` | Which app a process belongs to, and the rows of Processes: apps, their programs, single processes |
+| `Chips.cs` | Which graphics chip a counter is about, on PCs with two |
+| `WindowsParts.cs` | The parts of Windows in the lists of apps: names, a line about each, line icons, and when one is unusually busy |
+| `Icons.cs` | Small pictures of programs, read in the background and let go after the panel closes, and the saved copies for games in `game icons` |
 | `Links.cs` | Shortcuts to Windows' own settings |
 | `Switch.cs` | The change between Glance, Look and Inspect |
 | `OwnWindow.cs` | Windows of their own: opening, moving, lining up and remembering them |
@@ -100,6 +104,14 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Carry.cs` | Keeps charts and peaks across an update or a quick restart |
 | `GameList.cs` | Manage Games: which games are saved, and deleting them |
 | `Plays.cs` | The details of a saved game, and Your Games |
+| `Boot.cs` | Developer check: times the steps of a start (`--timing`) |
+| `GamePings.cs` | What waits to be sent, for people who said yes, and when it goes |
+| `Share.cs` | What is in a shared report, the question, and sending it |
+| `Titles.cs` | The games a report may name |
+| `Handover.cs` | Lets a new copy wait until the old one has saved |
+| `Bios.cs` | Last BIOS time, and what is usual on this PC |
+| `Normal.cs` | Compares a saved game with the earlier ones of the same game |
+| `ThisPc.cs` | The part names a saved game keeps, and facts about the parts |
 | `Memory.cs`, `Signal.cs` | Keep DataHUD small while its panel is closed |
 | `Power.cs` | Notices when a laptop runs on battery |
 | `Settings.cs` | What is saved in `settings.json` |

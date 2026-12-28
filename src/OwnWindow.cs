@@ -94,6 +94,7 @@ public sealed partial class Panel
     public void SetGames(bool on) { OnlyInGames(on); Kept?.Invoke(); }
     /// Outside a game, a game window asks for its place.
     public void Settle() => _placing.Visibility = InGames && !OwnWindows.InPlay ? Visibility.Visible : Visibility.Collapsed;
+    public double Zoomed => _zoom;
     void Zoom(double z) { if (Math.Abs(z - _zoom) < 0.005) return; _zoom = z; ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(z, z); Width = Wide * z; } // the size of the contents first: a new width can lay the window out at once
 
     /// Moves with the mouse. Let go near a screen edge or another window, it lines up with it.

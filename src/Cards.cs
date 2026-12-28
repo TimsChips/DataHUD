@@ -333,11 +333,13 @@ public sealed partial class Panel
 
     void PickInk(string color) { SetInk(color); if (CanUndoAll) _undo = null; Hint(); }
 
+    /// A color that was saved, or "" for automatic.
+    public static string Ink(string? color) => color != null && System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$") ? color.ToUpperInvariant() : "";
+
     /// Loads or changes the color.
     public void SetInk(string? color)
     {
-        color = color != null && System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$") ? color.ToUpperInvariant() : "";
-        bool changed = color != TextColor; TextColor = color;
+        color = Ink(color); bool changed = color != TextColor; TextColor = color;
         foreach (Button b in _inks.Children)
         {
             bool custom = (string)b.Tag == "?", on = custom ? color is not ("" or "#FFFFFF" or "#000000") : (string)b.Tag == color;
@@ -454,7 +456,8 @@ public sealed partial class Panel
     }
 
     /// Loads saved levels.
-    public void TakeLevels(Dictionary<string, Logic.Levels>? saved) { Logic.Own = saved?.Where(l => l.Value != null).ToDictionary(l => l.Key, l => l.Value) ?? new(); FillLevels(); }
+    public void TakeLevels(Dictionary<string, Logic.Levels>? saved) { Logic.Own = Sound(saved); FillLevels(); }
+    public static Dictionary<string, Logic.Levels> Sound(Dictionary<string, Logic.Levels>? saved) => saved?.Where(l => l.Value != null).ToDictionary(l => l.Key, l => l.Value) ?? new();
 
     void AutoLevels() { Logic.Own = new(); FillLevels(); LevelsChanged?.Invoke(); if (CanUndoAll) _undo = null; Hint(); }
 
@@ -520,7 +523,7 @@ public sealed partial class Panel
     }
 
     /// Other tabs are hidden, not collapsed: the panel keeps one height, so the tabs stay under the mouse. The editors need that room.
-    void ShowPages() { _reachBox.Visibility = HasCharts ? Visibility.Visible : Visibility.Hidden; foreach (int i in TabOrder) _pages[i].Visibility = Showing == View.Glance ? Visibility.Collapsed : i == Tab ? Visibility.Visible : Customizing ? Visibility.Collapsed : Visibility.Hidden; ShowDeepPages(); }
+    void ShowPages() { _reachBox.Visibility = HasCharts ? Visibility.Visible : Visibility.Hidden; foreach (int i in TabOrder) Pages.Place(_pages[i], Showing == View.Glance ? Visibility.Collapsed : i == Tab ? Visibility.Visible : Customizing ? Visibility.Collapsed : Visibility.Hidden); ShowDeepPages(); }
 
     void OpenCardPicker(bool on) { _cardPicker.Visibility = on ? Visibility.Visible : Visibility.Collapsed; Picker.Show(_cardOpen, on); }
 

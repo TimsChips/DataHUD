@@ -31,7 +31,7 @@ static class Perf
 
 /// The graphics card with the most memory of its own, or else the graphics built into the processor. Asked through Windows the way Task Manager does. That works for every maker, needs no permission
 /// and takes about half the memory of NVIDIA's own library, which gave the same numbers when both ran side by side.
-sealed class Gpu
+sealed partial class Gpu
 {
     /// Developer check: use this one instead of the biggest.
     public static int? Only { get; set; }
@@ -62,13 +62,18 @@ sealed class Gpu
     }
     static void Close(uint h) => D3DKMTCloseAdapter(ref h);
 
-    public void Read(Sample s)
+
+    /// Only the load, in place of what another program calls the load: HWiNFO64's can be just the 3D part, and then an app that computes or plays video shows more than the whole card. Doesn't ask the card itself, so it can sleep.
+    public void Load(Sample s) { var x = new Sample(); Read(x, false); if (x.GpuLoad != null) s.GpuLoad = x.GpuLoad; }
+
+    public void Read(Sample s) => Read(s, true);
+    void Read(Sample s, bool card)
     {
         // Installing a new graphics driver takes the card away for a moment, and it comes back under another name.
         if (!_open || _lost >= 5) { if (++_lost < 60 && _lost != 6) return; _lost = 0; Open(); if (!_open) return; }
         // Tenths of a degree. Cards and drivers that don't tell say 0.
-        if (Ask(_adapter, 62, 64, p => (uint)Marshal.ReadInt32(p, 56)) is { } t) { if (t is > 50 and < 1500) s.GpuTemp = t / 10.0; }
-        if (Ask(_adapter, 61, 56, p => Marshal.ReadInt64(p, 8)) is > 10_000_000 and < 10_000_000_000 and var hz) s.GpuClock = hz / 1e9;
+        if (card && Ask(_adapter, 62, 64, p => (uint)Marshal.ReadInt32(p, 56)) is { } t) { if (t is > 50 and < 1500) s.GpuTemp = t / 10.0; }
+        if (card && Ask(_adapter, 61, 56, p => Marshal.ReadInt64(p, 8)) is > 10_000_000 and < 10_000_000_000 and var hz) s.GpuClock = hz / 1e9;
         if (Perf.PdhCollectQueryData(_query) != 0) { _lost++; return; }
         // One number for each program and part of the card: add up the programs, and take the busiest part.
         _parts.Clear(); int all = Perf.Values(_load, (name, v) => { int at = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase); string part = at < 0 ? name : name.Substring(at); _parts[part] = (_parts.TryGetValue(part, out var sum) ? sum : 0) + v; });

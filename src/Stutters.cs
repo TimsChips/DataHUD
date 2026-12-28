@@ -37,7 +37,7 @@ public sealed class Stutters
         if (s.CpuThrottle || s.GpuThrottle || s.CpuTemp >= Logic.CpuLimit - 1) l.Add("Heat");
         if (Logic.Tight(s)) l.Add("Memory"); if (s.VramUsed / s.VramTotal >= 0.95) l.Add("Video Memory"); if (s.RamUsed / s.RamTotal >= 0.92) l.Add("RAM");
         if (s.DiskActive >= 80) l.Add("Drive"); if (s.CpuLoad >= 90 || s.CpuCoreMax >= 95) l.Add("CPU"); if (s.GpuLoad >= 97) l.Add("GPU");
-        if (apps?.Where(a => a.Cpu >= 15 && a.Name != game && a.Name != "DataHUD").MaxBy(a => a.Cpu) is { } busy) l.Add("App:" + busy.Name);
+        if (apps?.Apps().Where(a => a.Cpu >= 15 && a.Name != game && a.Name != "DataHUD").MaxBy(a => a.Cpu) is { } busy) l.Add("App:" + busy.Name);
         return l;
     }
 
