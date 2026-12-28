@@ -38,27 +38,34 @@ public sealed partial class Panel
     {
         if (await GetSensors(() => _ = TurnOnSensors())) { SetTest("own"); _fresh = false; _startedAt = DateTime.Now; Say("DataHUD Sensors is Ready", "CPU temperature, power and FPS will be here in a few seconds. You don't need HWiNFO64 for them anymore."); }
     }
-    /// True when it is installed. Otherwise the panel says why.
-    async Task<bool> GetSensors(Action again)
+    /// Only in tests: what installing would have answered. Nothing is downloaded or installed then.
+    public static Func<int>? PretendGet;
+    /// True when it is installed. Otherwise the panel says why. anyway: what to do with the older one that is still here.
+    async Task<bool> GetSensors(Action again, Action? anyway = null)
     {
         if (_updating) return false; _updating = true;
         Say("Getting DataHUD Sensors…", "Choose Yes when Windows asks for permission.", skip: "");
-        var (zip, sha, wrong) = await SelfUpdate.Sensors(); int code = wrong == null ? await SensorSetup.Ask("install", zip, sha) : SensorSetup.Failed; SelfUpdate.Tidy(); _updating = false;
-        if (code == SensorSetup.Done) return true; if (wrong == SelfUpdate.NotThere) { Say("DataHUD Sensors wasn't Installed", wrong); return false; }
+        string? wrong = null; int code; string later = anyway == null ? "Not Now" : "Test Anyway"; if (PretendGet != null) code = PretendGet(); else { (string zip, string sha, wrong) = await SelfUpdate.Sensors(); code = wrong == null ? await SensorSetup.Ask("install", zip, sha) : SensorSetup.Failed; SelfUpdate.Tidy(); } _updating = false;
+        if (code == SensorSetup.Done) return true; if (wrong == SelfUpdate.NotThere) { Say("DataHUD Sensors wasn't Installed", wrong, skip: anyway == null ? "OK" : later, onSkip: anyway); return false; }
         Say("DataHUD Sensors wasn't Installed", wrong ?? code switch
         {
             SensorSetup.NoPermission => "Windows needs your permission first. Try again and choose Yes when it asks.", SensorSetup.Damaged => "The download arrived damaged. Try again.",
             SensorSetup.NoDriver => "The driver it needs, PawnIO, couldn't be installed. Restart the PC and try again.", _ => "Something went wrong, and nothing was changed. You can try again."
-        }, "Try Again", again, "Not Now"); return false;
+        }, "Try Again", again, later, anyway); return false;
     }
 
     /// A newer one in place of the one that is here. Whose numbers DataHUD shows stays as it was.
     async Task UpdateSensors() { if (await GetSensors(() => _ = UpdateSensors())) Say("DataHUD Sensors is Up to Date", "Everything else stays as you set it."); }
 
-    static bool _offered; // once each time DataHUD runs is enough
+    static bool _offered; // answered: once each time DataHUD runs is enough
     /// A newer DataHUD can know more than the DataHUD Sensors that is here. It keeps working, so this waits for the panel to be opened and never insists.
-    void OfferSensors() { if (_offered || Own || _updating || _new.Visibility == Visibility.Visible || !SensorSetup.Outdated) return; _offered = true; AskSensorsUpdate(); }
-    void AskSensorsUpdate() { Say("DataHUD Sensors Has an Update", "It adds new readings. Windows asks for permission once.", "Update", () => _ = UpdateSensors(), "Later"); }
+    void OfferSensors() { if (_offered || Own || _updating || _new.Visibility == Visibility.Visible || !SensorSetup.Outdated) return; AskSensorsUpdate(); }
+    void AskSensorsUpdate() { Say("DataHUD Sensors Has an Update", $"You have {SensorSetup.Version?.Split('+')[0]}, and this DataHUD was made for {SensorSetup.Newest}. It reads more often. Windows asks for permission once.", "Update", () => { _offered = true; _ = UpdateSensors(); }, "Later", () => { _offered = true; _new.Visibility = Visibility.Collapsed; }); }
+    /// Closes the message, and shows what it was in front of.
+    void Next() { _new.Visibility = Visibility.Collapsed; OfferSensors(); }
+    /// The message in the panel and its buttons, for the checks.
+    public (string Title, string Words, string Go, string Skip) Message => _new.Visibility != Visibility.Visible ? ("", "", "", "") : (_newTitle.Text, _newWords.Text, _newGo.Content as string ?? "", _newSkip.Content as string ?? "");
+    public void PressMessage(bool go) { if (go) _go?.Invoke(); else _skip?.Invoke(); }
 
     public void AskSensorsOff() => Say("Remove DataHUD Sensors?", "CPU temperature, power and FPS then come from HWiNFO64 again. The driver it uses, PawnIO, stays, because other programs may need it.", "Remove", () => _ = TurnOffSensors(), "Keep");
     async Task TurnOffSensors()

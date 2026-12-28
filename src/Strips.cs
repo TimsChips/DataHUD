@@ -103,6 +103,8 @@ public sealed partial class Strips
     public void Renew() { foreach (var s in _all) s.Close(); _all.Clear(); Sync(); }
 
     public void Arrange(Layout l) { _layout = l; foreach (var s in _all) { s.Arrange(l); if (_last is { } x) s.Update(x.s, x.v, x.raw); } }
+    /// Another style or spacing, for all of them.
+    public void Restyle() { foreach (var s in _all.Concat(_samples)) s.Restyle(); }
     public void Toggle() => ToggleClicked?.Invoke();
     public void SetHidden(bool on) { _hidden = on; foreach (var s in _all) s.SetHidden(on); }
     public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); if (s.HwinfoOk) TriedAt = null; if (_fixing is { } t && (s.HwinfoOk || Environment.TickCount64 - t > 45_000)) Fixing = false; foreach (var x in _all) x.Update(s, v, raw); }

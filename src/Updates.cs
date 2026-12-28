@@ -106,7 +106,7 @@ public sealed partial class Panel
     public void SayUpdated(string from)
     {
         if (from == "failed") Say("DataHUD didn't Update", "The new version couldn't be copied, so you still have the old one. Right-click the numbers and choose Check for Updates to try again.");
-        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { _new.Visibility = Visibility.Collapsed; Go(SelfUpdate.Page); });
+        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { Go(SelfUpdate.Page); Next(); }, onSkip: Next); // the update of DataHUD Sensors comes right after
     }
 
     public void SaySwitched() => Say("You Now Have the Full DataHUD", "It took the place of DataHUD Lite. To go back, right-click the numbers and choose Switch to DataHUD Lite.");
@@ -139,13 +139,14 @@ public sealed partial class Panel
 
     void ShowUpdate(Updates.Found f, bool asked, string? skipped)
     {
+        void After() { if (asked && SensorSetup.Outdated) AskSensorsUpdate(); else Next(); } // DataHUD Sensors comes after HWiNFO64, and nothing is called up to date before that
         if (f.Have == null && SensorSetup.Here) { if (asked && SensorSetup.Outdated) AskSensorsUpdate(); else if (asked) Say("Everything is Up to Date", $"You have DataHUD {SelfUpdate.Mine} and DataHUD Sensors {SensorSetup.Version?.Split('+')[0]}."); return; }
         if (f.Have == null) { if (asked) Say("HWiNFO64 isn't Installed", "DataHUD needs this free app for CPU temperature, FPS and most sensors. DataHUD can install it with Windows' own installer and set it up. Windows asks for permission once.", "Install HWiNFO64", () => _ = InstallHwinfo(), "Open Download Page", OpenPage); return; }
-        if (f.Newest == null) { if (asked) Say("Couldn't Check for Updates", "Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); return; }
-        if (!Logic.Newer(f.Newest, f.Have)) { if (asked) { if (_statsFailed) Say("Couldn't Check for DataHUD", $"HWiNFO64 {Logic.Short(f.Have)} is the newest one, but the DataHUD page didn't answer. Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); else Say("Everything is Up to Date", $"DataHUD {SelfUpdate.Mine} and HWiNFO64 {Logic.Short(f.Have)} are the newest versions."); } return; }
+        if (f.Newest == null) { if (asked && SensorSetup.Outdated) AskSensorsUpdate(); else if (asked) Say("Couldn't Check for Updates", "Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); return; }
+        if (!Logic.Newer(f.Newest, f.Have)) { if (asked) { if (_statsFailed) Say("Couldn't Check for DataHUD", $"HWiNFO64 {Logic.Short(f.Have)} is the newest one, but the DataHUD page didn't answer. Check your internet connection and try again.", "Try Again", () => _ = CheckUpdates(true, null)); else if (SensorSetup.Outdated) AskSensorsUpdate(); else Say("Everything is Up to Date", $"DataHUD {SelfUpdate.Mine} and HWiNFO64 {Logic.Short(f.Have)} are the newest versions."); } return; }
         if (!asked && f.Newest == skipped) return;
-        if (Logic.FarBehind(f.Have, f.Newest)) { Say("Your HWiNFO64 is Very Old", $"You have {Logic.Short(f.Have)}, and {f.Newest} is out. Old versions miss sensors of newer hardware. DataHUD can replace it with Windows' own installer. Windows asks for permission once.", "Update HWiNFO64", () => _ = InstallHwinfo(), "Skip This Version", () => { _new.Visibility = Visibility.Collapsed; UpdateSkipped?.Invoke(f.Newest); }); return; }
+        if (Logic.FarBehind(f.Have, f.Newest)) { Say("Your HWiNFO64 is Very Old", $"You have {Logic.Short(f.Have)}, and {f.Newest} is out. Old versions miss sensors of newer hardware. DataHUD can replace it with Windows' own installer. Windows asks for permission once.", "Update HWiNFO64", () => _ = InstallHwinfo(), "Skip This Version", () => { UpdateSkipped?.Invoke(f.Newest); After(); }); return; }
         Say($"HWiNFO64 {f.Newest} is Available", $"HWiNFO64 is the free app that reads your sensors, and you have {Logic.Short(f.Have)}. " + "Get the new installer from its maker's page and run it. Temperatures and FPS go blank until HWiNFO64 is open again.",
-            "Open Download Page", () => { _new.Visibility = Visibility.Collapsed; OpenPage(); }, "Skip This Version", () => { _new.Visibility = Visibility.Collapsed; UpdateSkipped?.Invoke(f.Newest); });
+            "Open Download Page", () => { OpenPage(); After(); }, "Skip This Version", () => { UpdateSkipped?.Invoke(f.Newest); After(); });
     }
 }

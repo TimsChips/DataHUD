@@ -35,6 +35,9 @@ public sealed class Num : TextBlock
     public bool Soft { set { if (_soft == value) return; _soft = value; _value.FontWeight = value ? FontWeights.Normal : FontWeights.SemiBold; Apply(); } }
     bool _soft;
 
+    public bool IsSoft => _soft; public (string Text, string Unit) Shown => (_last.v, _last.u);
+    public double Size { set { if (FontSize == value) return; FontSize = value; _unit.FontSize = Math.Max(10, value * 0.62 + 2); } }
+
     public void Set(string value, string unit = "", Brush? color = null)
     {
         _last = (value, unit, color);

@@ -19,8 +19,8 @@ public sealed class DarkMenu : ContextMenuStrip
     public static ToolStripMenuItem Sub(string text, string glyph = "", bool stay = false)
     {
         var m = Item(text, glyph); var d = (ToolStripDropDownMenu)m.DropDown; Dress(d, new Look()); d.ShowImageMargin = true;
-        // Opens to the side that has room on this monitor. Windows Forms would run on into the next one.
-        m.DropDownOpening += (_, _) => { if (m.Owner is { } o) { var a = Screen.FromRectangle(o.Bounds).WorkingArea; m.DropDownDirection = o.Bounds.Right + d.GetPreferredSize(Size.Empty).Width <= a.Right ? ToolStripDropDownDirection.Right : ToolStripDropDownDirection.Left; } };
+        // Opens to the side that has room on this monitor. Windows Forms would run on into the next one. A third menu goes on the way the second went, or it would cover the first.
+        m.DropDownOpening += (_, _) => { if (m.Owner is { } o) { var a = Screen.FromRectangle(o.Bounds).WorkingArea; int w = d.GetPreferredSize(Size.Empty).Width; bool left = o is ToolStripDropDown { OwnerItem: ToolStripDropDownItem { DropDownDirection: ToolStripDropDownDirection.Left } } && o.Bounds.Left - w >= a.Left; m.DropDownDirection = !left && o.Bounds.Right + w <= a.Right ? ToolStripDropDownDirection.Right : ToolStripDropDownDirection.Left; } };
         if (stay) d.Closing += (_, e) => e.Cancel = e.CloseReason == ToolStripDropDownCloseReason.ItemClicked;
         return m;
     }

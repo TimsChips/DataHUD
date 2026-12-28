@@ -19,7 +19,7 @@ namespace DataHUD;
 
 /// The live readout. It sits on the taskbar next to the clock, unless the user puts it somewhere else on the taskbar or the screen.
 /// Windows 11 has no supported way to add things to the taskbar, so this is a small window kept on top of it.
-public sealed class Strip : Window
+public sealed partial class Strip : Window
 {
     static readonly Brush Clear = new SolidColorBrush(Color.FromArgb(1, 128, 128, 128)); // invisible, but still clickable
     readonly Border _box; readonly StackPanel _all = new();
@@ -33,7 +33,7 @@ public sealed class Strip : Window
     readonly Ellipse _oval = new() { Height = 32, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     // An arrow like the one Windows has by the clock: right to tuck the numbers away, left to bring them back.
     readonly Path _mark = new() { Width = 5, Height = 9, Stretch = Stretch.Fill, StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly Border _toggle = new() { Width = 20, Margin = new Thickness(2, 6, 2, 6), CornerRadius = new CornerRadius(4), Background = Clear };
+    readonly Border _toggle = new() { Width = 20, Margin = new Thickness(-2, 6, 2, 6), CornerRadius = new CornerRadius(4), Background = Clear };
     bool _light; // the taskbar is light, so the text has to be dark
     Color? _own; // the user's own text color
     DateTime _looked, _changed = DateTime.Now; // the taskbar can take a while to get its new color, so just after a change it is looked at often
@@ -277,9 +277,7 @@ public sealed class Strip : Window
     {
         var n = new Num(12, Ink) { TextAlignment = TextAlignment.Center };
         var t = new TextBlock { FontSize = 9.5, Foreground = Ink, Opacity = 0.65, TextAlignment = TextAlignment.Center };
-        // The user's own names can be a little wider than a column.
-        bool own = id[0] == '+'; t.Margin = new Thickness(own ? 3 : 0, 0, own ? 3 : 0, 0);
-        _items[id] = (new StackPanel { Background = Clear, Width = own ? double.NaN : Pitch, MinWidth = Pitch, Children = { n, t } }, n, t); Fit(id, _items[id].box, t);
+        _items[id] = (new StackPanel { Background = Clear, Width = Pitch, Children = { n, t } }, n, t); Fit(id, _items[id].box, t);
     }
 
     /// Shows the chosen numbers in the chosen order.
@@ -294,19 +292,22 @@ public sealed class Strip : Window
             var (box, _, label) = _items[id];
             label.Text = _added.TryGetValue(id, out var name) ? name : Layout.StripLabel(id, before); before = id; _row.Children.Add(box);
         }
+        Dress();
         if (IsVisible) { UpdateLayout(); Place(); }
     }
 
     /// 1, or more for bigger numbers.
     public double Big { set { _big = value; _thick = 0; if (IsVisible) { Place(); } else Shape(false, 48); } }
     double _big = 1, _thick; bool _tall;
+    double _glowHigh = 32;
 
     /// Side by side on a taskbar at the top or bottom, below each other on one at the side. thick is how much room the taskbar has across.
     void Shape(bool tall, double thick)
     {
         if (tall == _tall && Math.Abs(thick - _thick) < 0.5) return;
         bool turned = tall != _tall; _tall = tall; _thick = thick;
-        double big = Math.Min(_big, tall ? thick / 38 : Math.Max(0.8, thick / 31)); _box.LayoutTransform = Math.Abs(big - 1) < 0.01 ? Transform.Identity : new ScaleTransform(big, big);
+        double big = Math.Min(_big, tall ? thick / 38 : Math.Max(0.75, thick / 31)); _box.LayoutTransform = Math.Abs(big - 1) < 0.01 ? Transform.Identity : new ScaleTransform(big, big);
+        _glowHigh = tall ? 32 : Math.Min(32, thick / big - 2); if (!tall) _oval.Height = _glowHigh; // never taller than the taskbar, or the numbers get cut
         if (tall) { SizeToContent = SizeToContent.Height; Width = thick; } else { SizeToContent = SizeToContent.Width; Height = Math.Min(40, thick); }
         if (turned)
         {
@@ -314,9 +315,10 @@ public sealed class Strip : Window
             _all.Orientation = _row.Orientation = tall ? Orientation.Vertical : Orientation.Horizontal; _box.Padding = tall ? new Thickness(0, 7, 0, 0) : new Thickness(7, 0, 0, 0);
             _row.HorizontalAlignment = _dot.HorizontalAlignment = _more.HorizontalAlignment = tall ? System.Windows.HorizontalAlignment.Center : System.Windows.HorizontalAlignment.Left;
             _dot.Margin = tall ? new Thickness(0, 0, 0, 5) : new Thickness(0, 0, 4, 0); _more.Margin = tall ? new Thickness(0, 0, 0, 2) : new Thickness(3, 0, 1, 0);
-            _toggle.Width = tall ? double.NaN : 20; _toggle.Height = tall ? 20 : double.NaN; _toggle.Margin = tall ? new Thickness(6, 2, 6, 2) : new Thickness(2, 6, 2, 6);
-            _oval.Height = tall ? double.NaN : 32; _oval.Width = tall ? 32 : double.NaN; _oval.VerticalAlignment = tall ? VerticalAlignment.Stretch : VerticalAlignment.Center; _oval.HorizontalAlignment = tall ? System.Windows.HorizontalAlignment.Center : System.Windows.HorizontalAlignment.Stretch;
+            _toggle.Width = tall ? double.NaN : 20; _toggle.Height = tall ? 20 : double.NaN; _toggle.Margin = tall ? new Thickness(6, 2, 6, 2) : new Thickness(-2, 6, 2, 6);
+            _oval.Height = tall ? double.NaN : _glowHigh; _oval.Width = tall ? 32 : double.NaN; _oval.VerticalAlignment = tall ? VerticalAlignment.Stretch : VerticalAlignment.Center; _oval.HorizontalAlignment = tall ? System.Windows.HorizontalAlignment.Center : System.Windows.HorizontalAlignment.Stretch;
             foreach (var (id, item) in _items) Fit(id, item.box, item.label);
+            Dress();
             Glow(); Arrow(); Label();
         }
         UpdateLayout();
@@ -336,7 +338,7 @@ public sealed class Strip : Window
 
     readonly TextBlock _more = new() { FontSize = 9.5, Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 1, 0), Visibility = Visibility.Collapsed };
     HashSet<string> _tucked = new(); bool _bare; /* not even room for the "+6" */ bool _pingOn = true, _fpsAlways; int _noFps = 99;
-    public bool FpsAlways { set { _fpsAlways = value; ShowBox("FPS"); ShowBox("LOW"); } }
+    public bool FpsAlways { set { _fpsAlways = value; ShowBox("FPS"); ShowBox("LOW"); Dress(); } }
     /// Has nothing to say right now.
     bool Idle(string id) => id == "PING" && !_pingOn || id is "FPS" or "LOW" && !_fpsAlways && _noFps >= 10;
     void ShowBox(string id) => _items[id].box.Visibility = _tucked.Contains(id) || Idle(id) ? Visibility.Collapsed : Visibility.Visible;
@@ -352,7 +354,7 @@ public sealed class Strip : Window
             now = Logic.Tuck(shown, room, 18); bare = now.Count > 0 && now.Count == shown.Count && room < 18;
         }
         if (now.SetEquals(_tucked) && bare == _bare) return;
-        _tucked = now; _bare = bare; foreach (var id in _items.Keys) ShowBox(id);
+        _tucked = now; _bare = bare; foreach (var id in _items.Keys) ShowBox(id); Dress();
         _more.Visibility = now.Count > 0 && !bare ? Visibility.Visible : Visibility.Collapsed; _more.Text = "+" + now.Count;
         _more.ToolTip = now.Count == 0 ? null : "No room on the taskbar for: " + string.Join(", ", shown.Where(s => now.Contains(s.Key)).Select(s => _added.TryGetValue(s.Key, out var own) ? own : Layout.StripItems.First(i => i.id == s.Key).name)) + ".\nThey are still in the panel.";
         UpdateLayout();
@@ -375,7 +377,7 @@ public sealed class Strip : Window
         var (box, _, label) = _items["CPU"]; string word = !fix ? "CPU" : _switching ? _tall ? "WAIT…" : "SWITCHING…" : _fixing ? _tall ? "WAIT…" : "RESTARTING HWINFO64…" : _tall ? ShortBroken : Broken; if (label.Text == word) return;
         if (label.Text == "CPU") _cpuTip = box.ToolTip;
         box.ToolTip = !fix ? _cpuTip : _switching ? "Switching to DataHUD Lite. This takes a few seconds." : _fixing ? "HWiNFO64 is starting. This takes a few seconds." : "HWiNFO64 stopped. Click to start it again.\nWindows may ask for permission.";
-        label.Text = word; label.TextWrapping = _tall && fix ? TextWrapping.Wrap : TextWrapping.NoWrap; box.Width = !fix ? Pitch : _tall ? 46 : 142; if (_tall && fix) label.MaxWidth = 46; else Fit("CPU", box, label);
+        label.Text = word; label.TextWrapping = _tall && fix ? TextWrapping.Wrap : TextWrapping.NoWrap; if (_tall && fix) label.MaxWidth = 46; else Fit("CPU", box, label); Dress();
     }
 
     bool _colors = true;
@@ -455,7 +457,7 @@ public sealed class Strip : Window
     {
         var a = e.TranslatePoint(new System.Windows.Point(0, 0), this); var b = e.TranslatePoint(new System.Windows.Point(e.ActualWidth, e.ActualHeight), this); return _tall ? (a.Y, b.Y) : (a.X, b.X);
     }
-    bool OnToggle(IntPtr l) => At(l) >= Span(_toggle).From - 2;
+    bool OnToggle(IntPtr l) => At(l) >= Span(_toggle).From;
 
     bool OnFix(IntPtr l)
     {
@@ -470,7 +472,7 @@ public sealed class Strip : Window
         void Q(string id, double? x, string unit) => P(_items[id].value, x, unit);
         foreach (var (id, says) in Logic.StripTips(s)) if (_items.TryGetValue(id, out var it) && (id != "CPU" || it.label.Text == "CPU") && !Equals(it.box.ToolTip, says)) it.box.ToolTip = says; // not while the CPU's place asks to restart HWiNFO64
         Hint(s); Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
-        var (right, whose) = Logic.StripFps(s); whose += Device.Refresh(); Q("FPS", right ? s.Fps : null, ""); foreach (var id in new[] { "FPS", "LOW" }) if (!Equals(_items[id].box.ToolTip, whose)) _items[id].box.ToolTip = whose; Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ping, word, tip, bad) = Logic.StripPing(s); bool said = ping != "" && char.IsLetter(ping[0]); _items["PING"].value.Soft = said && !bad; _items["PING"].value.Set(ping, "", bad && _colors ? (Light ? Theme.OnLight : Theme.OnDark)[ping == Logic.Offline ? Level.Hot : Level.Warn] : null); _items["PING"].label.Text = word; _items["PING"].box.Width = word.Length > 9 ? 68 : word.Length > 6 ? 56 : said ? 42 : Pitch; if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
+        var (right, whose) = Logic.StripFps(s); whose += Device.Refresh(); Q("FPS", right ? s.Fps : null, ""); foreach (var id in new[] { "FPS", "LOW" }) if (!Equals(_items[id].box.ToolTip, whose)) _items[id].box.ToolTip = whose; Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ping, word, tip, bad) = Logic.StripPing(s); bool said = ping != "" && char.IsLetter(ping[0]); _items["PING"].value.Soft = said && !bad; _items["PING"].value.Set(ping, "", bad && _colors ? (Light ? Theme.OnLight : Theme.OnDark)[ping == Logic.Offline ? Level.Hot : Level.Warn] : null); _items["PING"].label.Text = word; if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
         Q("LOW", right ? s.FpsLow : null, ""); Q("VRAM", s.VramUsed / s.VramTotal * 100, "%"); Q("DRIVE", s.Drives.Count > 0 ? s.Drives.Values.Max() : null, "°"); Q("DOWN", s.NetDown, "");
         if (_added.Count > 0)
         {
@@ -482,7 +484,7 @@ public sealed class Strip : Window
                 _items[id].value.Set(n, u);
             }
         }
-        _pingOn = s.PingOn; ShowBox("PING"); _noFps = Logic.ShowsFps(s.Fps, s.InGame, s.Drawing) ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); // a loading screen of a few seconds changes nothing
+        _pingOn = s.PingOn; ShowBox("PING"); _noFps = Logic.ShowsFps(s.Fps, s.InGame, s.Drawing) ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); Dress(); // a loading screen of a few seconds changes nothing
     }
 
     public void Place()

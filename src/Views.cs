@@ -79,7 +79,7 @@ public sealed partial class Panel
         ShowSection();
         foreach (var f in Flows) f.Editing = f.Editing; // shows and hides the cards
         ShowPages(); Hint(); Width = Wide * _zoom; // the window lays itself out at once when its width changes, so the right pages have to be in it by then
-        Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
+        Redraw(); NameIt(); if (Shown == 7) Dispatcher.BeginInvoke(ShowDevice); if (IsLoaded) TabChosen?.Invoke();
     }
 
     // ---- glance ----

@@ -69,16 +69,21 @@ We are testing **DataHUD Sensors**, a small part that reads them without HWiNFO6
 
 Over the six hours, the average temperature differed by about 0.01 °C and the average power by less than 0.1%.
 
-**The first Intel PC did not pass.** On a Core i7-13700KF, 38% of temperatures were within 2 °C and 51% of power readings within 10%, over 301 comparisons in ten minutes. The averages fit: 0.0 °C and 1% apart. Its readings may jump too fast for two programs to catch the same moment, but that is not proven. From 1.2.2 on, the test compares averages of 30 seconds when readings jump like that.
+**Two Intel PCs have taken the ten-minute test. One matched, one did not.**
+
+- **Core i7-13700KF: temperature and power matched.** Over 300 comparisons, every average of 30 seconds was within 4 °C and within 15%, and the overall averages were 0.6 °C and 0.2% apart. FPS was not compared, because HWiNFO64 was watching another program. An earlier version of the test, which compared single readings, had said no: only 38% of temperatures were within 2 °C.
+- **Core i7-10700K: temperature matched, power and FPS did not.** Its power readings were within 10% in 84% of 299 comparisons, and the test asks for 85%. FPS was within 5% in 78%, and the test asks for 90%. The averages were 0.4% and 0.7% apart.
+
+Some processors jump so fast that two programs never catch the same moment, so the test compares averages of 30 seconds there. Up to 1.2.2 it did so only above a certain amount of jumping, and the second PC may have been just below it. From 1.2.3 on it also does so when single readings differ but the average fits, with closer limits. That PC has not repeated the test yet, so it still counts as not matching.
 
 **Most of the difference on the first PC seems to be timing.** The sensors tested here read once a second and HWiNFO64 every two seconds, and under heavy, changing load the temperature moves in between. In a separate eight-hour test that read the same sensor four times a second, 98.6% of temperatures were within 0.5 °C and 97.0% of power readings within 2%.
 
-**The limits of this test:** the PC has a Ryzen 7 9800X3D, a GeForce RTX 5080 and Windows 11, and only one other PC has sent a result so far (see below). Both programs read the same sensor in the processor, so this shows that DataHUD reads it the way HWiNFO64 does, not how exact the sensor is. The two games, Rocket League and Overwatch, ran at a steady 144 FPS most of the time, which is easy to match. Slowest 1% reads about 3 FPS lower than HWiNFO64. If a number looks wrong on your PC, [tell us](https://github.com/TimsChips/DataHUD/issues/new/choose).
+**The limits of this test:** the PC has a Ryzen 7 9800X3D, a GeForce RTX 5080 and Windows 11, and only two other PCs have sent a result so far (see above). Both programs read the same sensor in the processor, so this shows that DataHUD reads it the way HWiNFO64 does, not how exact the sensor is. The two games, Rocket League and Overwatch, ran at a steady 144 FPS most of the time, which is easy to match. Slowest 1% reads about 3 FPS lower than HWiNFO64. If a number looks wrong on your PC, [tell us](https://github.com/TimsChips/DataHUD/issues/new/choose).
 
 | DataHUD Sensors on | CPU temperature and power | FPS |
 |---|---|---|
 | **AMD Ryzen, 2017 and newer** | Yes, tried on one | Yes |
-| **Intel Core** | Being tested: one PC, averages fit, single readings did not | Not compared yet |
+| **Intel Core** | Being tested: of two PCs, one matched, the other in temperature only | One PC, averages fit, single readings did not |
 | **Older processors, Snapdragon** | Only with HWiNFO64 | Not tried |
 
 Graphics cards: everything for NVIDIA except the hot spot of the RTX 50 series. AMD and Intel cards show temperature, load, speed and memory, but no power or fan speed.
@@ -129,7 +134,7 @@ To get Lite, download [DataHUD-Lite.zip](https://github.com/TimsChips/DataHUD/re
 
 - **Glance** shows six numbers in everyday words.
 - **Look** has seven tabs.
-- **Inspect** is a wider page with nine tabs of its own, for people who want every detail.
+- **Inspect** is a wider page with ten tabs of its own, for people who want every detail.
 
 Set the charts to the last 1, 5, 15 or 60 minutes with one click.
 
@@ -137,7 +142,7 @@ Set the charts to the last 1, 5, 15 or 60 minutes with one click.
 
 ![The CPU, Processes and Windows tabs of Inspect](docs/images/inspect.png)
 
-System, CPU, GPU, Memory, Storage, Network, Processes, Windows and All Data show what the PC is really doing. Point at a term to see what it means.
+System, CPU, GPU, Memory, Storage, Network, Processes, Windows, All Data and Device show what the PC is really doing. Point at a term to see what it means.
 
 - **All Data** lists every reading DataHUD can get. Search it, or filter by part and by kind of reading. Memory and Drives on Overview open their own tabs here, with a button back.
 - **Lists** sort by any column. Group by App adds up all processes of an app.
@@ -221,6 +226,7 @@ Click the pencil to change these:
 - **Text Size:** Large and Extra Large make the panel and the taskbar numbers easier to read.
 - **Warning Colors:** three more sets for people who see colors differently: Red-Green Friendly, Blue-Yellow Friendly and High Contrast. The dot also has its own shape for each warning. In Lite they are in the right-click menu.
 - **Taskbar:** choose which numbers show, and where. They fit a taskbar at the bottom, top, left or right, or any spot on the screen, and you can drag them to another monitor. With several monitors, **Taskbar Settings** in the right-click menu has a tick for each one, and Hide Everywhere. When the taskbar gets full, the least important numbers step aside until there is room again. **Show App Icon on Taskbar**, in the right-click menu, puts DataHUD next to your other apps, like File Explorer, and there is a desktop shortcut too.
+- **Taskbar Style:** Stacked, Grouped, One Line or Compact, with tight, normal or roomy spacing. Right-click the numbers, then Taskbar Settings. Pointing at a choice shows it on your taskbar.
 - **Where the panel opens:** in the right corner of the monitor you click on, the left one, or by the numbers. Click the pencil, then Taskbar, or right-click the numbers.
 - **Fun:** a hamster that walks up the walls, falls off the ceiling and visits your taskbar numbers, a UFO, and worse. Entirely useless, and off until you turn it on under **Fun** in the right-click menu.
 

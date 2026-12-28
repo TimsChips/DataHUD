@@ -45,7 +45,9 @@ public sealed class SensorCheck
     }
 
     /// Off: the average difference. Near: how many were close, from 0 to 1. Match is null with too few to say.
-    public readonly record struct Finding(int Count, double Off, double Near, double Low, double High, bool? Match);
+    public readonly record struct Finding(int Count, double Off, double Near, double Low, double High, bool? Match, By How = By.One, string Wrong = "");
+    /// One: single readings side by side. Near: averages of 30 seconds, because too many single readings differed although the average fits. Jumpy: the same with wider limits, because the reading jumps.
+    public enum By { One, Near, Jumpy }
     static Finding Of(List<(double Own, double Hw)> l, Func<double, double, double> gap, double close, double most, double least)
     {
         if (l.Count == 0) return new(0, 0, 0, 0, 0, null); var d = l.Select(x => gap(x.Own, x.Hw)).ToList(); double off = d.Average(), near = d.Count(x => Math.Abs(x) <= close) / (double)d.Count;
@@ -70,28 +72,55 @@ public sealed class SensorCheck
         return false;
     }
     /// Power can jump just as fast, and then the same goes for it: averages of 30 seconds.
-    public Finding Power { get { lock (_lock) return Leaps(_power) ? CalmPower(_power) : Of(_power, Part, 10, 3, .85); } }
-    public bool PowerJumps { get { lock (_lock) return Leaps(_power); } }
-    static bool Leaps(List<(double Own, double Hw)> l) { var d = l.Zip(l.Skip(1), (a, b) => Math.Abs(Part(b.Hw, a.Hw))).OrderBy(x => x).ToList(); return d.Count > 0 && d[d.Count / 2] >= 8; }
-    static Finding CalmPower(List<(double Own, double Hw)> l)
+    public Finding Power { get { lock (_lock) return Judge(_power, 10, 3, .85, Step(_power) >= 8, 5, 15, 4); } }
+    /// HWiNFO64 seems to look at one second of frames and DataHUD at two. When the FPS jumps, single readings differ although both are right.
+    public Finding Fps { get { lock (_lock) return Judge(_fps, 5, 2, .9, Step(_fps) > 3, 4, 10, 4); } }
+
+    /// How far HWiNFO64's number usually moves from one reading to the next, in percent.
+    static double Step(List<(double Own, double Hw)> l) { var d = l.Zip(l.Skip(1), (a, b) => Math.Abs(Part(b.Hw, a.Hw))).OrderBy(x => x).ToList(); return d.Count == 0 ? 0 : d[d.Count / 2]; }
+    /// Single readings first. When too many of them differ although the average is within the same strict limit, averages of 30 seconds decide, with a limit much closer than for a reading that jumps.
+    /// Otherwise a PC that jumps just too little for the wider rule would fail with healthy sensors, as an i7-10700K did. The limits come from recordings of one PC, made up to three times as jumpy, and from made-up FPS.
+    static Finding Judge(List<(double Own, double Hw)> l, double close, double most, double least, bool jumps, double near, double wide, double wideMost)
     {
-        const int Some = 15; var d = Enumerable.Range(0, l.Count / Some).Select(i => l.Skip(i * Some).Take(Some).ToList()).Select(b => Part(b.Average(x => x.Own), b.Average(x => x.Hw))).ToList(); double off = Part(l.Average(x => x.Own), l.Average(x => x.Hw)), near = d.Count == 0 ? 0 : d.Count(x => Math.Abs(x) <= 15) / (double)d.Count;
-        return new(l.Count, off, near, l.Min(x => x.Hw), l.Max(x => x.Hw), l.Count < Few ? null : Math.Abs(off) <= 5 && near >= .8);
+        var f = Of(l, Part, close, most, least); if (f.Match == null) return f;
+        if (f.Match == false) { if (jumps) f = Averages(l, wide, wideMost) with { How = By.Jumpy }; else if (Math.Abs(f.Off) <= most) f = Averages(l, near, most) with { How = By.Near }; }
+        string wrong = Frozen(l) ? "it got stuck" : Late(l) ? "it comes too late" : ""; return wrong == "" ? f : f with { Match = false, Wrong = wrong };
     }
-    /// HWiNFO64 seems to look at one second of frames and DataHUD at two. When the FPS jumps, single readings differ although both are right, so then the averages decide.
-    public Finding Fps { get { lock (_lock) { var f = Of(_fps, Part, 5, 2, .9); return f.Match == false && Jumps(_fps) ? f with { Match = Math.Abs(Part(_fps.Average(x => x.Own), _fps.Average(x => x.Hw))) <= 5 } : f; } } }
-    static bool Jumps(List<(double Own, double Hw)> l) { var d = l.Zip(l.Skip(1), (a, b) => Math.Abs(Part(b.Hw, a.Hw))).OrderBy(x => x).ToList(); return d.Count > 0 && d[d.Count / 2] > 3; }
+    static Finding Averages(List<(double Own, double Hw)> l, double close, double most)
+    {
+        const int Some = 15; var d = Enumerable.Range(0, l.Count / Some).Select(i => l.Skip(i * Some).Take(Some).ToList()).Select(b => Part(b.Average(x => x.Own), b.Average(x => x.Hw))).ToList(); double off = Part(l.Average(x => x.Own), l.Average(x => x.Hw)), near = d.Count(x => Math.Abs(x) <= close) / (double)d.Count;
+        return new(l.Count, off, near, l.Min(x => x.Hw), l.Max(x => x.Hw), Math.Abs(off) <= most && near >= .8);
+    }
+    /// Ours stood still for half a minute while HWiNFO64's moved by 5% or more. Averages alone would let a number pass that is stuck in the middle.
+    static bool Frozen(List<(double Own, double Hw)> l)
+    {
+        for (int i = 1, from = 0; i < l.Count; i++) { if (l[i].Own != l[from].Own) { from = i; continue; } if (i - from < 14) continue; var run = l.GetRange(from, i - from + 1); if (Part(run.Max(x => x.Hw), run.Min(x => x.Hw)) >= 5) return true; }
+        return false;
+    }
+    /// Ours fits clearly better when it is moved back by 6 seconds or more, up to a minute. Healthy sensors always fit best, or nearly so, without that. Under 1% apart there is nothing to tell.
+    static bool Late(List<(double Own, double Hw)> l)
+    {
+        double Apart(int by) { double d = 0; for (int i = by; i < l.Count; i++) d += Math.Abs(l[i].Own - l[i - by].Hw); return d / (l.Count - by); }
+        double now = Apart(0); return now >= l.Average(x => x.Hw) * .01 && Enumerable.Range(3, Math.Min(30, l.Count / 3) - 2).Any(by => Apart(by) < now * .8);
+    }
     /// The temperature decides. Power and FPS can be missing, but what is there has to fit.
     public bool? Match => Silent ? false : Temp.Match is not { } t ? null : t && Power.Match != false && Fps.Match != false;
 
     static string Sign(double x) { x = Math.Round(x, 1) + 0.0; return (x > 0 ? "+" : "") + (x == 0 ? 0 : x).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture); }
-    static string Line(string name, Finding f, string close, string unit, string range) => f.Count == 0 ? $"{name}: not compared" : FormattableString.Invariant($"{name}: {f.Near * 100:0}% within {close}, {Sign(f.Off)}{unit} on average") + (f.Match == null ? ", too few to say" : "") + range;
+    static string Line(string name, Finding f, string close, string unit, string range) => f.Count == 0 ? $"{name}: not compared" : FormattableString.Invariant($"{name}: {f.Near * 100:0}% within {close}, {Sign(f.Off)}{unit} on average") + (f.Match == null ? ", too few to say" : "") + (f.Wrong == "" ? "" : ", but " + f.Wrong) + range + (f.Match == false ? " (failed)" : "");
+    static string Close(Finding f, int one, int near, int jumpy) => f.How switch { By.Near => $"{near}% over 30 seconds because single readings differ", By.Jumpy => $"{jumpy}% over 30 seconds because it jumps", _ => $"{one}%" };
     /// The same words in the panel and in what is copied. Celsius for everyone, so results can be put side by side.
     public string[] Lines()
     {
-        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : "2 °C", " °C", Stuck ? ", but it got stuck" : ""), Line("CPU power", p, PowerJumps ? "15% over 30 seconds because it jumps" : "10%", "%", ""), f.Count == 0 ? _games == 0 ? "FPS: not compared, no game was in front" : _others > _games / 2 ? "FPS: not compared, HWiNFO64 was watching another program" : "FPS: not compared, too few readings" : Line("FPS", f, "5%", "%", "") };
+        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : "2 °C", " °C", Stuck ? ", but it got stuck" : ""), Line("CPU power", p, Close(p, 10, 5, 15), "%", ""), f.Count == 0 ? _games == 0 ? "FPS: not compared, no game was in front" : _others > _games / 2 ? "FPS: not compared, HWiNFO64 was watching another program" : "FPS: not compared, too few readings" : Line("FPS", f, Close(f, 5, 4, 10), "%", "") };
     }
-    public string Text(string pc) { var t = Temp; return "DataHUD sensor test: " + (Match switch { true => "matches HWiNFO64", false => "does NOT match HWiNFO64", _ => "too few readings" }) + "\r\n" + (Silent ? "DataHUD Sensors gave no temperature\r\n" : "") + string.Join("\r\n", Lines()) + FormattableString.Invariant($"\r\n{t.Count} comparisons, {t.Low:0} to {t.High:0} °C\r\n") + pc; }
+    /// Which parts failed, and how each was compared. Only in what is copied; the panel says it line by line.
+    string Summary()
+    {
+        var all = new[] { (Name: "CPU temperature", Is: Temp, Long: Jumpy), (Name: "CPU power", Is: Power, Long: Power.How != By.One), (Name: "FPS", Is: Fps, Long: Fps.How != By.One) }; string List(IEnumerable<string> x) => string.Join(", ", x.DefaultIfEmpty("none"));
+        return $"Failed: {(Silent ? "CPU temperature" : List(all.Where(x => x.Is.Match == false).Select(x => x.Name)))}\r\nCompared over 30 seconds: {List(all.Where(x => x.Is.Count > 0 && x.Long).Select(x => x.Name))}\r\n";
+    }
+    public string Text(string pc) { var t = Temp; return "DataHUD sensor test: " + (Match switch { true => "matches HWiNFO64", false => "does NOT match HWiNFO64", _ => "too few readings" }) + "\r\n" + (Silent ? "DataHUD Sensors gave no temperature\r\n" : "") + string.Join("\r\n", Lines()) + "\r\n" + Summary() + FormattableString.Invariant($"{t.Count} comparisons, {t.Low:0} to {t.High:0} °C\r\n") + pc; }
 }
 
 public sealed partial class Panel
@@ -118,15 +147,17 @@ public sealed partial class Panel
         if (Sensors.Check != null) { ShowTest(); return; }
         if (!Sensors.HwinfoReads) { Say("The Test Needs HWiNFO64", "It compares DataHUD's own sensors with HWiNFO64, so HWiNFO64 has to be running and sharing its readings."); return; }
         if (!SensorSetup.ReadsThisCpu) { Say("Not for This Processor", "DataHUD's own sensors read AMD Ryzen from 2017 on and Intel Core."); return; }
-        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far, on one AMD PC, 95.8% of temperatures were within 1 °C. On the first Intel PC only the averages fit." + (SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
+        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far one AMD PC and one Intel PC match in temperature and power. A second Intel PC matched in temperature only." + (SensorSetup.Outdated ? $"\nIt first updates DataHUD Sensors from {SensorSetup.Version?.Split('+')[0]} to {SensorSetup.Newest}. Windows asks for permission once." : SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
             "Start Test", () => _ = StartTest(), "No Thanks", () => { _new.Visibility = Visibility.Collapsed; if (TestState == null) SetTest("no"); });
     }
     async System.Threading.Tasks.Task StartTest()
     {
         if (_updating) return; SetTest("running");
-        if (!SensorSetup.Here && !await GetSensors(() => _ = StartTest())) { SetTest("again"); return; }
-        _result = null; Sensors.Check = new(); ShowTest();
+        // An older one is updated first: the test is about the newest, and this message takes the place of the one that offers the update.
+        if ((!SensorSetup.Here || SensorSetup.Outdated) && !await GetSensors(() => _ = StartTest(), SensorSetup.Here ? Compare : null)) { SetTest("again"); return; }
+        Compare();
     }
+    void Compare() { SetTest("running"); _result = null; Sensors.Check = new(); ShowTest(); }
     void ShowTest()
     {
         if (Sensors.Check is not { } c) return; void Stop() { Sensors.Check = null; SetTest(AfterTestState(TestState, "again")); _asked = true; _new.Visibility = Visibility.Collapsed; }

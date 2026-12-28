@@ -18,6 +18,6 @@ public static class GameNames
       "python", "pythonw", "py", "node", "deno", "bun", "cmd", "conhost", "OpenConsole", "pwsh", "wezterm-gui", "alacritty", "Cursor", "Windsurf", "Zed", "devenv", "rider64", "pycharm64", "idea64", "webstorm64", "clion64", "goland64",
       "studio64", "sublime_text", "notepad++", "ollama", "ollama app", "LM Studio", "blender", "ffmpeg", "HandBrake", "Resolve", "Photoshop", "AfterFX", "Adobe Premiere Pro", "CapCut", "PBIDesktop", "Ssms", "DataHUD Lite",
       // Launchers, overlays and chat
-      "EpicGamesLauncher", "Battle.net", "RiotClientServices", "RiotClientUx", "EADesktop", "GalaxyClient", "UbisoftConnect", "upc", "NVIDIA App", "NVIDIA Overlay", "RadeonSoftware", "MSIAfterburner", "RTSS", "WhatsApp", "WhatsApp.Root", "Telegram", "Zoom", "Signal",
+      "EpicGamesLauncher", "JagexLauncher", "Overwolf", "CurseForge", "MinecraftLauncher", "itch", "Playnite.DesktopApp", "Battle.net", "RiotClientServices", "RiotClientUx", "Riot Client", "LeagueClient", "LeagueClientUx", "LeagueClientUxRender", "EADesktop", "GalaxyClient", "UbisoftConnect", "upc", "NVIDIA App", "NVIDIA Overlay", "RadeonSoftware", "MSIAfterburner", "RTSS", "WhatsApp", "WhatsApp.Root", "Telegram", "Zoom", "Signal",
       "wallpaper32", "wallpaper64", "Lively", "Rainmeter" };
 }

@@ -65,10 +65,11 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Logic.cs` | Heat, bottleneck, version and sorting rules |
 | `Gpu.cs` | Graphics cards of every maker, read through Windows. Shared with Lite |
 | `Strip.cs`, `Strips.cs` | The strips of numbers |
+| `StripLook.cs` | The four taskbar styles and their spacing |
 | `Bars.cs` | Where taskbars, app buttons, the weather and the clock are. Shared with Lite |
 | `Panel.cs` and the tab files | The panel |
 | `Views.cs`, `Traces.cs` | Glance, Look and Inspect, and the larger charts of Inspect |
-| `Inspect.cs` | The nine tabs of Inspect |
+| `Inspect.cs` | The ten tabs of Inspect |
 | `Deep.cs`, `WindowsFacts.cs` | The extra readings Inspect needs. They are read only while it is open |
 | `GameServer.cs`, `GameLog.cs` | Finds the server a game is connected to, from Windows or the game's own log, and pings it |
 | `LiveList.cs` | Lists that sort and scroll |
@@ -111,7 +112,7 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 
 - The app isn't signed, so Windows warns when it is first opened.
 - Crashes inside native Windows or driver code aren't caught.
-- DataHUD Sensors was tried on an AMD Ryzen 9800X3D and, for ten minutes, on an Intel Core i7-13700KF, where averages fit HWiNFO64 but single readings did not. Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
+- DataHUD Sensors was tried on an AMD Ryzen 9800X3D and, for ten minutes each, on two Intel PCs: a Core i7-13700KF matched in temperature and power, a Core i7-10700K in temperature only. Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
 - Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Lite then shows it only with HWiNFO64.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.

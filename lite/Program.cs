@@ -170,8 +170,10 @@ static partial class Program
     static async Task Look(bool asked)
     {
         if (asked) Say("Checking for updates…"); var r = await Task.Run(() => Updater.Check()); if (r != null && Logic.Newer(r.Version, Updater.Mine)) { _new = r; _card.Update_ = $"DataHUD Lite {r.Version} is available"; Say(""); }
-        else if (asked) Say(r == null ? "Couldn't check. Is your internet working?" : $"You have the newest version, {Updater.Mine}.");
+        else if (asked) { Say(Checked(r?.Version, SensorSetup.Outdated)); if (r != null && SensorSetup.Outdated) await GetSensors(); }
     }
+    /// The answer to Check for Updates when there is no newer DataHUD Lite. sensors: DataHUD Sensors is an older one, so not everything is new.
+    internal static string Checked(string? newest, bool sensors) => newest == null ? "Couldn't check. Is your internet working?" : sensors ? "DataHUD Sensors has an update." : $"You have the newest version, {Updater.Mine}.";
     static async Task Update() { if (_new is not { } r) return; _card.Update_ = ""; Say($"Updating to {r.Version}…"); string? wrong = await Task.Run(() => Updater.Apply(r)); if (wrong != null) { _card.Update_ = $"Try {r.Version} again"; Say(wrong); } }
 
     static bool _switching;

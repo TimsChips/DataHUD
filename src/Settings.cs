@@ -23,6 +23,8 @@ public sealed class Settings
     public Layout? Layout { get; set; } // null is the standard layout
     public string? StripText { get; set; } // null follows the taskbar
     public bool TaskbarApp { get; set; } // a taskbar button like other apps have
+    public string? StripStyle { get; set; } // Grouped, Line or Bare (called Compact); null is stacked
+    public string? StripSpacing { get; set; } // Tight or Roomy; null is normal
     public string? Position { get; set; } // of the numbers; null is by the clock
     public Dictionary<string, string>? Positions { get; set; } // of the numbers on monitors where they were dragged; null is none
     /// Where the numbers are on this monitor.

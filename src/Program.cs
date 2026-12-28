@@ -80,7 +80,7 @@ public static class Program
         if (double.TryParse(Arg("--height"), out var room)) _panel.Room = room;
         _panel.Deactivated += (_, _) => { if (!_pin.Checked && !_panel.Customizing && !_panel.MenuOpen) Hide(); }; // stays open while things are being moved
         _panel.SizeChanged += (_, _) => _panel.Place();
-        WarnColors.Use(Arg("--warn")); if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars, Logic.TextSize(int.TryParse(Arg("--text"), out var size) ? size : null) / 100.0); return; }
+        WarnColors.Use(Arg("--warn")); Strip.Look(Arg("--style"), Arg("--spacing")); if (Arg("--looks") is { } looks) { Strip.Looks(looks, double.Parse(Arg("--scale") ?? "1", System.Globalization.CultureInfo.InvariantCulture), Logic.TextSize(int.TryParse(Arg("--text"), out var much) ? much : null) / 100.0); return; } if (Arg("--bars") is { } bars) { Degrees.Use(Arg("--unit") == "F"); Strip.Samples(bars, Logic.TextSize(int.TryParse(Arg("--text"), out var size) ? size : null) / 100.0); return; }
         _set = Settings.Load(System.IO.Path.Combine(folder, "settings.json"));
         bool light = Arg("--light") is { } said ? said == "1" : LightTaskbar(); // developer check: --light 1 pretends Windows is in light mode
         WarnColors.Use(Arg("--warn") ?? _set.WarningColors); Theme.Cute = _set.CuteFaces || Array.IndexOf(args, "--cute") >= 0; Theme.Use(Arg("--theme") ?? _set.Theme ?? Theme.Standard(light));
@@ -119,7 +119,7 @@ public static class Program
         _playFile = normal ? null : Arg("--playing"); // developer check: a game counts as open while this file is there
         if (shot == null)
         {
-            _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors, FpsAlways = _set.FpsAlways };
+            Strip.Look(Arg("--style") ?? _set.StripStyle, Arg("--spacing") ?? _set.StripSpacing); _strip = new Strips(_set.Strip, _set.Over, _set.EveryMonitor, _set.OffMonitors) { Colors = _set.StripColors, FpsAlways = _set.FpsAlways };
             _strip.Clicked += s => Toggle(normal && !Strip.GameInFront(), s.Bar); // never pull focus out of a full-screen game; test copies never take it
             _strip.FixClicked += s => Fix(s, normal, Arg("--fix"));
             _strip.RightClicked += _ => DarkMenu.ShowAt(_tray.ContextMenuStrip!, Forms.Cursor.Position);
@@ -149,7 +149,7 @@ public static class Program
         if (_strip != null) _strip.ToggleClicked += () => { Blur(!_set.Blur); _set.Save(); };
         Blur(_set.Blur || Array.IndexOf(args, "--blur") >= 0);
         if (Arg("--find") is { } find) _panel.All.Search(find);
-        if (int.TryParse(Arg("--deep"), out int deep) && deep is >= 0 and < 9) _panel.SelectDeep(deep); else if (int.TryParse(Arg("--tab"), out int tab) && tab is >= 0 and < 8) _panel.Select(tab);
+        if (int.TryParse(Arg("--deep"), out int deep) && deep is >= 0 and < 10) _panel.SelectDeep(deep); else if (int.TryParse(Arg("--tab"), out int tab) && tab is >= 0 and < 8) _panel.Select(tab);
         _own = new OwnWindows(_panel, w => { w.ReachChosen += SpanChosen; w.ReadingsReset += Restart; w.SetReach(Reach.Seconds); }, l => { _set.Windows = l; _set.Save(); }, !normal);
         _own.Moved += Hide; app.SessionEnding += (_, _) => _own.Leaving = true;
         BuildTray(app); _own.Restore(_set.Windows);
@@ -298,7 +298,7 @@ public static class Program
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) if (p.IsVisible) p.Update(s, v, History, raw); else p.Rest(s, v, History, raw);
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
-        _net.Games = _games.Where((g, i) => i == 0 || _played.Contains(g)).ToArray();
+        _net.Games = Logic.ToPing(_games, _played, s.GamePing != null ? s.ServerOf : "");
         bool game = Strip.GameInFront(); _panel.Scene.Paused = (game || Power.OnBattery) && !_shotMode; // on battery a moving theme stands still
         if (!_shotMode) { _log.Add(s, v, front, DateTime.Now, apps, game); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || _played.Contains(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
         if (_playFile is { } play) OwnWindows.Pretend = System.IO.File.Exists(play) ? ("Pretend", "Pretend") : (null, "nothing");
@@ -517,6 +517,19 @@ public static class Program
         sub.Add(Option("Show Warning Colors", _set.StripColors, x => { _set.StripColors = x; if (_strip != null) _strip.Colors = x; }));
         sub.Add(Option("Show FPS Only in Games", !_set.FpsAlways, x => { _set.FpsAlways = !x; if (_strip != null) _strip.FpsAlways = !x; }, "FPS and Slowest 1% leave the taskbar while nothing has a frame rate."));
         sub.Add(Option("Dark on the Taskbar in Games", _set.DarkInGames, x => { _set.DarkInGames = x; if (_strip != null) _strip.Dark = x && _watch.On; }, "Gives the numbers a dark background while a game is open. It goes away when you close the game."));
+        var look = DarkMenu.Sub("Taskbar Style", "\uE8A9", true); sub.Insert(sub.IndexOf(hide), look); var looks = look.DropDownItems;
+        void Try(string? style, string? space) { Strip.Look(style, space); _strip?.Restyle(); }
+        void Kept() => Try(_set.StripStyle, _set.StripSpacing);
+        void ShowLook() { foreach (var m in looks.OfType<Forms.ToolStripMenuItem>()) if (m.Tag is string t) m.Checked = t == "style " + Strip.Known(_set.StripStyle) || t == "space " + Strip.Known(_set.StripSpacing, true); }
+        void Choice(string name, string tag, string? tip, Action see, Action take)
+        {
+            var m = new Forms.ToolStripMenuItem(name) { Tag = tag, ToolTipText = tip }; looks.Add(m); m.MouseEnter += (_, _) => see(); m.MouseLeave += (_, _) => Kept(); m.Click += (_, _) => { take(); _set.Save(); Kept(); ShowLook(); };
+        }
+        looks.Add(new Forms.ToolStripMenuItem("Style") { Enabled = false });
+        foreach (var (id, name, tip) in Strip.Styles) Choice(name, "style " + id, tip, () => Try(id, _set.StripSpacing), () => _set.StripStyle = id);
+        looks.Add(new Forms.ToolStripSeparator()); looks.Add(new Forms.ToolStripMenuItem("Spacing") { Enabled = false });
+        foreach (var (id, name) in Strip.Spaces) Choice(name, "space " + id, null, () => Try(_set.StripStyle, id), () => _set.StripSpacing = id);
+        look.DropDownClosed += (_, _) => Kept(); menu.Opening += (_, _) => ShowLook(); ShowLook(); // pointing at one shows it on the taskbar, leaving puts the chosen one back
         var inGames = DarkMenu.Sub("Numbers in Full-Screen Games", "\uE7FC", true); sub.Add(inGames); var games = inGames.DropDownItems;
         var over = new Forms.ToolStripMenuItem("Show over Full-Screen Games") { ToolTipText = "Until you choose, this is on for a PC with one monitor.\nA few games cover the numbers anyway. Borderless or windowed full screen in the game's settings helps." };
         over.Click += (_, _) => { _set.OverGames = !over.Checked; ShowInGames(); _set.Save(); if (_strip != null) _strip.OverGames = _set.OverGames; };

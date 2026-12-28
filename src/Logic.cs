@@ -124,7 +124,7 @@ public static class Logic
         if (s.Fps is not > 0) return (true, "FPS: no game open"); if (s.Drawing is not { Length: > 0 } of) return (true, "Frames per second");
         string line = $"{Short(of)}: {s.Fps:0}{(s.FpsLow is { } l ? $", slowest 1%: {l:0}" : "")}";
         return s.FrontGame == "" || s.FrontGame.Equals(of, StringComparison.OrdinalIgnoreCase) ? (true, line)
-            : (false, $"{line}\n{Short(s.FrontGame)}: not measured, HWiNFO64 does one game at a time");
+            : (false, $"{line}\n{Short(s.FrontGame)}: not measured, HWiNFO64 is watching {Short(of)}");
     }
 
     /// What each number on the strip says when pointed at: itself, and one or two things that belong to it. What isn't known is left out.
@@ -181,6 +181,14 @@ public static class Logic
         if (front != "") { games.Remove(front); games.Insert(0, front); }
         foreach (var g in seen) if (g != "" && !games.Contains(g)) games.Add(g);
         while (games.Count > 4) games.RemoveAt(4);
+    }
+
+    /// The games to measure the ping of: the latest, and the others that are surely games. One whose own server was found is surely one,
+    /// also when nothing else gave it away. Otherwise its ping made way for the internet's whenever another program was clicked.
+    /// The first one that is open counts, so a program that may be no game at all goes last.
+    public static string[] ToPing(List<string> games, ISet<string> played, string measured)
+    {
+        if (measured != "") played.Add(measured); return games.Where((g, i) => i == 0 || played.Contains(g)).OrderBy(g => played.Contains(g) ? 0 : 1).ToArray();
     }
 
     /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.

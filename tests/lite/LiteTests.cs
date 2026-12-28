@@ -20,6 +20,7 @@ static class LiteTests
 
         C("all numbers", Ids(Program.Cells(S(), none, false, false, true)) == "CPU CPU % GPU GPU % RAM VRAM PING");
         var bare = Program.Cells(S(null), none, false, false, true); C("no blank CPU temperature without HWiNFO64", Ids(bare) == "CPU % GPU GPU % RAM VRAM PING" && bare[0].Label == "CPU" && bare.All(c => c.Value != "–"));
+        SensorSetup.Pretend = "1.1.1"; C("older sensors: Check for Updates says so", SensorSetup.Outdated && Program.Checked("1.0.0", SensorSetup.Outdated) == "DataHUD Sensors has an update."); SensorSetup.Pretend = SensorSetup.Newest; C("the newest sensors: everything is new", !SensorSetup.Outdated && Program.Checked("1.0.0", SensorSetup.Outdated).StartsWith("You have the newest version", StringComparison.Ordinal)); SensorSetup.Pretend = null;
         C("no temperature at all", Program.Cells(S(null, null), none, false, false, true).First(c => c.Id == "GPU %").Label == "GPU");
         C("HWiNFO64 stopped", Program.Cells(S(null), none, true, false, true)[0].Label == Strip.Broken); C("restarting", Program.Cells(S(null), none, true, true, true)[0].Label == "RESTARTING…");
         C("turned off", Ids(Program.Cells(S(), new() { "CPU %", "GPU %", "VRAM", "PING" }, false, false, true)) == "CPU GPU RAM");

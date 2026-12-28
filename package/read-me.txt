@@ -47,7 +47,7 @@ Using It
 - Click the numbers: open the panel. Ctrl+Alt+S does the same. Right-click > Where the Panel Opens puts it in
   the other corner or by the numbers. The same choice is in the panel: click the pencil, then Taskbar.
 - At the bottom of the panel, choose how closely to look. Glance shows six numbers in everyday words. Look has all
-  the tabs. Inspect is a wider page with nine tabs of its own, for people who want to see what Windows, the hardware
+  the tabs. Inspect is a wider page with ten tabs of its own, for people who want to see what Windows, the hardware
   and every process are doing. It uses the technical names; point at one to see what it means.
 - The button with the small arrow at the top of the panel opens what you see in a window of its own, for example on a
   second monitor. Open up to eight. Drag a window to move it, drag its bottom right corner to resize it, and click the
@@ -63,6 +63,8 @@ Using It
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
   To choose which monitors show the numbers, or to hide them, right-click them, choose Taskbar Settings and tick them there.
+- Taskbar Style, under Taskbar Settings in the right-click menu, changes how the numbers are laid out: Stacked, Grouped,
+  One Line or Compact, and how close together they are. Point at a choice to see it on your taskbar.
 - Drag the numbers to move them: along the taskbar, anywhere on the screen, or to another monitor that has a taskbar.
   They then leave the monitor they came from. To see them on both, tick both under Taskbar Settings.
   Each monitor keeps its own spot. By the Clock, or a click under Taskbar in the pencil, moves them on every one.

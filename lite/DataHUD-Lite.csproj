@@ -19,7 +19,7 @@
     <AssemblyTitle>DataHUD Lite</AssemblyTitle>
     <Product>DataHUD Lite</Product>
     <Company>DataHUD</Company>
-    <Version>1.2.2</Version>
+    <Version>1.2.3</Version>
     <ApplicationIcon>..\src\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

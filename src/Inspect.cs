@@ -17,9 +17,9 @@ namespace DataHUD;
 public sealed partial class Panel
 {
     const double DeepW = 780, DeepCard = (DeepW - 34 - 8) / 2 - 28;
-    static readonly string[] DeepNames = { "System", "CPU", "GPU", "Memory", "Storage", "Network", "Processes", "Windows", "All Data" };
-    static readonly int[] DeepFrom = { 0, 2, 1, 6, 0, 8, 0, 7 }; // the Inspect tab closest to each tab of Look
-    const int DeepAll = 8, DeepProcs = 6, DeepWindows = 7;
+    static readonly string[] DeepNames = { "System", "CPU", "GPU", "Memory", "Storage", "Network", "Processes", "Windows", "All Data", "Device" };
+    static readonly int[] DeepFrom = { 0, 2, 1, 6, 0, 8, 0, 9 }; // the Inspect tab closest to each tab of Look
+    const int DeepAll = 8, DeepDevice = 9, DeepProcs = 6, DeepWindows = 7;
 
     /// What the open tab is drawn from. Deep readings start when Inspect is opened, so the older seconds are empty.
     sealed record Seen(Sample S, IReadOnlyList<Sample> H, IReadOnlyList<Deep?> D, DeepLists? L) { public Deep? Now => L?.Now; }
@@ -38,7 +38,7 @@ public sealed partial class Panel
     /// The width of the panel before it is shrunk to fit a small screen.
     double Wide => Showing == View.Inspect ? DeepW : W;
     /// The tab of Look on screen, 5 for All Data, or -1.
-    public int Shown => Showing == View.Glance ? -1 : Showing == View.Look ? Tab : _deepTab == DeepAll ? 5 : -1;
+    public int Shown => Showing == View.Glance ? -1 : Showing == View.Look ? Tab : _deepTab == DeepAll ? 5 : _deepTab == DeepDevice ? 7 : -1;
 
     // ---- building blocks ----
 
@@ -159,7 +159,7 @@ public sealed partial class Panel
         {
             int n = i; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DeepNames[i].Length + 5, GridUnitType.Star) });
             var t = _deepTabs[i] = new Button { Content = DeepNames[i], FontSize = 12.5, Padding = new Thickness(2, 6, 2, 7), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand }; t.Click += (_, _) => SelectDeep(n); Grid.SetColumn(t, i); bar.Children.Add(t);
-            if (i is DeepAll or DeepProcs) continue;
+            if (i is DeepAll or DeepDevice or DeepProcs) continue;
             _deepPages[i] = new DockPanel(); _deepBody.Children.Add(_deepRolls[i] = new Roll(_deepPages[i], BarStyle));
         }
         _deepBody.Children.Add(_procList);
@@ -370,11 +370,14 @@ public sealed partial class Panel
     public void SelectDeep(int n)
     {
         if (Picking) Pick(false); if (_section != Section.Cards) ChooseSection(Section.Cards);
-        CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); LightTabs(); ShowLevels(); Hint(); Redraw(); NameIt(); if (IsLoaded) TabChosen?.Invoke();
+        CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); LightTabs(); ShowLevels(); Hint(); Redraw(); NameIt(); if (n == DeepDevice) Dispatcher.BeginInvoke(ShowDevice); if (IsLoaded) TabChosen?.Invoke();
     }
 
     void ShowDeepPages()
     {
+        // One page about this PC, for Look and for Inspect: it moves to whichever is open.
+        System.Windows.Controls.Panel home = Showing == View.Inspect ? _deepBody : _body; if (_deviceView.Parent != home) { (_deviceView.Parent as System.Windows.Controls.Panel)?.Children.Remove(_deviceView); home.Children.Add(_deviceView); }
+        if (Showing == View.Inspect) _deviceView.Visibility = _deepTab == DeepDevice ? Visibility.Visible : Visibility.Hidden;
         for (int i = 0; i < DeepNames.Length; i++)
         {
             bool on = i == _deepTab; if (_deepRolls[i] is { } p) p.Visibility = on ? Visibility.Visible : Visibility.Hidden;
