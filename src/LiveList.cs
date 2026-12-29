@@ -15,7 +15,7 @@ namespace DataHUD;
 /// Something that scrolls, so it takes the height it is given instead of asking for its own.
 public interface IScrolls { void Dress(ResourceDictionary from); void Press(string column); }
 
-public abstract class LiveList : DockPanel, IScrolls { public abstract void Dress(ResourceDictionary from); public abstract void Press(string column); }
+public abstract class LiveList : DockPanel, IScrolls { public abstract void Dress(ResourceDictionary from); public abstract void Press(string column); /** The panel closed a while ago: the rows go, and come back when the list shows again. */ public abstract void LetGo(); public abstract int Rows { get; } }
 
 /// Rows that change every second. Click a title to sort by it, again to turn the order around; it scrolls when there is more.
 public class LiveList<T> : LiveList where T : class
@@ -62,7 +62,7 @@ public class LiveList<T> : LiveList where T : class
         _list = new System.Windows.Controls.ListBox { Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), ItemsSource = _slots, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled); ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Visible); VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling); VirtualizingPanel.SetScrollUnit(_list, ScrollUnit.Pixel); Children.Add(_list);
         _list.MouseRightButtonUp += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is Slot { It: { } it }) { e.Handled = true; Ask(it); } };
-        if (Pictured) Icons.Ready.On(this, () => { if (IsVisible) foreach (var s in _slots) s.Look(); });
+        IsVisibleChanged += (_, _) => Back(); if (Pictured) Icons.Ready.On(this, () => { if (IsVisible) foreach (var s in _slots) s.Look(); });
         _list.PreviewMouseLeftButtonUp += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is Slot { It: { } it }) Clicked(it); };
     }
 
@@ -97,9 +97,13 @@ public class LiveList<T> : LiveList where T : class
         var slot = _slots.FirstOrDefault(s => s.It is { } it && which(it)); if (slot == null) return; _list.ScrollIntoView(slot); _list.UpdateLayout();
         if (_list.ItemContainerGenerator.ContainerFromItem(slot) is UIElement row) row.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.InputManager.Current.PrimaryMouseDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseUpEvent, Source = row });
     }
+    double? _was; public override int Rows => _slots.Count;
+    public override void LetGo() { if (IsVisible || _slots.Count == 0) return; _was = AllData.FindScroll(_list)?.VerticalOffset ?? 0; _slots.Clear(); }
+    void Back() { if (!IsVisible || _was is not { } at) return; _was = null; Fill(); if (at > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => AllData.FindScroll(_list)?.ScrollToVerticalOffset(at)); }
     protected IReadOnlyList<T> Everything => _all;
     protected void Fill()
     {
+        if (_was != null) return; // nobody looks
         var now = Pick(_all, _columns[_sort].By, _up); Shown(now.Count, _all.Count);
         while (_slots.Count > now.Count) _slots.RemoveAt(_slots.Count - 1);
         for (int i = 0; i < now.Count; i++) { if (i == _slots.Count) _slots.Add(new Slot(this)); _slots[i].Set(now[i], _columns); }

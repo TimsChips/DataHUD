@@ -114,6 +114,7 @@ sealed class Strip : Form
         return _ofName;
     }
     public static string FrontProgram() => ProgramOf(GetForegroundWindow());
+    public static uint FrontId() { GetWindowThreadProcessId(GetForegroundWindow(), out uint pid); return pid; }
 
     /// Brightness from 0 to 1 of the taskbar just next to the strip: a see-through taskbar over a light picture needs dark text.
     double? Behind(RECT b)

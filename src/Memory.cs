@@ -16,8 +16,9 @@ public static class Memory
     {
         if (open) { _shut = 0; return; }
         if (++_shut % 60 != 15) return; // and once a minute after that, or it fills up again
-        if (_shut == 15) Icons.Clear();
+        if (_shut == 15) { Icons.Clear(); foreach (var p in Panel.Every) p.LetGo(); }
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); // takes about 25 ms
+        if (_shut == 15 && _card == true && !Panel.Every.Any(p => p.Scene.Moving)) { _card = false; RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; }
         var o = new Optimize { Version = 1 }; HeapSetInformation(IntPtr.Zero, 3, ref o, 8); // Windows gives back what drawing the panel left over
         if (_shut == 15 && _card != true) { RenderOptions.ProcessRenderMode = RenderMode.Default; RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; } // changing it makes Windows drop the pictures it kept of the closed panel
     }
@@ -29,7 +30,7 @@ public static class Memory
     /// Only a moving theme is worth the graphics card. Everything else is a few numbers a second, which the processor draws as fast and without loading the driver's 100 MB.
     public static void Draw()
     {
-        bool moving = Panel.Every.Any(p => p.Scene.Moving); if (moving == _card) return;
+        bool moving = Panel.Every.Any(p => p.Scene.Moving); if (moving == _card || _card == true) return; // back to the processor only once the panel has been closed for a while: each change costs time, and leaves a few handles with the driver
         _card = moving; RenderOptions.ProcessRenderMode = moving ? RenderMode.Default : RenderMode.SoftwareOnly;
     }
 }

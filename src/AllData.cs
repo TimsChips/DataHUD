@@ -181,7 +181,7 @@ public sealed class AllData : DockPanel
 
         _list = List(_items, "Cell");
         BuildEditor(); SetDock(_editor, Dock.Top); Children.Add(_editor);
-        Children.Add(_list);
+        Children.Add(_list); IsVisibleChanged += (_, _) => Back();
     }
 
     public System.Windows.Controls.ListBox List(ObservableCollection<Item> items, string look)
@@ -213,7 +213,14 @@ public sealed class AllData : DockPanel
 
     public void Search(string text) => _find.Text = text;
 
-    static ScrollViewer? FindScroll(DependencyObject at)
+    double? _was;
+    /// The panel closed a while ago: the rows go. They come back where they were when the list shows again.
+    public void LetGo() { if (IsVisible || _items.Count == 0) return; _was = FindScroll(_list)?.VerticalOffset ?? 0; _items.Clear(); _map.Clear(); }
+    void Back() { if (!IsVisible || _was is not { } at) return; _was = null; Rebuild(); if (at > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => FindScroll(_list)?.ScrollToVerticalOffset(at)); }
+    /// Developer check: how many rows there are.
+    public int Rows => _items.Count;
+
+    internal static ScrollViewer? FindScroll(DependencyObject at)
     {
         for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
         {
@@ -228,6 +235,7 @@ public sealed class AllData : DockPanel
         _raw = raw;
         // Rebuilding would lose the scroll position, so only do it when the set of sensors changes.
         string shape = raw.Count + "|" + string.Join("|", raw.Select(r => r.Sensor).Distinct());
+        if (_was != null) return; // nobody looks; the rows come back by themselves
         if (shape != _shape) { _shape = shape; Rebuild(); if (_editing) Fill(); Reshaped?.Invoke(); } else Refresh();
     }
 

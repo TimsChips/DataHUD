@@ -19,6 +19,8 @@ public record AppUse(string Name, double Cpu, double Ram, double Gpu, int Count 
     public System.Windows.Media.ImageSource? Icon { get; set; }
     /// Only for parts of Windows, to add them up: the load on each part of the graphics card.
     public IReadOnlyDictionary<string, double>? Engines { get; set; }
+    /// GB it has reserved, in RAM or not.
+    public double Held { get; set; }
 }
 
 /// The apps of one moment, with the RAM in use at that same moment, so the two can be compared.
@@ -33,7 +35,7 @@ public sealed class AppMonitor
     IntPtr _buf = Marshal.AllocHGlobal(1 << 20);
     int _size = 1 << 20;
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string label, System.Windows.Media.ImageSource? icon)> _known = new(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string label, System.Windows.Media.ImageSource? icon, int asked)> _known = new(StringComparer.OrdinalIgnoreCase);
 
     static readonly Dictionary<string, string> Plain = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -41,14 +43,19 @@ public sealed class AppMonitor
         ["MemCompression"] = WindowsParts.Packed, ["Memory Compression"] = WindowsParts.Packed, ["Registry"] = "Windows Registry", ["audiodg"] = "Windows Audio"
     };
 
+    /// Developer check: how many programs it remembers.
+    public static int Remembered => _known.Count;
     /// What is already known about a program, or null.
-    public static (string label, System.Windows.Media.ImageSource? icon)? Met(string name) => _known.TryGetValue(name, out var k) ? k : null;
+    public static (string label, System.Windows.Media.ImageSource? icon)? Met(string name) => _known.TryGetValue(name, out var k) ? (k.label, k.icon) : null;
+    /// Asked again a few times while its file isn't known: other lists can meet a program first, without knowing where it is, and it would stay without a picture.
+    static bool Settled(string name) => _known.TryGetValue(name, out var k) && k.asked >= Enough; const int Enough = 5;
 
     /// The name people know a program by, and its icon. Read from its file once.
     public static (string label, System.Windows.Media.ImageSource? icon) Describe(string name, string? path)
     {
-        if (_known.TryGetValue(name, out var k)) return k;
-        k = (name, null);
+        if (name == Mine) path = Environment.ProcessPath;
+        int asked = _known.TryGetValue(name, out var had) ? had.asked : 0; if (had.label != null && (asked >= Enough || path == null)) return (had.label, had.icon);
+        (string label, System.Windows.Media.ImageSource? icon) k = (name, null);
         if (path != null)
         {
             try { if (FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim() is { Length: > 1 and <= 40 } d) k.label = d; } catch (System.IO.IOException) { }
@@ -64,16 +71,21 @@ public sealed class AppMonitor
             catch (Exception e) when (e is ArgumentException or System.IO.IOException or System.ComponentModel.Win32Exception or COMException or UnauthorizedAccessException) { }
         }
         if (Plain.TryGetValue(name, out var plain) || (plain = WindowsParts.Name(name)) != null) k.label = plain;
-        _known[name] = k;
+        if (_known.Count > 400) _known.Clear(); // programs with ever new names, such as installers
+        _known[name] = (k.label, k.icon, k.icon != null ? Enough : path == null ? asked : asked + 1);
         return k;
     }
 
+    static readonly string Mine = Process.GetCurrentProcess().ProcessName;
+
+    /// The ones a list can show, which need a name and a picture. Apps and parts of Windows apart, as in the lists: together, busy parts of Windows pushed out the last apps, and those showed only a letter.
+    public static IEnumerable<AppUse> Listed(IReadOnlyList<AppUse> apps) => apps.GroupBy(a => WindowsParts.IsPart(a.Name)).SelectMany(l => l.OrderByDescending(a => a.Cpu).Take(6).Concat(l.OrderByDescending(a => a.Ram).Take(6)).Concat(l.OrderByDescending(a => a.Gpu).Take(6)).Concat(l.Where(a => a.Side >= 0.5).OrderByDescending(a => a.Side).Take(3))).Distinct();
+
     void Describe(List<AppUse> apps, Dictionary<string, long> pids)
     {
-        var top = apps.OrderByDescending(a => a.Cpu).Take(6).Concat(apps.OrderByDescending(a => a.Ram).Take(6)).Concat(apps.OrderByDescending(a => a.Gpu).Take(6)).Concat(apps.Where(a => a.Side >= 0.5).OrderByDescending(a => a.Side).Take(3));
-        foreach (var a in top)
+        foreach (var a in Listed(apps))
         {
-            var k = Describe(a.Name, _known.ContainsKey(a.Name) ? null : PathOf(pids[a.Name]));
+            var k = Describe(a.Name, Settled(a.Name) ? null : PathOf(pids[a.Name]));
             a.Label = k.label; a.Icon = k.icon;
         }
     }
@@ -105,7 +117,7 @@ public sealed class AppMonitor
 
         var cpuNow = new Dictionary<(long, long), long>();
         var names = new Dictionary<long, string>();
-        var sum = new Dictionary<string, (double cpu, double ram, int n)>();
+        var sum = new Dictionary<string, (double cpu, double ram, int n, double held)>();
         for (var p = _buf; ;)
         {
             // SYSTEM_PROCESS_INFORMATION, 64-bit layout
@@ -122,14 +134,14 @@ public sealed class AppMonitor
                 cpuNow[key] = cpu; names[pid] = name;
                 double used = span > 0 && _cpu.TryGetValue(key, out long old) ? (cpu - old) / span * 100 : 0;
                 var a = sum.GetValueOrDefault(name);
-                sum[name] = (a.cpu + used, a.ram + Marshal.ReadInt64(p, 8) / 1073741824.0, a.n + 1);
+                sum[name] = (a.cpu + used, a.ram + Marshal.ReadInt64(p, 8) / 1073741824.0, a.n + 1, a.held + Marshal.ReadInt64(p, 200) / 1073741824.0);
             }
             if (next == 0) break;
             p += next;
         }
         _cpu = cpuNow; foreach (var gone in _real.Keys.Where(k => !cpuNow.ContainsKey(k)).ToList()) _real.Remove(gone);
         double? all = null; var gpu = withGpu ? ReadGpu(names, out all) : new();
-        var apps = new AppList(sum.Select(x => new AppUse(x.Key, x.Value.cpu, x.Value.ram, gpu.GetValueOrDefault(x.Key).main, x.Value.n, gpu.GetValueOrDefault(x.Key).side))) { RamUsed = ram, GpuUsed = all }; foreach (var a in apps) if (_byPart.TryGetValue(a.Name, out var on)) a.Engines = on;
+        var apps = new AppList(sum.Select(x => new AppUse(x.Key, x.Value.cpu, x.Value.ram, gpu.GetValueOrDefault(x.Key).main, x.Value.n, gpu.GetValueOrDefault(x.Key).side) { Held = x.Value.held })) { RamUsed = ram, GpuUsed = all }; foreach (var a in apps) if (_byPart.TryGetValue(a.Name, out var on)) a.Engines = on;
         var pids = new Dictionary<string, long>();
         foreach (var n in names) pids.TryAdd(n.Value, n.Key);
         Describe(apps, pids);

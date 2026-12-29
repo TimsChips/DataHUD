@@ -42,7 +42,7 @@ sealed class Reader
         }
         s.CpuCoreMax = Cores();
         var m = new Memory { Size = (uint)Marshal.SizeOf<Memory>() };
-        if (GlobalMemoryStatusEx(ref m)) { s.RamTotal = m.Total / 1073741824.0; s.RamUsed = (m.Total - m.Free) / 1073741824.0; s.Room = m.Left / 1073741824.0; s.RoomTotal = m.Most / 1073741824.0; }
+        if (GlobalMemoryStatusEx(ref m)) { s.RamTotal = m.Total / 1073741824.0; s.RamUsed = (m.Total - m.Free) / 1073741824.0; s.Room = m.Left / 1073741824.0; s.RoomTotal = m.Most / 1073741824.0; s.RoomMore = PageFile.More(s.RamTotal, s.Room, s.RoomTotal); }
         _gpu.Read(s); Hwinfo64(s); if (_own.Fill(s)) Sharing = true;
         s.HwinfoOk = true; // running without it is normal here, and no reason for a warning
         return s;

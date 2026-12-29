@@ -45,7 +45,7 @@ public static class Plays
 
     /// Who measured the slowest 1%. Before DataHUD's own sensors came, it was always HWiNFO64. Between then and the version that writes it down, nobody knows.
     static readonly DateTime OwnFrom = new(2026, 12, 27); public static string? LowBy(Session s) => s.LowBy ?? (s.Start < OwnFrom ? "hwinfo" : null);
-    public static bool SameLow(Session a, Session b) => LowBy(a) is { } x and not "mixed" && x == LowBy(b);
+    public static bool SameLow(Session a, Session b) => LowBy(a) is { } x and not ("mixed" or SessionLog.Unnamed) && x == LowBy(b);
 
     /// What changed since then. Good is 1 for better, -1 for worse and 0 for about the same, which covers what differs from one play to the next anyway.
     public static List<(string Label, string Text, int Good)> Compare(Session now, Session was)

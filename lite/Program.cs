@@ -79,9 +79,10 @@ static partial class Program
 
     // ---- once a second ----
 
+    static readonly Playing _playing = new();
     static void Take(Sample s, bool sharing)
     {
-        string front = Strip.FrontProgram(); s.InGame = s.Fps >= 10 && (s.Drawing is { } d ? GameNames.IsGame(d) && (string.Equals(front, d, StringComparison.OrdinalIgnoreCase) || Strip.GameInFront()) : GameNames.IsGame(front)); // HWiNFO64 doesn't always name the program that draws
+        string front = Strip.FrontProgram(); bool whole = Strip.GameInFront(); string draws = s.Drawing is { Length: > 0 } d ? d : front; s.InGame = _playing.Look(draws, s.Fps, true, s.GpuLoad ?? 0, whole, false, () => Playing.Known(draws, Strip.FrontId())) && s.Fps >= 10 && (string.Equals(front, draws, StringComparison.OrdinalIgnoreCase) || whole); // HWiNFO64 doesn't always name the program that draws
         _noFps = s.InGame ? 0 : _noFps + 1; if (s.CpuTemp != null) _hadHeat = true; _gone = sharing ? 0 : _gone + 1; if (sharing) { _fixing = false; _triedAt = -600_000; } else if (_fixing && Environment.TickCount64 - _triedAt > 45_000) _fixing = false;
         History.Add(s); if (History.Count > Card.Minutes * 60) History.RemoveAt(0);
         _v = Judge(History.Skip(Math.Max(0, History.Count - 5)).ToList()); _card.Sharing = sharing || _fixing; Show(); _tray.Text = Logic.TrayText("DataHUD Lite: " + _v.Title);

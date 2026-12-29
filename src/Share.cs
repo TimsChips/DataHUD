@@ -29,7 +29,7 @@ public static class Share
     // What people read, in one place so the words are easy to change. Everything a report holds has to be in About.
     public const string MoreTitle = "A Small Change to Sharing", More = "Reports now also say whether DataHUD or HWiNFO64 measured the numbers, and include average FPS from HWiNFO64.";
     public const string CardTitle = "Can I get some test data real quick? :3 – Tims Chips", Card = "I'm trying to lock down accurate benchmarks and session averages. Sends your game stats and PC parts now and then until you turn it off, never your name or files.";
-    public static string About(bool full) => "At most once a day, over a secure connection, to a small inbox Justin (Tims Chips) runs on Cloudflare:\n\n• Games on DataHUD's list: play time, ping and how it was found, FPS, steady or capped FPS, window size, GPU load" + (full ? ", and whether DataHUD's own sensors or HWiNFO64 measured the FPS" : "") + ". Any other game is only \"other game\", with its play time and ping\n• Sensor test results\n• The models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its sensors, and the date" + (full ? "\n• Where temperature and FPS came from: DataHUD's own sensors, HWiNFO64 or both" : "") + "\n\n"
+    public static string About(bool full) => "At most once a day, never while you play or something fills the screen, nor within five minutes after, over a secure connection, to a small inbox Justin (Tims Chips) runs on Cloudflare:\n\n• Games on DataHUD's list: play time, ping and how it was found, FPS, steady or capped FPS, window size, GPU load" + (full ? ", and whether DataHUD's own sensors or HWiNFO64 measured the FPS" : "") + ". Any other game is only \"other game\", with its play time and ping\n• Sensor test results\n• The models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its sensors, and the date" + (full ? "\n• Where temperature and FPS came from: DataHUD's own sensors, HWiNFO64 or both" : "") + "\n\n"
         + "Never your name, your files or the names of other programs. The inbox doesn't read or save your IP address, though Cloudflare sees it on the way, like any website. Reports are deleted after " + KeptFor + ".\n\nTo stop: right-click the numbers, Settings, Share Results. That also deletes what wasn't sent yet.\n\n";
     public static Report Example()
     {
@@ -62,16 +62,18 @@ public static class Share
     /// FPS of the plays in the window size used longest, never a mix of two ways of measuring: the one used longest counts. HWiNFO64's average matches ours, its slowest 1% doesn't, so that stays empty.
     static Perf? Speed(IEnumerable<Session> played, int most, bool full)
     {
-        static double M(Session s) => (s.End - s.Start).TotalMinutes; var good = played.Where(s => (s.LowBy == "own" || full && s.LowBy == "hwinfo") && s.AvgFps is >= 1 and <= 1000 && s.UsualLow is >= 1 && M(s) >= 3).ToList();
+        static double M(Session s) => (s.End - s.Start).TotalMinutes; var good = played.Where(s => (s.LowBy == "own" || full && s.LowBy == "hwinfo" && Named(s)) && s.AvgFps is >= 1 and <= 1000 && s.UsualLow is >= 1 && M(s) >= 3).ToList();
         var kind = good.GroupBy(s => s.LowBy).OrderByDescending(g => g.Sum(M)).FirstOrDefault(); if (kind == null) return null; bool own = kind.Key == "own";
         var use = kind.GroupBy(s => Window(s.Size)).OrderByDescending(g => g.Sum(M)).First(); double all = use.Sum(M); if (all < 10) return null;
         int avg = Near(use.Sum(s => s.AvgFps * M(s)) / all, 1, 1, 1000), low = Math.Min(avg, Near(use.Sum(s => s.UsualLow!.Value * M(s)) / all, 1, 1, 1000)); var busy = use.Where(s => s.GpuUse != null).ToList();
         var steady = use.Select(s => (Cap: Normal.Cap(s), For: M(s))).GroupBy(x => x.Cap).OrderByDescending(g => g.Sum(x => x.For)).First();
         return new(Math.Min(most, Near(all, 10, 10, 6000)), new int?[] { avg, own ? low : null }, use.Key, steady.Key is >= 20 and <= 1000 && steady.Sum(x => x.For) >= all * .7 ? Near(steady.Key.Value, 5, 20, 1000) : null, busy.Count == 0 ? null : Near(busy.Sum(s => s.GpuUse!.Value * M(s)) / busy.Sum(M), 5, 0, 100), by: full ? kind.Key : null);
     }
+    /// Only since 1.3.2 a play says when HWiNFO64 didn't name the program it measured. Before, it could have been another one.
+    static bool Named(Session s) => System.Version.TryParse(s.Version, out var v) && v >= new System.Version(1, 3, 2);
     public static Test? Result(SensorCheck? c)
     {
-        if (c == null) return null; double[]? F(SensorCheck.Finding f) => f.Count == 0 ? null : new[] { (double)Near(f.Near * 100, 1, 0, 100), Math.Round(Math.Clamp(f.Off, -100, 100), 1) + 0.0 }; var parts = new[] { ("temp", c.Temp), ("power", c.Power), ("fps", c.Fps) };
+        if (c == null) return null; double[]? F(SensorCheck.Finding f) => f.Count == 0 || f.Match == null && !f.Edge ? null : new[] { (double)Near(f.Near * 100, 1, 0, 100), Math.Round(Math.Clamp(f.Off, -100, 100), 1) + 0.0 }; var parts = new[] { ("temp", c.Temp), ("power", c.Power), ("fps", c.Fps) };
         return new(c.Match switch { true => "match", false => "differs", _ => "few" }, F(c.Temp), F(c.Power), F(c.Fps), parts.Where(p => p.Item2.Match == false).Select(p => p.Item1).ToArray(), c.LongParts(), new[] { Near(c.Temp.Low, 5, 0, 125), Near(c.Temp.High, 5, 0, 125) });
     }
     static string? Number(string? s) => s != null && Regex.IsMatch(s, Digits) ? s : null;

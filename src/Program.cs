@@ -19,7 +19,7 @@ public static class Program
     static readonly string DataFolder = System.IO.Path.Combine(Logic.Documents(), "DataHUD");
     static SessionLog _log = null!;
     static readonly List<string> _games = new(); // drew frames while in use or full screen, latest first
-    static string _lastApp = ""; static readonly HashSet<string> _played = new(StringComparer.OrdinalIgnoreCase);
+    static string _lastApp = ""; static readonly Playing _playing = new();
     static bool _shotMode;
     static Settings _set = null!;
     static NetMonitor _net = null!;
@@ -260,7 +260,7 @@ public static class Program
             t.Start();
         }
         app.Dispatcher.BeginInvoke(() => Boot.Mark("idle"), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        Bios.Before = _set.Starts ?? new(); Bios.Found = s => app.Dispatcher.BeginInvoke(() => { if (Bios.With(_set.Starts, s) is { } l) { Bios.Before = _set.Starts = l; _set.Save(); } });
+        Given.Take(_set.Readings); Bios.Before = _set.Starts ?? new(); Bios.Found = s => app.Dispatcher.BeginInvoke(() => { if (Bios.With(_set.Starts, s) is { } l) { Bios.Before = _set.Starts = l; _set.Save(); } });
         System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ => Bios.Look());
         System.Threading.Tasks.Task.Delay(15_000).ContinueWith(_ => app.Dispatcher.BeginInvoke(() => Hurry(false))); // also when nothing could be read
         _shared = new(folder); _panel.TakeShared(_shared, () => { lock (_log.Past) return _log.Past.ToList(); }); if (shot != null) Panel.NeverAsk(); if (Arg("--data") != null && Arg("--inbox") is { } fake) Share.Address = fake; // tests only: a pretend inbox on this PC
@@ -293,6 +293,16 @@ public static class Program
         if (Sensors.Alone && !Fresh.On) Fresh.Start(); // nobody else counts the lowest and highest then
         Fresh.Apply(raw);
         if (apps.Apps().MaxBy(a => a.Cpu) is { Cpu: >= 1 } top) (s.App, s.AppCpu) = (top.Label, top.Cpu);
+        // Before anything else looks at the numbers: whose frames are these, and is that a game?
+        IntPtr ahead = GetForegroundWindow(), filled = s.Fps > 0 ? Strip.Filling() : IntPtr.Zero; string front = AppOf(ahead), filling = AppOf(filled), drawn = s.Drawing ?? ""; bool whole = Strip.GameInFront(); if (_log.Current is { } now) Playing.Remember(now.App);
+        bool Plays(string app, IntPtr w, bool full) { GetWindowThreadProcessId(w, out uint pid); return app != "" && _playing.Look(app, s.Fps, drawn == "" || drawn.Equals(app, StringComparison.OrdinalIgnoreCase), apps.FirstOrDefault(a => a.Name == app)?.Gpu ?? 0, full, _log.Past.Any(p => p.App == app), () => Playing.Known(app, pid)); }
+        if (s.Fps > 0 && drawn != "" && !Playing.Sure(drawn) && (Titles.Of(drawn) != Titles.Other || _log.Past.Any(p => p.App.Equals(drawn, StringComparison.OrdinalIgnoreCase)))) Playing.Remember(drawn); // a known game that draws, wherever it is
+        // A full-screen game also counts while someone types in Discord on another monitor. Only something drawing frames can be a game.
+        bool plays = Plays(front, ahead, whole), beside = filled != ahead && Plays(filling, filled, true); var asSeen = s with { }; // with every frame rate, for the start of a saved game
+        if (plays && s.Fps > 0) _lastApp = front; else if (beside && _lastApp == "") _lastApp = filling;
+        Logic.LastUsed(_games, plays && s.Fps > 0 ? front : "", beside ? filling : "", Playing.Sure(drawn) ? drawn : "");
+        s.Played = Playing.Sure(s.ServerOf); s.InGame = _log.Current != null || plays || beside || Playing.Sure(drawn); s.FrontGame = plays ? front : s.Played ? s.ServerOf : "";
+        Playing.OnlyGames(s, s.Fps > 0 && (drawn == "" ? plays || beside : Playing.Sure(drawn)));
         if (_fill && s.HwinfoOk) // developer check: a made-up hour before the first real second
         {
             _fill = false; var rnd = new Random(1);
@@ -307,6 +317,7 @@ public static class Program
         if (Logic.TakeLimit(s.CpuTempLimit)) foreach (var w in Panel.Active) w.LimitChanged();
         // While the PC slept nothing was read. Those seconds stay empty, so "5 minutes ago" on a chart is true.
         long at = Waking.Clock(); int missed = Reach.Missed(_at, at); _at = at; for (int i = 0; i < missed; i++) History.Add(new Sample());
+        if (!_shotMode && Given.See(s)) { _set.Readings = Given.Kept; _set.Save(); }
         History.Add(s);
         Reach.Total += missed + 1; if (History.Count > Reach.Longest) History.RemoveRange(0, History.Count - Reach.Longest);
         var v = Logic.Blame(Logic.Judge(History.TakeLast(5).ToList()), apps);
@@ -317,22 +328,13 @@ public static class Program
             if (p.Shown == 3) p.ShowApps(apps, s);
             if ((raw.Count > 0 || !s.HwinfoOk) && (p.Shown == 5 || p.Customizing || p.All.Raw.Count == 0 || !s.HwinfoOk)) p.All.Update(raw); // the list is only kept fresh where it shows
         }
-        string front = FrontApp(); if (_log.Current is { } now) _played.Add(now.App);
-        // The same signs that start saving a game. A full-screen game also counts while someone types in Discord on another monitor.
-        string filling = s.Fps > 0 ? AppOf(Strip.Filling()) : "", drawn = s.Drawing ?? "";
-        if (SessionLog.IsGame(filling)) { _played.Add(filling); if (_lastApp == "") _lastApp = filling; }
-        if (s.Fps > 0 && SessionLog.IsGame(front)) { _lastApp = front; if (front == drawn || Strip.GameInFront() || _log.Past.Any(p => p.App == front)) _played.Add(front); } // only something drawing frames can be a game
-        Logic.LastUsed(_games, s.Fps > 0 && SessionLog.IsGame(front) ? front : "", SessionLog.IsGame(filling) ? filling : "", SessionLog.IsGame(drawn) ? drawn : "");
-        s.Played = _played.Contains(s.ServerOf); s.InGame = _log.Current != null || _played.Contains(front) || _played.Contains(filling) || _played.Contains(drawn)
-            || s.Fps >= 10 && drawn == "" && SessionLog.IsGame(front); // HWiNFO64 doesn't always name the program that draws
-        s.FrontGame = SessionLog.IsGame(front) && _played.Contains(front) ? front : s.Played ? s.ServerOf : "";
         _last = (s, v, raw); _strip?.Update(s, v, raw);
         foreach (var p in all) if (p.IsVisible) p.Update(s, v, History, raw); else p.Rest(s, v, History, raw);
         Memory.Tidy(open.Count > 0); if (_fun is { Playing: true }) Play(_fun);
-        _net.Games = Logic.ToPing(_games, _played, s.GamePing != null ? s.ServerOf : "");
+        _net.Games = _games.ToArray();
         bool game = Strip.GameInFront(); _panel.Scene.Paused = (game || Power.OnBattery) && !_shotMode; // on battery a moving theme stands still
-        if (!_shotMode) { _log.Add(s, v, front, DateTime.Now, apps, game); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || _played.Contains(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
-        if (!_shotMode) { _shared?.Add(s, front); if (Reach.Total % 60 == 0) _shared?.Mail(s.InGame, _log.Past); }
+        if (!_shotMode) { _log.Add(asSeen, v, front, DateTime.Now, apps, game, plays); _log.Work.Add(apps, s, DateTime.Now, a => _log.IsNever(a) || a == _log.Current?.App || Playing.Sure(a) || GameNames.IsGame(a) && _log.Past.Any(p => p.App == a)); }
+        if (!_shotMode) { _shared?.Add(s, front); bool free = _shared?.Free(plays || whole || beside || Reach.Total % 60 == 0 && Strip.Filling() != IntPtr.Zero) == true; if (Reach.Total % 60 == 0) _shared?.Mail(!free, _log.Past); }
         if (_playFile is { } play) OwnWindows.Pretend = System.IO.File.Exists(play) ? ("Pretend", "Pretend") : (null, "nothing");
         _own?.Playing(OwnWindows.Pretend is { } x ? _watch.Look(x.game, new HashSet<string> { x.running }) : _watch.Look(_log.Current?.App, apps.Select(a => a.Name).ToHashSet(), GameWatch.HasWindow));
         if (_strip != null) _strip.Dark = _set.DarkInGames && _watch.On;

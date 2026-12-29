@@ -48,10 +48,10 @@ Windows doesn't share CPU temperature and FPS with ordinary programs. DataHUD ta
 We are testing **DataHUD Sensors**, a small part that reads them without HWiNFO64. If it holds up on enough different PCs, a later version won't need HWiNFO64. Your help counts most if you have an Intel processor.
 
 1. Keep HWiNFO64 running and open the panel. Choose **Start Test**, or right-click the numbers, then Settings, **Test DataHUD's Own Sensors**.
-2. Choose Yes when Windows asks for permission. Use your PC as usual for ten minutes, and play something if you can.
+2. Choose Yes when Windows asks for permission. Use your PC as usual for ten minutes, and play a game if you can: FPS is only judged there.
 3. You see how close the two are. **Copy Result** copies it, so you can send it to the person who gave you DataHUD or [post it here](https://github.com/TimsChips/DataHUD/issues/new/choose).
 
-**Nothing is sent by itself,** unless you said yes to [sharing](#sharing-results). The result holds how closely the numbers matched, your processor, graphics card, and the versions of Windows and DataHUD. DataHUD goes on using HWiNFO64 afterwards, unless you choose **Work without HWiNFO64**.
+**Nothing is sent by itself,** unless you said yes to [sharing](#sharing-results). The result says for each part whether it matches, differs, is too close to call or couldn't be judged. FPS is only judged in a real game. It holds how closely the numbers matched, how many there were, the game's name if FPS was judged, your processor, graphics card, and the versions of Windows and DataHUD. DataHUD goes on using HWiNFO64 afterwards, unless you choose **Work without HWiNFO64**.
 
 ### Results So Far
 
@@ -248,7 +248,7 @@ DataHUD doesn't touch your games: it doesn't read their memory, add anything to 
 
 **Said yes in 1.3.0?** Reports now hold a little more, so DataHUD tells you once. Until you press OK, it goes on sending exactly the shorter report, and closing the message keeps it that way.
 
-If you say yes, DataHUD sends a small report at most once a day, at a random time and not during a game:
+If you say yes, DataHUD sends a small report at most once a day, at a random time. It never goes out while a game is in front or something fills a screen, nor in the five minutes after that. A game that is only open in the background doesn't hold it back.
 
 - **Games on [DataHUD's own list](src/Titles.cs):** the name, minutes played, how the ping was found, what the taskbar said, how high the ping was, lost pings and how often the server changed. Average FPS, whether DataHUD's own sensors or HWiNFO64 measured it, the size of the game's window, a steady FPS value (probably a cap) and GPU load. The slowest 1% only if DataHUD's own sensors measured it, because HWiNFO64 counts it a little differently. Any other game is only "other game", with its ping and minutes.
 - **The result of the sensor test,** if you take it.

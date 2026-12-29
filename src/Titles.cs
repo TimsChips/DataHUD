@@ -20,5 +20,5 @@ public static class Titles
         ["hollow_knight"] = "Hollow Knight", ["Hollow Knight Silksong"] = "Hollow Knight: Silksong", ["Hades"] = "Hades", ["Hades2"] = "Hades II", ["Balatro"] = "Balatro",
     };
     public static string Of(string app) => Names.TryGetValue(app, out var n) ? n : Other;
-    public static IEnumerable<string> All => Names.Values.Distinct().Order(StringComparer.Ordinal);
+    public static IEnumerable<string> All => Names.Values.Distinct().OrderBy(n => n, StringComparer.Ordinal);
 }

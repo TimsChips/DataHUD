@@ -47,7 +47,7 @@ public sealed class SessionLog
     string _candidate = "";
     double _fpsSum;
     readonly SortedDictionary<int, int> _lows = new(); // how many seconds each slowest-1% FPS was seen
-    int _lowCount; int[] _by = new int[2];
+    int _lowCount; int[] _by = new int[3];
     DateTime _lastHot, _lastDrop; Stutters _stutters = new();
 
     public List<Session> Past { get; } = new();
@@ -109,7 +109,7 @@ public sealed class SessionLog
         for (int i = 0; ; i++) try { return File.ReadAllLines(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 5) return null; System.Threading.Thread.Sleep(200); }
     }
 
-    public void Add(Sample s, Verdict v, string app, DateTime now, IReadOnlyList<AppUse>? apps = null, bool fullScreen = false)
+    public void Add(Sample s, Verdict v, string app, DateTime now, IReadOnlyList<AppUse>? apps = null, bool fullScreen = false, bool plays = true)
     {
         if (Current != null && now - Current.End > TimeSpan.FromMinutes(2)) Finish();
         bool others = !string.IsNullOrEmpty(s.Drawing) && !string.Equals(s.Drawing, app, StringComparison.OrdinalIgnoreCase); // the FPS is that of another program, so it stays out
@@ -117,7 +117,7 @@ public sealed class SessionLog
         {
             // Light games barely load a fast card, so being full screen or saved before counts too.
             // When HWiNFO64 names the program that draws, no other one can be the game, unless it was saved as one before.
-            bool game = s.Fps > 0 && (!others || Past.Any(p => p.App == app)) && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !GameNames.NotGames.Contains(app) && app != Skipped;
+            bool game = plays && s.Fps > 0 && (!others || Past.Any(p => p.App == app)) && (s.GpuLoad >= 30 || fullScreen || Past.Any(p => p.App == app)) && !GameNames.NotGames.Contains(app) && app != Skipped;
             _warm = game && app == _candidate ? _warm + 1 : game ? 1 : 0;
             _candidate = app;
             if (_warm < 10) return;
@@ -143,13 +143,15 @@ public sealed class SessionLog
     public void Begin(string app, DateTime now)
     {
         Finish(); Skipped = "";
-        Current = new Session { App = app, Start = now, End = now, LoadWay = Logic.LoadWay }; _by = new int[2]; if (Saving) Icons.Take(app);
+        Current = new Session { App = app, Start = now, End = now, LoadWay = Logic.LoadWay }; _by = new int[3]; if (Saving) Icons.Take(app);
         _use.Clear(); _useCount = 0; _sizes.Clear(); if (Facts is { } ask) { var mine = Current; System.Threading.Tasks.Task.Run(() => { var f = ask(); (mine.Card, mine.Cpu, mine.Driver, mine.Windows, mine.Version) = (f.Card, f.Cpu, f.Driver, f.Windows, SelfUpdate.Mine); }); } // takes a moment, so not while the game waits
         _others.Clear(); _lows.Clear(); _stutters = new(); _lowCount = 0; _seconds = 0; _fpsSum = 0; _fpsCount = 0; _drop = 0; _lastHot = _lastDrop = default;
     }
 
     /// Who knows the parts of this PC, and the size of the window in front. Null in tests, which then save none of it.
     public Func<ThisPc.Is>? Facts { get; init; } public Func<string?>? Window { get; init; }
+    /// HWiNFO64 measured, but didn't always say which program: some of it can be another one's. Good enough to show, not to share or to compare.
+    public const string Unnamed = "unnamed";
     readonly SortedDictionary<int, int> _use = new(); int _useCount; readonly Dictionary<string, int> _sizes = new();
     void Remember(Session c, Sample s)
     {
@@ -184,7 +186,7 @@ public sealed class SessionLog
         }
         _fpsSum += fps; _fpsCount++; c.AvgFps = _fpsSum / _fpsCount;
         if (s.FpsLow is not { } low || !double.IsFinite(low)) return;
-        if (s.LowBy != null) { _by[s.LowBy == "own" ? 1 : 0]++; double own = (double)_by[1] / (_by[0] + _by[1]); c.LowBy = own > .98 ? "own" : own < .02 ? "hwinfo" : "mixed"; }
+        if (s.LowBy != null) { _by[s.LowBy == "own" ? 1 : string.IsNullOrEmpty(s.Drawing) ? 2 : 0]++; double all = _by.Sum(); c.LowBy = _by[1] / all > .98 ? "own" : _by[0] / all > .98 ? "hwinfo" : _by[1] == 0 ? Unnamed : "mixed"; }
         c.WorstLow = Math.Min(c.WorstLow ?? low, low);
         int near = (int)Math.Round(Math.Clamp(low, 0, 5000)); _lows[near] = _lows.GetValueOrDefault(near) + 1; _lowCount++;
         int half = (_lowCount + 1) / 2; foreach (var (value, seconds) in _lows) if ((half -= seconds) <= 0) { c.UsualLow = value; break; }

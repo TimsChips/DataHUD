@@ -63,7 +63,7 @@ public sealed class Stutters
     /// The same in plain words.
     public static string Say(string why) => why switch
     {
-        "Heat" => "while the PC was slowing down to cool off", "Memory" => "while the PC was almost out of memory", "Video Memory" => "while video memory was full", "RAM" => "while RAM was nearly full",
+        "Heat" => "while the PC was slowing down to cool off", "Memory" => "while Windows had almost no memory left to hand out", "Video Memory" => "while video memory was full", "RAM" => "while RAM was nearly full",
         "Drive" => "while a drive was very busy", "CPU" => "while the CPU was at its limit", "GPU" => "while the graphics card was at its limit",
         _ when why.StartsWith("App:", StringComparison.Ordinal) => $"while {why[4..]} was busy", _ => "with no clear reason",
     };

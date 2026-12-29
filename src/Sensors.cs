@@ -91,7 +91,7 @@ public sealed class Sensors
         {
             s.RamTotal = m.ullTotalPhys / 1073741824.0;
             s.RamUsed = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824.0;
-            s.Room = m.ullAvailPageFile / 1073741824.0; s.RoomTotal = m.ullTotalPageFile / 1073741824.0;
+            s.Room = m.ullAvailPageFile / 1073741824.0; s.RoomTotal = m.ullTotalPageFile / 1073741824.0; s.RoomMore = PageFile.More(s.RamTotal, s.Room, s.RoomTotal);
         }
         ReadGpu(s); ReadNet(s);
         var raw = new List<Raw>();
@@ -296,6 +296,7 @@ public sealed class Sensors
                 }
                 else if (label == "CPU PPT") ppt = val;
                 else if (label == "CPU PPT Limit") pptPct = val;
+                else if (label == "CPU PPT FAST Limit" && pptPct <= 0) pptPct = val;
                 else if (label == "Thermal Limit" && sensor.StartsWith("CPU", StringComparison.Ordinal)) ofLimit ??= val;
                 else if (label == "CPU Package Power") s.CpuPower ??= val;
                 else if (label == "Frame Time Presented (avg)") s.FrameMs ??= val > 0 ? val : null;
@@ -320,7 +321,7 @@ public sealed class Sensors
             _sharing = true; if (_resting && gpus.Count == 0) _bare = true; // HWiNFO64 knows no card here, so it has to be asked after all
             if (_gpu == IntPtr.Zero) GpuFromHwinfo(s, gpus);
             s.CpuTempLimit = Logic.RealLimit(average, ofLimit, coreTemps, coreRoom);
-            if (pptPct > 1) s.CpuPowerLimit = Math.Round(ppt / pptPct * 100); // HWiNFO gives the limit as "% used"
+            if (pptPct > 1 && ppt > 0) s.CpuPowerLimit = Math.Round(ppt / pptPct * 100); // HWiNFO gives the limit as "% used"
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
     }

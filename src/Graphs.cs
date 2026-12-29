@@ -117,7 +117,7 @@ public sealed partial class Panel
     void DrawGraphs()
     {
         if (Shown != 6 || !IsVisible) return;
-        foreach (var g in _graphs) if (g.Name is "CPU Fan" or "Hot Spot" or "Memory Temp" or "RAM Temp" or "Motherboard" or "Case Fan" or "GPU Fan" or "Power") g.El.Visibility = Sensors.Alone && !Customizing && _seenHistory.All(x => g.Get!(x) == null) ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var g in _graphs) if (g.Name is "CPU Fan" or "Hot Spot" or "Memory Temp" or "RAM Temp" or "Motherboard" or "Case Fan" or "GPU Fan" or "Power") g.El.Visibility = !Customizing && (Given.Never(g.Get!) || Sensors.Alone && _seenHistory.All(x => g.Get!(x) == null)) ? Visibility.Collapsed : Visibility.Visible;
         foreach (var g in _graphs) g.Show(_seenHistory.Select(g.Get!).ToList(), g.Unit, x => Degrees.Write(x, g.Format, g.Unit));
     }
 }

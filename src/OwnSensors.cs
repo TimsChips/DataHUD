@@ -40,8 +40,9 @@ public sealed class OwnSensors
     /// Whose FPS to show: the game in front, or else the game that runs beside a browser or a chat, rather than whatever that draws.
     int Follow(int pid, long quarter)
     {
-        if (GameNames.IsGame(Name(pid)) && _rate.Drew(pid)) return pid;
-        var games = _rate.Everyone(quarter).Where(x => x.Fps >= 10 && GameNames.IsGame(Name(x.Pid))).ToList();
+        var games = _rate.Everyone(quarter).Where(x => x.Fps >= 10 && GameNames.IsGame(Name(x.Pid))).ToList(); bool Sure(int p) => Playing.Sure(Name(p) ?? "");
+        if (GameNames.IsGame(Name(pid)) && _rate.Drew(pid) && (Sure(pid) || !games.Any(x => Sure(x.Pid)))) return pid; // an app that may be no game doesn't take the place of one that is
+        if (games.Any(x => Sure(x.Pid))) games.RemoveAll(x => !Sure(x.Pid));
         return games.Count == 0 ? pid : games.Any(x => x.Pid == _front) ? _front : games.OrderByDescending(x => x.Fps).First().Pid;
     }
     public Func<int, string?>? Called;     // only in tests

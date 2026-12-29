@@ -52,6 +52,7 @@ public sealed class Settings
     public List<string>? NeverSave { get; set; } // games left out of it; null is none
     public List<string>? HiddenFacts { get; set; } // facts about the parts, under a game, that were hidden; null is none
     public List<Bios.Start>? Starts { get; set; } // how long the motherboard took at the last few starts, see Bios.cs
+    public List<string>? Readings { get; set; } // which ones this PC has given, see Given.cs; null until that is known
     public bool Blur { get; set; }
     public List<Pinned>? Windows { get; set; } // left open; null is none
     /// What a newer version added stays in the file when an older one is run for a while.

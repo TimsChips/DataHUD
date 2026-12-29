@@ -16,6 +16,7 @@ public record Sample
     public bool GpuThrottle;
     public double? RamUsed, RamTotal, VramUsed, VramTotal; // GB
     public double? Room, RoomTotal; // GB: what programs can still ask for, RAM and page file together
+    public double? RoomMore; // GB: how much larger Windows can make the page file. Only known when little is left
     public double? DiskActive, DiskRate, NetDown, NetUp;    // %, MB/s, Mbps, Mbps
     public double? Ping, Router, Loss, GamePing; // ms, ms, %, ms
     public string? LowBy; // who measured the FPS: "hwinfo" or "own"
@@ -125,7 +126,7 @@ public static class Logic
     // The words of the Glance view.
     public static (string, Level) HeatWord(double? t, double warm, double hot) => t == null ? ("Not Read", Level.Good) : HeatLevel(t, warm, hot) switch { Level.Hot => ("Too Hot", Level.Hot), Level.High => ("Hot", Level.High), Level.Warn => ("Warm, Fine for Now", Level.Warn), _ => ("Nice and Cool", Level.Good) };
     public static (string, Level) FpsWord(double? fps, double? low) => fps is not > 0 ? ("No Game Open", Level.Good) : fps < 30 ? ("Choppy", Level.High) : low < fps * 0.35 ? ("Fast, with Some Hitches", Level.Warn) : fps < 55 ? ("Playable", Level.Warn) : fps < 100 ? ("Smooth", Level.Good) : ("Very Smooth", Level.Good);
-    public static (string, Level) RamWord(double? full, bool tight = false) => tight ? ("Almost Out, Close Some Apps", Level.High) : full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
+    public static (string, Level) RamWord(double? full, bool tight = false) => tight ? ("Little Left to Hand Out, Close Some Apps", Level.High) : full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
     /// "PresentMon [RuneLite.exe]" becomes "RuneLite".
     public static string? DrawnBy(string sensor)
     {
@@ -222,14 +223,6 @@ public static class Logic
         if (front != "") { games.Remove(front); games.Insert(0, front); }
         foreach (var g in seen) if (g != "" && !games.Contains(g)) games.Add(g);
         while (games.Count > 4) games.RemoveAt(4);
-    }
-
-    /// The games to measure the ping of: the latest, and the others that are surely games. One whose own server was found is surely one,
-    /// also when nothing else gave it away. Otherwise its ping made way for the internet's whenever another program was clicked.
-    /// The first one that is open counts, so a program that may be no game at all goes last.
-    public static string[] ToPing(List<string> games, ISet<string> played, string measured)
-    {
-        if (measured != "") played.Add(measured); return games.Where((g, i) => i == 0 || played.Contains(g)).OrderBy(g => played.Contains(g) ? 0 : 1).ToArray();
     }
 
     /// Older versions saved "off" for everyone, so only an old "on" counts as a choice.
@@ -563,7 +556,7 @@ public static class Logic
         if (v.Title == "CPU at its Limit" && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } c) return v with { Detail = $"Busiest app: {Name(c)}, {c.Cpu:0}% of the CPU." };
         if (v.Title is "CPU is Running Warm" or "CPU is Running Hot" or "CPU is Overheating" or "CPU is Throttling" or AtLimit && apps.MaxBy(a => a.Cpu) is { Cpu: >= 5 } h)
             return v with { Detail = $"{v.Detail} Busiest app: {Name(h)}, {h.Cpu:0}%." };
-        if (v.Title == "Almost Out of Memory" && apps.MaxBy(a => a.Ram) is { } m) return v with { Detail = $"Close some apps to make room. Biggest: {Name(m)}, {m.Ram:0.0} GB." };
+        if (v.Title == NoRoom && apps.MaxBy(a => a.Held) is { Held: > 0 } m) return v with { Detail = $"{v.Detail} Most: {Name(m)}, {m.Held:0.0} GB." };
         if (v.Title == "RAM is Nearly Full" && apps.MaxBy(a => a.Ram) is { } r) return v with { Detail = $"Biggest app: {Name(r)}, {r.Ram:0.0} GB." };
         return v;
     }
@@ -603,8 +596,9 @@ public static class Logic
         return v with { Heat = heat, Held = v.Title.Contains("is Running ") ? Decide(s, false).Title : v.Title };
     }
 
-    /// Windows has hardly anything left to hand out. A program that asks for more then can close by itself, also while some RAM is still free.
-    public static bool Tight(Sample s) => s.Room is { } room && s.RoomTotal is > 0 and var all && room < Math.Max(1, all * 0.03);
+    /// Windows has hardly anything left to hand out, and can't make its page file larger. A program that asks for more then can close by itself, also while some RAM is still free.
+    public static bool Tight(Sample s) => s.Room is { } room && s.RoomTotal is > 0 and var all && s.RoomMore is var more && room + (more ?? 0) < Math.Max(1, (all + (more ?? 0)) * 0.03);
+    public const string NoRoom = "Almost No Memory Left to Hand Out";
 
     public const string AtLimit = "CPU at its Temperature Limit", GpuFull = "GPU at its Limit";
     static double? _base; static double BaseGhz => _base ??= BaseMhz() / 1000;
@@ -631,7 +625,7 @@ public static class Logic
         bool atLimit = cpuT >= CpuLimit - 1; if (atLimit && BadCooling(cpu, A(x => x.CpuClock), BaseGhz) is { } bad) return new(Level.Hot, "CPU is Overheating", $"{Degrees.Say(cpuT!.Value)}, {bad}. Check its cooler.");
         if (gpuT >= GpuHot) return new(Level.Hot, "GPU is Overheating", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");
         if (A(x => x.GpuMemTemp) >= VramHot) return new(Level.Hot, "Video Memory is Overheating", "Check the graphics card's airflow.");
-        if (s.Count(Tight) >= half) return new(Level.High, "Almost Out of Memory", "Close some apps to make room.");
+        if (s.Count(Tight) >= half) return new(Level.High, NoRoom, $"Apps have reserved {s[^1].RoomTotal - s[^1].Room:0.0} of {s[^1].RoomTotal:0.0} GB, some of it not in RAM. Close a few.");
         if (atLimit) return new(CpuLimit < _usual - Over ? Level.Warn : Level.High, AtLimit, $"{Degrees.Say(cpuT!.Value)}, as hot as it is made to run. It slows down a little to stay there.");
         if (heat && cpuT >= Halfway(CpuWarm, CpuHot)) return new(Level.High, "CPU is Running Hot", $"{Degrees.Say(cpuT.Value)}. Slows down at {LimitText}.");
         if (heat && gpuT >= Halfway(GpuWarm, GpuHot)) return new(Level.High, "GPU is Running Hot", $"{Degrees.Say(gpuT.Value)}. Check its fans and the airflow in the case.");

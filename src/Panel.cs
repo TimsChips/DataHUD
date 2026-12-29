@@ -589,7 +589,7 @@ public sealed partial class Panel : Window
         note.Margin = new Thickness(0); note.VerticalAlignment = VerticalAlignment.Center;
         var unit = new DegreePick(); DockPanel.SetDock(unit, Dock.Right); body.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { unit, note } });
 
-        var c = Edits(Card(page, "Fans", null, Spanned(T("", 11, Dim))), Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), new TextBlock()));
+        var fans = Card(page, "Fans", null, Spanned(T("", 11, Dim))); var c = Edits(fans, Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), new TextBlock()));
         foreach (var (n, get, max) in new (string, Func<Sample, double?>, double)[] { ("CPU Fan", x => x.CpuFan, 2500), ("Case Fan", x => x.CaseFan, 2500), ("GPU Fan", x => x.GpuFan, 3500) })
         {
             var line = new Spark(GpuC) { Width = SparkW, HorizontalAlignment = HorizontalAlignment.Left };
@@ -598,13 +598,15 @@ public sealed partial class Panel : Window
             c.Add(n, Kind.Row, p.Root = Cols(HeatCols, T(n, 13, Text), line, p.Stat.Now, p.Stat.Top, new TextBlock()));
         }
 
-        c = Edits(Card(page, "Power", null, T("Share of Power Limit", 11, Dim)), Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), H("Limit")));
+        Bare(c, fans, "This PC doesn't share how fast its fans turn."); var power = Card(page, "Power", null, T("Share of Power Limit", 11, Dim));
+        c = Edits(power, Look.Heat, heads: Cols(HeatCols, new TextBlock(), new TextBlock(), H("Now"), H("Peak"), H("Limit")));
         foreach (var (n, get, max, col) in new (string, Func<Sample, double?>, Func<Sample, double?>, Brush)[] { ("CPU", x => x.CpuPower, x => x.CpuPowerLimit, CpuC), ("GPU", x => x.GpuPower, x => x.GpuPowerLimit, GpuC) })
         {
             var p = new Part { Stat = S(14, "0", "W"), Bar = new Meter(8) { Margin = new Thickness(0, 0, 14, 0), Tag = col }, Limit = N(12, Dim, false), Get = get, Max = max };
             _parts.Add(p);
-            c.Add(n, Kind.Row, Cols(HeatCols, T(n, 13, Text), p.Bar, p.Stat.Now, p.Stat.Top, p.Limit));
+            c.Add(n, Kind.Row, p.Root = Cols(HeatCols, T(n, 13, Text), p.Bar, p.Stat.Now, p.Stat.Top, p.Limit));
         }
+        Bare(c, power, "This PC doesn't share how much power it uses.");
     }
 
     void Temp(string name, Func<Sample, double?> get)
@@ -628,12 +630,19 @@ public sealed partial class Panel : Window
             if (_seen.Add(d)) { AddDriveGraph(d); Temp("Drive " + d, x => x.Drives.TryGetValue(d, out var t) ? t : null); }
     }
 
+    static readonly (Func<Panel, Stat> Stat, Func<Sample, double?> Get)[] MaybeNone = { (p => p._gh, s => s.GpuHotSpot), (p => p._gp, s => s.GpuPower), (p => p._cp, s => s.CpuPower) };
+    /// Cards of Heat that can end up without a row, and what they say then.
+    readonly List<(Points Card, TextBlock Words)> _bare = new();
+    void Bare(Points c, StackPanel card, string words) { var t = Caption(words); t.Margin = new Thickness(0, 2, 0, 0); t.Visibility = Visibility.Collapsed; card.Children.Add(t); _bare.Add((c, t)); }
+
     void UpdateHeat(Sample s, IReadOnlyList<Sample> h)
     {
         SeeDrives(s);
-        foreach (var p in _parts)
+        foreach (var p in _parts) Show(p);
+        foreach (var (c, words) in _bare) { var on = c.Own.Where(o => !c.Edit.Off.Contains(o.id)).ToList(); bool none = !Customizing && on.Count > 0 && c.Extras.Count == 0 && on.All(o => o.el.Visibility == Visibility.Collapsed); words.Visibility = none ? Visibility.Visible : Visibility.Collapsed; if (c.Heads != null) c.Heads.Visibility = none ? Visibility.Collapsed : Visibility.Visible; }
+        void Show(Part p)
         {
-            var v = p.Get(s); p.Ever |= v != null; if (p.Root != null && !Customizing) p.Root.Visibility = Sensors.Alone && !p.Ever ? Visibility.Collapsed : Visibility.Visible;
+            var v = p.Get(s); p.Ever |= v != null; if (p.Root != null) p.Root.Visibility = !Customizing && (Given.Never(p.Get) || Sensors.Alone && !p.Ever) ? Visibility.Collapsed : Visibility.Visible;
             if (p.Spark != null) { p.Stat.Set(v); p.Spark.Set(h.Select(p.Get).ToList(), "RPM"); }
             else if (p.Max != null)
             {
@@ -653,7 +662,11 @@ public sealed partial class Panel : Window
 
     sealed class AppRow
     {
-        public readonly System.Windows.Controls.Image Icon = new() { Width = 20, Height = 20 };
+        /// Small, and with soft corners, because many programs fill the whole square with a color.
+        public readonly System.Windows.Controls.Image Icon = new() { Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Center, Clip = Soft }; const double IconSize = 16; static readonly Geometry Soft = Rounded();
+        static Geometry Rounded() { var g = new RectangleGeometry(new Rect(0, 0, IconSize, IconSize), 4, 4); g.Freeze(); return g; }
+        /// The picture, or the first letter for a program without one. The row keeps its height.
+        public Grid Badge() { RenderOptions.SetBitmapScalingMode(Icon, BitmapScalingMode.HighQuality); Letter.FontSize = 10; Letter.VerticalAlignment = VerticalAlignment.Center; return new Grid { Width = IconSize, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 0, 0, 0), Children = { new Border { Width = IconSize, Height = IconSize, Background = Raised, CornerRadius = new CornerRadius(4), Child = Letter }, Icon } }; }
         public readonly TextBlock Letter = T("", 11, Text, true, TextAlignment.Center), Name = T("", 13, Text);
         public readonly Meter Bar = new();
         public required Num Value;
@@ -665,7 +678,7 @@ public sealed partial class Panel : Window
     {
         Grid Row(string sign, string name, string? line, string help, Num size)
         {
-            var icon = new System.Windows.Controls.Image { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; Signed(icon, sign);
+            var icon = new System.Windows.Controls.Image { Width = 16, Height = 16, Margin = new Thickness(2, 1, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; Signed(icon, sign);
             var words = T(name, 13, Text); words.TextWrapping = TextWrapping.Wrap; var text = new StackPanel { Children = { words } }; // two lines rather than cut
             if (line != null) { var more = T(line, 11.5, Dim); more.TextWrapping = TextWrapping.Wrap; more.Margin = new Thickness(0, 1, 0, 2); text.Children.Add(more); }
             size.VerticalAlignment = VerticalAlignment.Top; var row = Cols(new[] { 30.0, 0, 72 }, icon, text, size); row.Visibility = Visibility.Collapsed; Hover.Add(row, words, help, "RAM/" + name); to.Children.Add(row); return row;
@@ -695,8 +708,8 @@ public sealed partial class Panel : Window
     {
         (AppRow, TextBlock) Row(bool inside)
         {
-            var v = N(14); var r = new AppRow { Value = v, Root = null! }; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.Margin = new Thickness(0, 0, 10, 0); r.Icon.HorizontalAlignment = HorizontalAlignment.Left; r.Icon.Width = r.Icon.Height = 18;
-            var line = T("", 11.5, Dim); line.TextTrimming = TextTrimming.CharacterEllipsis; line.TextWrapping = TextWrapping.NoWrap; r.Root = Cols(new[] { 30.0, 142, 0, 62 }, r.Icon, r.Name, line, v); r.Name.Margin = new Thickness(0, 0, 4, 0); if (inside) { r.Icon.Margin = new Thickness(6, 0, 0, 0); r.Name.Margin = new Thickness(6, 0, 4, 0); } return (r, line);
+            var v = N(14); var r = new AppRow { Value = v, Root = null! }; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.Margin = new Thickness(0, 0, 10, 0); r.Icon.HorizontalAlignment = HorizontalAlignment.Left; r.Icon.Margin = new Thickness(2, 0, 0, 0);
+            var line = T("", 11.5, Dim); line.TextTrimming = TextTrimming.CharacterEllipsis; line.TextWrapping = TextWrapping.NoWrap; r.Root = Cols(new[] { 30.0, 142, 0, 62 }, r.Icon, r.Name, line, v); r.Name.Margin = new Thickness(0, 0, 4, 0); if (inside) { r.Icon.Margin = new Thickness(8, 0, 0, 0); r.Name.Margin = new Thickness(6, 0, 4, 0); } return (r, line);
         }
         to.Children.Add(new Border { Height = 1, Background = Line, Margin = new Thickness(0, 7, 0, 3) });
         var (head, note) = Row(false); Signed(head.Icon, WindowsParts.Row); var rows = Enumerable.Range(0, 6).Select(_ => Row(true)).ToArray(); var inside = new StackPanel(); foreach (var r in rows) inside.Children.Add(r.Item1.Root);
@@ -734,7 +747,7 @@ public sealed partial class Panel : Window
         {
             Num v = N(14), up = N(14); var r = new AppRow { Value = v, Root = null! };
             r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.Margin = new Thickness(0, 0, 10, 0); r.Bar.Margin = new Thickness(0, 0, 4, 0);
-            var icon = new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Children = { new Border { Background = Raised, CornerRadius = new CornerRadius(4), Child = r.Letter }, r.Icon } };
+            var icon = r.Badge();
             r.Root = Cols(cols, icon, r.Name, r.Bar, v, up); c.Children.Add(r.Root); _byNet.Add((r, up));
         }
     }
@@ -763,7 +776,7 @@ public sealed partial class Panel : Window
             var r = rows[i] = new AppRow { Value = v, Root = null! };
             r.Name.TextWrapping = TextWrapping.NoWrap; r.Name.TextTrimming = TextTrimming.CharacterEllipsis; r.Name.Margin = new Thickness(0, 0, 10, 0);
             r.Bar.Margin = new Thickness(0, 0, 4, 0); r.Bar.Tag = color;
-            var icon = new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Children = { new Border { Background = Raised, CornerRadius = new CornerRadius(4), Child = r.Letter }, r.Icon } };
+            var icon = r.Badge();
             r.Root = Cols(new[] { 30.0, 170, 0, 72 }, icon, r.Name, r.Bar, v);
             c.Children.Add(r.Root);
         }
@@ -823,7 +836,7 @@ public sealed partial class Panel : Window
         _fps.Set(s.Fps); _low.Set(s.FpsLow); _ms.Set(s.FrameMs);
         _ct.Set(s.CpuTemp, Heat(s.CpuTemp, Logic.CpuWarm, Logic.CpuHot)); _cl.Set(s.CpuLoad); _cm.Set(s.CpuCoreMax); _cc.Set(s.CpuClock); _cp.Set(s.CpuPower);
         _gt.Set(s.GpuTemp, Heat(s.GpuTemp, Logic.GpuWarm, Logic.GpuHot)); _gl.Set(s.GpuLoad); _gh.Set(s.GpuHotSpot); _gc.Set(s.GpuClock); _gp.Set(s.GpuPower);
-        foreach (var x in new[] { _gh, _gp, _cp }) if (x.Now.Parent is Grid line) line.Visibility = Sensors.Alone && !Customizing && x.Peak == null ? Visibility.Collapsed : Visibility.Visible; // only HWiNFO64 knows it on this PC
+        foreach (var (x, get) in MaybeNone) if (x(this).Now.Parent is Grid line) line.Visibility = !Customizing && (Given.Never(get) || Sensors.Alone && x(this).Peak == null) ? Visibility.Collapsed : Visibility.Visible; // only HWiNFO64 knows it on this PC
         _dA.Set(s.DiskActive); _dR.Set(s.DiskRate); var hottest = s.Drives.Count > 0 ? s.Drives.MaxBy(d => d.Value) : (KeyValuePair<string, double>?)null; var fit = Logic.LevelsFor(hottest is { } at ? "Drive " + at.Key : "Drives"); _dT.Set(hottest?.Value, Heat(hottest?.Value, fit.Warm, fit.Hot));
         _gF.Set(s.Fps); _gL1.Set(s.FpsLow); _gL01.Set(s.FpsLow01); _gMs.Set(s.FrameMs);
         var share = s.GpuBusy / s.FrameMs * 100;

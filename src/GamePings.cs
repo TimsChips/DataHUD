@@ -12,7 +12,7 @@ namespace DataHUD;
 public sealed class PingGame
 {
     public string App { get; set; } = "";
-    public int V { get; set; } = 1; // of this record: raise it when a field changes its meaning
+    public const int Now = 2; public int V { get; set; } = Now; // of this record: raise it when a field changes its meaning. Until 1.3.1 (1) an ordinary app could be in here as a game
     public double Seconds { get; set; }
     public Dictionary<string, double> Found { get; set; } = new(); // how it was found, and for how many seconds
     public Dictionary<string, double> Said { get; set; } = new(); // what the taskbar said
@@ -44,7 +44,7 @@ public sealed class GamePings
         catch (JsonException) { } // broken: it starts again, and asks again
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _unread = true; } // in use: leave it alone, and don't ask
         _k.By = (_k.By ?? new()).Where(x => x.Key is "own" or "hwinfo" && x.Value is > 0 and < 1e9).ToDictionary(x => x.Key, x => x.Value);
-        _k.Waiting = (_k.Waiting ?? new()).Where(g => g is { App: { Length: > 0 and < 100 }, Seconds: > 0 and < 1e9 }).ToList(); foreach (var g in _k.Waiting) { g.Found = (g.Found ?? new()).Where(x => Ways.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value); g.Said ??= new(); g.Pings ??= new(); }
+        _k.Waiting = (_k.Waiting ?? new()).Where(g => g is { App: { Length: > 0 and < 100 }, Seconds: > 0 and < 1e9 } && (g.V >= PingGame.Now || Titles.Of(g.App) != Titles.Other)).ToList(); // an older version couldn't tell an unknown game from an app, so that stays here foreach (var g in _k.Waiting) { g.Found = (g.Found ?? new()).Where(x => Ways.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value); g.Said ??= new(); g.Pings ??= new(); }
     }
 
     public IReadOnlyList<PingGame> Waiting => _k.Waiting; public bool Answered => _k.Shares != null;
@@ -88,6 +88,10 @@ public sealed class GamePings
 
     /// The report as it stands now.
     public Share.Report Next(IEnumerable<Session> played) { var pc = ThisPc.Read(); string net; try { net = Adapters.Kind(); } catch (System.Net.NetworkInformation.NetworkInformationException) { net = ""; } string cards = Device.Cards(); lock (_lock) { var from = _k.From ?? Today(); return Share.Make(Share.Rows(_k.Waiting, played.Where(s => s.Start >= from && (s.LowBy == "own" || s.Start >= (_k.FullFrom ?? from))), Full), _k.Test, Today(), pc.Cpu, cards.Split(", ", StringSplitOptions.RemoveEmptyEntries), net, Full ? Share.Source(_k.By) : null); } }
+
+    long _playedAt = Clock();
+    /// Once a second. playing: a game is in front, or something fills a screen. True after five minutes without either. A game that is only open somewhere behind, as many leave RuneLite all day, doesn't hold a report back.
+    public bool Free(bool playing) { long now = Clock(); if (playing) _playedAt = now; return now - _playedAt >= 300_000; }
 
     /// Looks every minute whether it is time. At most one report a day, not during a game, and not at the same time for everyone.
     public Task? Mail(bool game, IReadOnlyList<Session> played)

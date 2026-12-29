@@ -51,7 +51,7 @@ namespace DataHUD
     }
     /// Lite lists no apps, so nothing has to be left out.
     static class WindowsParts { public static System.Collections.Generic.IEnumerable<AppUse> Apps(this System.Collections.Generic.IEnumerable<AppUse> all) => all; }
-    public record AppUse(string Name, double Cpu, double Ram, double Gpu, int Count = 1) { public string Label = Name; }
+    public record AppUse(string Name, double Cpu, double Ram, double Gpu, int Count = 1) { public string Label = Name; public double Held { get; set; } }
 }
 
 namespace System

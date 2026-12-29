@@ -12,6 +12,14 @@ public sealed class SensorCheck
     public const int Length = 600; // looks with both programs reading: ten minutes
     const int Few = 60;
     readonly List<(double Own, double Hw)> _temp = new(), _power = new(), _fps = new(); (double?, double?) _last; double? _before; bool _any; readonly object _lock = new();
+    /// Which programs count: only real games. An app draws when something changes, and while it rests HWiNFO64 can go on with its last number.
+    public Func<string, bool> Real { get; init; } = Playing.Sure;
+    /// Below this a program barely draws, as in a menu that stands still or while it is loading.
+    const double Draws = 15; const int Steady = 5; readonly Dictionary<string, int> _named = new(StringComparer.OrdinalIgnoreCase); int _drew; double? _lastFps; readonly List<bool> _again = new();
+    /// HWiNFO64 can keep its last number for half a minute while the drawing changes. Those that came again to the last digit are left out, unless most did: then the FPS really stood still.
+    List<(double Own, double Hw)> Told() => _again.Count(a => a) * 2 >= _again.Count ? _fps : _fps.Where((_, i) => !_again[i]).ToList();
+    /// Whose FPS was compared. It is in the result people see and copy, and never in a shared report.
+    public string? Game { get { lock (_lock) return _named.Count == 0 ? null : _named.OrderByDescending(x => x.Value).First().Key; } }
     int _games, _others; // looks with a game in front, and those where HWiNFO64 was watching another program
     int _looks; public int Looks { get { lock (_lock) return _looks; } }
     public bool Done => Looks >= Length || Silent;
@@ -33,19 +41,27 @@ public sealed class SensorCheck
         lock (_lock)
         {
             if (hwTemp == null || temp == null || _looks >= Length) { _before = power; return; }
-            _looks++; bool fresh = _any && _last != (hwTemp, hwPower); _any = true; _last = (hwTemp, hwPower);
+            _drew = fps is >= Draws ? _drew + 1 : 0; _looks++; bool fresh = _any && _last != (hwTemp, hwPower); _any = true; _last = (hwTemp, hwPower);
             if (fresh)
             {
-                if (fps is > 0 && !string.IsNullOrEmpty(app) && GameNames.IsGame(app)) { _games++; if (!string.Equals(app, hwApp, StringComparison.OrdinalIgnoreCase)) _others++; }
-                _temp.Add((temp.Value, hwTemp.Value)); if (power is { } p && _before is { } b && hwPower is > 1) _power.Add(((p + b) / 2, hwPower.Value));
-                if (fps is > 0 && hwFps is >= 10 && !string.IsNullOrEmpty(app) && GameNames.IsGame(app) && string.Equals(app, hwApp, StringComparison.OrdinalIgnoreCase)) _fps.Add((fps.Value, hwFps.Value));
+                if (fps is > 0 && !string.IsNullOrEmpty(app) && Real(app)) { _games++; if (!string.Equals(app, hwApp, StringComparison.OrdinalIgnoreCase)) _others++; }
+                _temp.Add((temp.Value, hwTemp.Value));  if (power is { } p && _before is { } b && hwPower is > 1) _power.Add(((p + b) / 2, hwPower.Value));
+                if (_drew >= Steady && hwFps is >= 10 && fps is { } mine && !string.IsNullOrEmpty(app) && Real(app) && string.Equals(app, hwApp, StringComparison.OrdinalIgnoreCase)) { _fps.Add((mine, hwFps.Value)); _again.Add(hwFps == _lastFps); _named[app] = (_named.TryGetValue(app, out int had) ? had : 0) + 1; }
+                _lastFps = hwFps;
             }
             _before = power;
         }
     }
 
     /// Off: the average difference. Near: how many were close, from 0 to 1. Match is null with too few to say.
-    public readonly record struct Finding(int Count, double Off, double Near, double Low, double High, bool? Match, By How = By.One, string Wrong = "");
+    public readonly record struct Finding(int Count, double Off, double Near, double Low, double High, bool? Match, By How = By.One, string Wrong = "", bool Edge = false);
+    /// Edge: right at a limit. The verdict would be another one without a third of the readings, so the next test on the same PC could say the opposite. Then nothing is said for sure.
+    static Finding Sure(List<(double Own, double Hw)> l, Func<List<(double Own, double Hw)>, Finding> judge)
+    {
+        var f = judge(l); int third = l.Count / 3; if (f.Match == null || l.Count - third < Few) return f;
+        for (int k = 0; k < 3; k++) if (judge(l.Take(k * third).Concat(l.Skip((k + 1) * third)).ToList()).Match != f.Match) return f with { Match = null, Edge = true };
+        return f;
+    }
     /// One: single readings side by side. Near: averages of 30 seconds, because too many single readings differed although the average fits. Jumpy: the same with wider limits, because the reading jumps.
     public enum By { One, Near, Jumpy }
     static Finding Of(List<(double Own, double Hw)> l, Func<double, double, double> gap, double close, double most, double least)
@@ -63,7 +79,13 @@ public sealed class SensorCheck
         const int Part = 15; var d = Enumerable.Range(0, l.Count / Part).Select(i => l.Skip(i * Part).Take(Part).Average(x => x.Own - x.Hw)).ToList(); double off = l.Average(x => x.Own - x.Hw), near = d.Count == 0 ? 0 : d.Count(x => Math.Abs(x) <= 4) / (double)d.Count;
         return new(l.Count, off, near, l.Min(x => x.Hw), l.Max(x => x.Hw), l.Count < Few ? null : Math.Abs(off) <= 2.5 && near >= .8);
     }
-    public Finding Temp { get { lock (_lock) { var f = Restless(_temp) ? Calm(_temp) : Of(_temp, (a, b) => a - b, 2, .5, .9); return f.Match == true && Still(_temp) ? f with { Match = false } : f; } } }
+    public Finding Temp { get { lock (_lock) { var f = Sure(_temp, l => Restless(l) ? Calm(l) : Degree(l)); return f.Match != false && f.Count >= Few && Still(_temp) ? f with { Match = false, Edge = false, Wrong = "it got stuck" } : f; } } }
+    /// Single readings first, as for power: when too many differ although the average is within the same strict limit, averages of 30 seconds decide, to one degree. A laptop's temperature moves two degrees within a second, and then it is luck which moment each program catches.
+    static Finding Degree(List<(double Own, double Hw)> l)
+    {
+        var f = Of(l, (a, b) => a - b, 2, .5, .9); if (f.Match != false || Math.Abs(f.Off) > .5) return f; if (Late(l)) return f with { Wrong = "it comes too late" };
+        const int Some = 15; var d = Enumerable.Range(0, l.Count / Some).Select(i => l.Skip(i * Some).Take(Some).Average(x => x.Own - x.Hw)).ToList(); double near = d.Count(x => Math.Abs(x) <= 1) / (double)d.Count; return f with { Near = near, Match = near >= .8, How = By.Near };
+    }
     /// Ours stood still for half a minute while HWiNFO64's moved by three degrees or more. On a steady PC a stuck number would otherwise pass.
     public bool Stuck { get { lock (_lock) return Still(_temp); } }
     static bool Still(List<(double Own, double Hw)> l)
@@ -72,9 +94,9 @@ public sealed class SensorCheck
         return false;
     }
     /// Power can jump just as fast, and then the same goes for it: averages of 30 seconds.
-    public Finding Power { get { lock (_lock) return Judge(_power, 10, 3, .85, Step(_power) >= 8, 5, 15, 4); } }
+    public Finding Power { get { lock (_lock) return Sure(_power, l => Judge(l, 10, 3, .85, Step(l) >= 8, 5, 15, 4)); } }
     /// HWiNFO64 seems to look at one second of frames and DataHUD at two. When the FPS jumps, single readings differ although both are right.
-    public Finding Fps { get { lock (_lock) return Judge(_fps, 5, 2, .9, Step(_fps) > 3, 4, 10, 4); } }
+    public Finding Fps { get { lock (_lock) return Sure(Told(), l => Judge(l, 5, 2, .9, Step(l) > 3, 4, 10, 4)); } }
 
     /// How far HWiNFO64's number usually moves from one reading to the next, in percent.
     static double Step(List<(double Own, double Hw)> l) { var d = l.Zip(l.Skip(1), (a, b) => Math.Abs(Part(b.Hw, a.Hw))).OrderBy(x => x).ToList(); return d.Count == 0 ? 0 : d[d.Count / 2]; }
@@ -103,25 +125,35 @@ public sealed class SensorCheck
         double Apart(int by) { double d = 0; for (int i = by; i < l.Count; i++) d += Math.Abs(l[i].Own - l[i - by].Hw); return d / (l.Count - by); }
         double now = Apart(0); return now >= l.Average(x => x.Hw) * .01 && Enumerable.Range(3, Math.Min(30, l.Count / 3) - 2).Any(by => Apart(by) < now * .8);
     }
-    /// The temperature decides. Power and FPS can be missing, but what is there has to fit.
-    public bool? Match => Silent ? false : Temp.Match is not { } t ? null : t && Power.Match != false && Fps.Match != false;
+    /// For the parts that were judged. One that differs is enough for a no; one right at its limit leaves it open.
+    public bool? Match { get { if (Silent) return false; Finding t = Temp, p = Power, f = Fps; return t.Match == false || t.Count >= Few && (p.Match == false || f.Match == false) ? false : t.Match == null || p.Edge || f.Edge ? null : true; } }
+    public bool Edge { get { Finding t = Temp, p = Power, f = Fps; return Match == null && (t.Edge || p.Edge || f.Edge); } }
+    /// What was found, in one sentence that names the parts it is about.
+    public string Headline()
+    {
+        if (Silent) return "DataHUD Sensors gave no temperature"; var all = new[] { (Name: "CPU temperature", Is: Temp), (Name: "power", Is: Power), (Name: "FPS", Is: Fps) };
+        string And(IEnumerable<string> x) { var l = x.ToList(); string s = l.Count < 2 ? string.Concat(l) : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[l.Count - 1]; return s.StartsWith("power", StringComparison.Ordinal) ? "CPU " + s : s; }
+        var good = all.Where(x => x.Is.Match == true).Select(x => x.Name).ToList(); var bad = all.Where(x => x.Is.Match == false).Select(x => x.Name).ToList(); var edge = all.Where(x => x.Is.Edge).Select(x => x.Name).ToList(); var none = all.Where(x => x.Is.Match == null && !x.Is.Edge).Select(x => x.Name).ToList(); var o = new List<string>();
+        if (good.Count > 0) o.Add(And(good) + (good.Count > 1 || good[0] == "FPS" ? " match HWiNFO64" : " matches HWiNFO64")); if (bad.Count > 0) o.Add(And(bad) + (bad.Count > 1 || bad[0] == "FPS" ? " do" : " does") + " NOT match HWiNFO64");
+        if (edge.Count > 0) o.Add(And(edge) + " came out too close to call"); if (none.Count > 0) o.Add(And(none) + (none.Count > 1 ? " weren't judged" : " wasn't judged")); return string.Join(". ", o);
+    }
 
     static string Sign(double x) { x = Math.Round(x, 1) + 0.0; return (x > 0 ? "+" : "") + (x == 0 ? 0 : x).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture); }
-    static string Line(string name, Finding f, string close, string unit, string range) => f.Count == 0 ? $"{name}: not compared" : FormattableString.Invariant($"{name}: {f.Near * 100:0}% within {close}, {Sign(f.Off)}{unit} on average") + (f.Match == null ? ", too few to say" : "") + (f.Wrong == "" ? "" : ", but " + f.Wrong) + range + (f.Match == false ? " (failed)" : "");
+    static string Line(string name, Finding f, string close, string unit) => f.Count == 0 ? $"{name}: not judged, no readings" : f.Match == null && !f.Edge ? $"{name}: not judged, too few readings ({f.Count} of at least {Few})" : name + ": " + (f.Edge ? "too close to call, please test again" : f.Match == true ? "matches" : "differs" + (f.Wrong == "" ? "" : ", " + f.Wrong)) + FormattableString.Invariant($". {f.Near * 100:0}% within {close}, {Sign(f.Off)}{unit} on average, {f.Count} readings");
     static string Close(Finding f, int one, int near, int jumpy) => f.How switch { By.Near => $"{near}% over 30 seconds because single readings differ", By.Jumpy => $"{jumpy}% over 30 seconds because it jumps", _ => $"{one}%" };
     /// The same words in the panel and in what is copied. Celsius for everyone, so results can be put side by side.
     public string[] Lines()
     {
-        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : "2 °C", " °C", Stuck ? ", but it got stuck" : ""), Line("CPU power", p, Close(p, 10, 5, 15), "%", ""), f.Count == 0 ? _games == 0 ? "FPS: not compared, no game was in front" : _others > _games / 2 ? "FPS: not compared, HWiNFO64 was watching another program" : "FPS: not compared, too few readings" : Line("FPS", f, Close(f, 5, 4, 10), "%", "") };
+        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : t.How == By.Near ? "1 °C over 30 seconds because single readings differ" : "2 °C", " °C"), Line("CPU power", p, Close(p, 10, 5, 15), "%"), f.Count < Few && _games == 0 ? "FPS: not judged, no real game was in front" : f.Count < Few && _others > _games / 2 ? "FPS: not judged, HWiNFO64 was watching another program" : Line(Game is { } g && f.Count >= Few ? $"FPS in {g}" : "FPS", f, Close(f, 5, 4, 10), "%") };
     }
     /// Which parts failed, and how each was compared. Only in what is copied; the panel says it line by line.
     string Summary()
     {
-        var all = new[] { (Name: "CPU temperature", Is: Temp, Long: Jumpy), (Name: "CPU power", Is: Power, Long: Power.How != By.One), (Name: "FPS", Is: Fps, Long: Fps.How != By.One) }; string List(IEnumerable<string> x) => string.Join(", ", x.DefaultIfEmpty("none"));
+        var all = new[] { (Name: "CPU temperature", Is: Temp, Long: Jumpy || Temp.How != By.One), (Name: "CPU power", Is: Power, Long: Power.How != By.One), (Name: "FPS", Is: Fps, Long: Fps.How != By.One) }; string List(IEnumerable<string> x) => string.Join(", ", x.DefaultIfEmpty("none"));
         return $"Not compared: slowest 1%\r\nFailed: {(Silent ? "CPU temperature" : List(all.Where(x => x.Is.Match == false).Select(x => x.Name)))}\r\nCompared over 30 seconds: {List(all.Where(x => x.Is.Count > 0 && x.Long).Select(x => x.Name))}\r\n";
     }
-    public string[] LongParts() => new[] { ("temp", Temp.Count > 0 && Jumpy), ("power", Power.Count > 0 && Power.How != By.One), ("fps", Fps.Count > 0 && Fps.How != By.One) }.Where(x => x.Item2).Select(x => x.Item1).ToArray();
-    public string Text(string pc) { var t = Temp; return "DataHUD sensor test: " + (Match switch { true => "matches HWiNFO64", false => "does NOT match HWiNFO64", _ => "too few readings" }) + "\r\n" + (Silent ? "DataHUD Sensors gave no temperature\r\n" : "") + string.Join("\r\n", Lines()) + "\r\n" + Summary() + FormattableString.Invariant($"{t.Count} comparisons, {t.Low:0} to {t.High:0} °C\r\n") + pc; }
+    public string[] LongParts() => new[] { ("temp", Temp.Count > 0 && (Jumpy || Temp.How != By.One)), ("power", Power.Count > 0 && Power.How != By.One), ("fps", Fps.Count > 0 && Fps.How != By.One) }.Where(x => x.Item2).Select(x => x.Item1).ToArray();
+    public string Text(string pc) { var t = Temp; return "DataHUD sensor test: " + Headline() + "\r\n" + string.Join("\r\n", Lines()) + "\r\n" + Summary() + FormattableString.Invariant($"{t.Count} comparisons, {t.Low:0} to {t.High:0} °C\r\n") + pc; }
 }
 
 public sealed partial class Panel
@@ -170,12 +202,12 @@ public sealed partial class Panel
     public void WatchTest()
     {
         if (Sensors.Check is not { } c) return; bool waited = c.Waiting; c.Tick(Sensors.HwinfoReads); if (c.Waiting != waited && _newTitle.Text is ("Comparing with HWiNFO64" or "The Test is Waiting")) ShowTest(); if (!c.Done) { if (IsVisible && c.Looks % 20 == 0 && _newTitle.Text == "Comparing with HWiNFO64") ShowTest(); return; }
-        Sensors.Check = null; _result = c; _shared?.Tested(c); SetTest(AfterTestState(TestState, "kept")); ShowResult(); TestDone?.Invoke(c.Match == true ? "It matches HWiNFO64. Open DataHUD to see how close." : "Open DataHUD to see the result.");
+        Sensors.Check = null; _result = c; _shared?.Tested(c); SetTest(AfterTestState(TestState, "kept")); ShowResult(); TestDone?.Invoke(c.Headline() + ".");
     }
     void ShowResult()
     {
         if (_result is not { } r) return; string said = string.Join("\n", r.Lines());
-        Say(r.Silent ? "No Temperature from DataHUD Sensors" : r.Match switch { true => "Your PC Matches", false => "Your PC Doesn't Match", _ => "Too Few Readings to Say" }, said + (r.Match == false ? "\n\nThis is the most useful kind of result, so please send it." : "\n\nPlease send it to the person who gave you DataHUD, or on GitHub.") + "\nIt holds only this, your processor, graphics card and versions.",
+        Say(r.Silent ? "No Temperature from DataHUD Sensors" : r.Match switch { true => r.Fps.Match == true ? "Your PC Matches" : "Temperature" + (r.Power.Match == true ? " and Power Match" : " Matches"), false => "Your PC Doesn't Match", _ => r.Edge ? "Too Close to Call" : "Too Few Readings to Say" }, said + (r.Match == false ? "\n\nThis is the most useful kind of result, so please send it." : "\n\nPlease send it to the person who gave you DataHUD, or on GitHub.") + "\nIt holds only this, your processor, graphics card and versions.",
             "Copy Result", () => { try { System.Windows.Clipboard.SetText(r.Text(TestPc())); _newGo.Content = "Copied"; } catch (COMException) { _newGo.Content = "Try Again"; } }, "Done", AfterTest); // another app can hold the clipboard
     }
     void AfterTest() => Say("Keep DataHUD Sensors?", TestState == "own" ? "DataHUD uses them now, as you chose." : "DataHUD goes on using HWiNFO64. The sensors step in when it stops sharing, such as after its 12 hours.", "Keep", () => _new.Visibility = Visibility.Collapsed, "Remove", () => _ = TurnOffSensors());
@@ -190,7 +222,7 @@ public sealed partial class Panel
     public void PretendTest(string what)
     {
         if (what == "ask") { Say("Help Test DataHUD's Own Sensors", ""); _asked = false; Sensors.HwinfoReads = true; AskTest(); return; }
-        var c = new SensorCheck(); var r = new Random(4); for (int i = 0; i < SensorCheck.Length + 5; i++) { double t = 60 + 15 * Math.Sin(i / 40.0), p = 80 + 20 * Math.Sin(i / 30.0); c.Add(t + i * 1e-6, p, 144, "Game", t + (what == "bad" ? 9 : 0) + r.NextDouble() - .5, p, 143.8, what == "bad" ? "" : "game"); }
+        var c = new SensorCheck { Real = _ => true }; var r = new Random(4); for (int i = 0; i < SensorCheck.Length + 5; i++) { double t = 60 + 15 * Math.Sin(i / 40.0), p = 80 + 20 * Math.Sin(i / 30.0); c.Add(t + i * 1e-6, p, 144, "Game", t + (what == "bad" ? 9 : 0) + r.NextDouble() - .5, p, 143.8, what == "bad" ? "" : "game"); }
         if (what == "run") { Sensors.Check = new(); ShowTest(); } else { _result = c; ShowResult(); }
     }
 }

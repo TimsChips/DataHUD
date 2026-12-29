@@ -11,7 +11,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>DataHUD</AssemblyTitle>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.3.1</Version>
+    <Version>1.3.2</Version>
     <Company>DataHUD</Company>
     <Product>DataHUD</Product>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -24,5 +24,7 @@
     <!-- Not compressed: Windows can then load it straight from the file, which saves about 130 MB of memory. The zip is just as small. -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
+  <!-- How much short-lived data may pile up before .NET clears it: 6 MB. By itself it goes by the size of the processor's cache, which was about 50 MB on a Ryzen 7 9800X3D. -->
+  <ItemGroup><RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="6291456" /></ItemGroup>
   <ItemGroup><Compile Include="..\sensors\core\Board.cs;..\sensors\core\FrameRate.cs" LinkBase="Reader" /></ItemGroup>
 </Project>

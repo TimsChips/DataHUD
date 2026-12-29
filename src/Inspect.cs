@@ -85,7 +85,7 @@ public sealed partial class Panel
         OnShow(x =>
         {
             var v = main != null ? x.H.Select(main).ToList() : x.D.Select(d => d == null ? null : deep!(d)).ToList(); line.Set(v, unit);
-            row.Visibility = Sensors.Alone && v.Count > 5 && v.All(y => y == null) ? Visibility.Collapsed : Visibility.Visible;
+            row.Visibility = main != null && Given.Never(main) || Sensors.Alone && v.Count > 5 && v.All(y => y == null) ? Visibility.Collapsed : Visibility.Visible;
             if (v.Count == 0 || v[^1] is not { } now) { n.Set("–"); return; }
             var (s, u) = write?.Invoke(now) ?? Degrees.Write(now, fmt, unit); n.Set(s, u);
         });
@@ -388,6 +388,8 @@ public sealed partial class Panel
         if (Showing == View.Inspect) All.Visibility = _deepTab == DeepAll ? Visibility.Visible : Visibility.Hidden;
     }
 
+    /// Called some time after the panel closed. What is drawn again within a moment doesn't have to wait in memory.
+    public void LetGo() { if (IsVisible) return; All.LetGo(); _procList.LetGo(); foreach (var (_, l) in _lists) (l as LiveList)?.LetGo(); }
     static void Wake() => Reader.On = Every.Any(p => p.IsVisible && p.Showing == View.Inspect);
 
     /// Called every second. While Inspect is closed the seconds stay empty, so the charts keep their time.
