@@ -68,7 +68,7 @@ public sealed class Theme
         new("Coral", "Light, warm red", true, "#FB9F98", "#FFFBFA", "#FFE4E0", "#2B0A0A", "#552422", "#B0232B", "#FFB3AB", "#F4B183", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.88, Set("#F98F88", "#FFB8AF"), Set("#55FFE3D6", "#30FF7A7A"), Set()) },
         new("Tangerine", "Fresh, juicy orange", true, "#FFA854", "#FFFBF6", "#FFE8D0", "#2C1503", "#532E10", "#A33F00", "#FFBE80", "#F9B0A0", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.86, Set("#FF9A42", "#FFBC6E"), Set("#66FFE0A8", "#40FF8A3D"), Set()) },
         new("Lemon", "Sunny lemon yellow", true, "#FFE767", "#FFFEF6", "#FFF6CC", "#262003", "#4C4210", "#735600", "#FFE66B", "#F8BBA6", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.86, Set("#FFE04A", "#FFF193"), Set("#80FFFBD6", "#40FFD02E"), Set()) },
-        new("Sage", "Muted gray sage, like a painted wall", true, "#9CA48F", "#FBFBF8", "#E2E6DA", "#0B0F09", "#2B3128", "#4A5A3E", "#BCC5AE", "#E6BBAE", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.90, Set("#9EA691", "#99A18B"), Set("#40F3EEDC", "#30B9C2A8"), Set()) },
+        new("Sage", "Jade gray-green, like a Fractal Terra case", true, "#8EA68F", "#FAFBF8", "#DFE8DE", "#070D09", "#243027", "#435B46", "#B3C8B3", "#E6BBAE", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.90, Set("#92AA93", "#8CA48D"), Set("#40D9E2D8", "#30A9C1A9"), Set()) },
         new("Mint", "Minty sage, fresh and calm", true, "#B1D7BE", "#FAFEFB", "#DDEFE3", "#0A1E14", "#27443A", "#1E6B4C", "#ACDCBF", "#F0BDB0", "#A84E00", "#1B5FA8", "#7A35B8", "#1F7042") { Motion = new("still", 0.88, Set("#A5CFB5", "#C2E2CC"), Set("#66F1FFF4", "#3088C8A8"), Set()) },
         new("Juniper", "Deep sage walls and warm wood", false, "#414A3D", "#1F281D", "#4B5747", "#F6F7F0", "#CBD2C2", "#BCCBAA", "#5E6E55", "#8A4336", "#E3AE7C", "#9CC6D2", "#C6B7DA", "#B4D09A") { Motion = new("still", 0.84, Set("#444D40", "#3C4639"), Set("#09D9C9A0", "#078E9C84"), Set()) },
         new("Moss", "Deep moss after rain", false, "#243104", "#1A2307", "#3B4C10", "#F6FAE0", "#C6D09C", "#C6D438", "#566907", "#85402E", "#E3AE7C", "#9CC6D2", "#C6B7DA", "#B4D09A") { Motion = new("still", 0.82, Set("#1C2804", "#2F3F05"), Set("#2E84910F", "#24566907"), Set()) },
@@ -139,6 +139,11 @@ public sealed class Theme
         Changed.Fire();
     }
     public static readonly Signal Changed = new();
+    /// Has to run before the first window opens, see Steady.cs.
+    public static void Hold() => Steady.Hold(Live.Values);
+    internal static bool Covers(Brush b) => b is SolidColorBrush s && Live.ContainsValue(s);
+    /// For the checks: how many parts use each color that changes in place.
+    internal static IEnumerable<(string Slot, int Users)> InUse => Live.Select(l => (l.Key, Steady.Users(l.Value)));
 
     static Color Hex(string hex) => (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
     static Color Over(Color top, Color under, double solid) => Mix(under, Color.FromRgb(top.R, top.G, top.B), solid);

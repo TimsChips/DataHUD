@@ -11,12 +11,14 @@ public static class SensorSetup
     /// Somewhere else in tests, where Windows' services, the registry and the driver are left alone.
     public static string? Test; static string Dir => Test ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DataHUD Sensors");
 
-    /// Only in tests: acts as if this version were here.
+    /// Only in tests: acts as if this version were here, or none with an empty one.
     public static string? Pretend;
     /// Whether it is on this PC, and which one.
-    public static bool Here { get { if (Pretend != null) return true; try { using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Service); return k != null; } catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; } } }
+    public static bool Here { get { if (Pretend != null) return Pretend != ""; try { using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Service); return k != null; } catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; } } }
     public static string? Version { get { if (Pretend != null) return Pretend; string f = Path.Combine(Dir, Program); try { return File.Exists(f) ? FileVersionInfo.GetVersionInfo(f).ProductVersion : null; } catch (IOException) { return null; } } }
 
+    /// Who made the processor, as Windows writes it down.
+    public static string? Maker { get { try { using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"); return k?.GetValue("VendorIdentifier") as string; } catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; } } }
     /// Whether it can read this processor's temperature: Ryzen since 2017 and Intel Core. For others HWiNFO64 is offered. The same rule as in sensors/core/Chip.cs, and the checks compare the two.
     public static bool ReadsThisCpu { get { try { using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"); return Reads(k?.GetValue("VendorIdentifier") as string, k?.GetValue("Identifier") as string); } catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; } } }
     public static bool Reads(string? maker, string? id)

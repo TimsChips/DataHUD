@@ -12,7 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     
-    <Compile Include="../../../src/*.cs" Exclude="../../../src/Program.cs" />
+    <Compile Include="../../../src/*.cs" Exclude="../../../src/Program.cs;../../../src/TrayMenu.cs" />
   </ItemGroup>
   <ItemGroup><Compile Include="..\..\core\Board.cs;..\..\core\FrameRate.cs;..\..\core\Chip.cs" LinkBase="Reader" /></ItemGroup>
 </Project>

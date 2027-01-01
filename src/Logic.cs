@@ -11,7 +11,7 @@ public record Sample
     public double? GpuHotSpot, GpuMemTemp, RamTemp, BoardTemp, CpuFan, CaseFan, GpuFan, CpuPower, CpuPowerLimit, CpuTempLimit;
     public SortedDictionary<string, double> Drives = new(); // "C:" -> temperature
     public double? CpuTemp, CpuLoad, CpuClock, CpuCoreMax;
-    public bool CpuThrottle;
+    public bool CpuThrottle, KnowsSlowing; // whether what is read can tell that the processor slows down. Without it, no is only a guess
     public double? GpuTemp, GpuLoad, GpuClock, GpuPower, GpuPowerLimit;
     public bool GpuThrottle;
     public double? RamUsed, RamTotal, VramUsed, VramTotal; // GB
@@ -30,6 +30,9 @@ public record Sample
     public NetStats? Net; public NetHealth? NetHealth, GameHealth, RouterHealth; // the last minute
     public bool PingOn;
     public bool HwinfoOk;
+    public bool OwnHeat; // the CPU temperature is from DataHUD's own sensors
+    public int TheirAge; // seconds since HWiNFO64 last renewed its readings
+    public bool GameGone; // InGame only because a game that has closed is still followed for a while
     public (int Gen, int Lanes, int Most, int MostLanes)? Link; // the PCIe connection of an NVIDIA card, only now and then
     public double[]? Cores; // load of each CPU thread
     public string? Drawing; // the program the frame rate belongs to
@@ -47,6 +50,18 @@ public record Verdict(Level Level, string Title, string Detail)
     public double Heat { get; init; }
     /// What holds the PC back right now. Warm and hot don't, so then it is what lies under them.
     public string Held { get => field ?? Title; init; }
+}
+
+/// A clock speed. Windows says 0 for one second now and then, about once an hour, and a running processor never stands still: so that is no reading.
+/// For that one second the last speed stays, or lists would lose a row and get it back. After that it is unknown.
+public sealed class ClockSpeed
+{
+    double? _last; bool _again;
+    public double? Next(double? now)
+    {
+        if (now is > 0 && double.IsFinite(now.Value)) { _again = false; return _last = now; }
+        if (_again) _last = null; _again = true; return _last;
+    }
 }
 
 public static class Logic
@@ -125,7 +140,9 @@ public static class Logic
 
     // The words of the Glance view.
     public static (string, Level) HeatWord(double? t, double warm, double hot) => t == null ? ("Not Read", Level.Good) : HeatLevel(t, warm, hot) switch { Level.Hot => ("Too Hot", Level.Hot), Level.High => ("Hot", Level.High), Level.Warn => ("Warm, Fine for Now", Level.Warn), _ => ("Nice and Cool", Level.Good) };
-    public static (string, Level) FpsWord(double? fps, double? low) => fps is not > 0 ? ("No Game Open", Level.Good) : fps < 30 ? ("Choppy", Level.High) : low < fps * 0.35 ? ("Fast, with Some Hitches", Level.Warn) : fps < 55 ? ("Playable", Level.Warn) : fps < 100 ? ("Smooth", Level.Good) : ("Very Smooth", Level.Good);
+    /// No FPS says nothing about a game: one is open, or nothing here reads FPS.
+    public static bool NoFpsRead(Sample s) => s.Fps is not > 0 && (s.InGame && !s.GameGone || !s.HwinfoOk);
+    public static (string, Level) FpsWord(double? fps, double? low, bool unread = false) => fps is not > 0 ? (unread ? "Not Read" : "No Game Open", Level.Good) : fps < 30 ? ("Choppy", Level.High) : low < fps * 0.35 ? ("Fast, with Some Hitches", Level.Warn) : fps < 55 ? ("Playable", Level.Warn) : fps < 100 ? ("Smooth", Level.Good) : ("Very Smooth", Level.Good);
     public static (string, Level) RamWord(double? full, bool tight = false) => tight ? ("Little Left to Hand Out, Close Some Apps", Level.High) : full == null ? ("Not Read", Level.Good) : full >= 0.92 ? ("Nearly Full, Close Some Apps", Level.High) : full >= 0.75 ? ("Getting Full", Level.Warn) : ("Plenty Free", Level.Good);
     /// "PresentMon [RuneLite.exe]" becomes "RuneLite".
     public static string? DrawnBy(string sensor)
@@ -143,7 +160,7 @@ public static class Logic
             bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase); bool Behind(string n) => s.InFront != "" && !Is(n, s.InFront); var show = all.OrderByDescending(x => Is(x.Name, s.Drawing ?? "")).Take(4).ToList();
             return (true, string.Join("\n", show.Select(x => $"{Short(x.Name)}: {x.Fps:0}{(Behind(x.Name) ? ", in the background" : Is(x.Name, s.Drawing ?? "") && s.FpsLow is { } l0 ? $", slowest 1%: {l0:0}" : "")}")) + (show.Any(x => Behind(x.Name)) ? "\n\nMany games slow down when you tab out." : ""));
         }
-        if (s.Fps is not > 0) return (true, "FPS: no game open"); if (s.Drawing is not { Length: > 0 } of) return (true, "Frames per second");
+        if (s.Fps is not > 0) return (true, NoFpsRead(s) ? "FPS: no reading" : "FPS: no game open"); if (s.Drawing is not { Length: > 0 } of) return (true, "Frames per second");
         string line = $"{Short(of)}: {s.Fps:0}{(s.FpsLow is { } l ? $", slowest 1%: {l:0}" : "")}";
         return s.FrontGame == "" || s.FrontGame.Equals(of, StringComparison.OrdinalIgnoreCase) ? (true, line)
             : (false, $"{line}\n{Short(s.FrontGame)}: not measured, HWiNFO64 is watching {Short(of)}");
@@ -189,8 +206,16 @@ public static class Logic
             return ($"{g:0}", bad ? Notice(s.GameHealth!) : "PING", $"Game ping: {g:0} ms, {(s.Server == "" ? $"measured by {s.ServerOf} itself" : $"to the server {s.ServerOf} is on")}\n{net}{why}{(s.Server == "" ? "" : $"\n\nServer: {s.Server}")}", bad);
         }
         if (!s.Played || s.ServerOf == "") return (ms is { } i ? $"{i:0}" : "–", h.Bad ? Notice(h) : "PING", $"Game ping: no game open\n{net}{more}\n\nIn a game, this becomes the game's ping.\nIf a game hides it, you see how your internet is doing, such as Stable.", h.Bad);
-        if (s.Hosting) return (h.Word == "" ? "–" : h.Word, "HOST", $"Game ping: none, your PC is the server\n{(s.Guests.Length == 0 ? "" : $"{(s.Guests.Length == 1 ? "Player's" : "Players'")} ping to you: {string.Join(", ", s.Guests.Select(p => $"{p:0}"))} ms\n")}{net}{more}\n\n• You have no delay\n• Others connect over your internet\n• {(h.Bad ? "They probably notice this too" : "Stable means your side is fine")}", h.Bad);
+        if (s.Hosting) return (h.Word == "" ? "–" : h.Word, "HOST", $"Game ping: none, your PC is the server\n{GuestPings(s.Guests)}{net}{more}\n\n• You have no delay\n• Others connect over your internet\n• {(h.Bad ? "They probably notice this too" : "Stable means your side is fine")}", h.Bad);
         return (h.Word == "" ? "–" : h.Word, "NET", $"Game ping: not shown\n{net}{more}\n\n{NoServer(s.ServerOf)}{(h.Word == "" || h.Bad ? "" : $"\n{h.Word} is about your internet, not the game.")}", h.Bad);
+    }
+
+    /// Each player's ping, or what is usual and the slowest when there are too many to read.
+    static string GuestPings(double[] all)
+    {
+        if (all.Length == 0) return ""; if (all.Length <= 8) return $"{(all.Length == 1 ? "Player's" : "Players'")} ping to you: {string.Join(", ", all.Select(p => $"{p:0}"))} ms\n";
+        var s = all.OrderBy(p => p).ToArray(); double middle = (s[(s.Length - 1) / 2] + s[s.Length / 2]) / 2;
+        return FormattableString.Invariant($"Players: {all.Length:#,0}\nTheir ping to you: usually {middle:0} ms\nSlowest: {s[^1]:0} ms\n");
     }
 
     /// Why a game has no ping, as far as DataHUD knows. By the program's name; the second part is the game's own.
@@ -280,6 +305,53 @@ public static class Logic
     {
         var names = MonitorNames(all); return Enumerable.Range(0, all.Count).OrderBy(i => names[i].StartsWith("Top", StringComparison.Ordinal) ? 0 : names[i].StartsWith("Bottom", StringComparison.Ordinal) ? 2 : 1).ThenBy(i => all[i].Left).ThenBy(i => all[i].Top).ToList();
     }
+
+    /// Whether numbers dropped here go on the taskbar. Not while a game lies over it: nobody sees a taskbar there, and the corner belongs to the game.
+    public static bool DropsOnBar(bool game, (double L, double T, double R, double B) bar, double x, double y) => !game && (Tall(bar.R - bar.L, bar.B - bar.T) ? x >= bar.L && x <= bar.R : y >= bar.T && y <= bar.B);
+    /// Where their top left corner can be, with a little space to the edges of the screen over a game, and beside the taskbar otherwise.
+    public static (double L, double T, double R, double B) Reach(bool game, (double L, double T, double R, double B) screen, (double L, double T, double R, double B) work, double k, double w, double h)
+    {
+        var a = game ? screen : work; double gap = 8 * k; return (a.L + gap, a.T + gap, a.R - gap - w, a.B - gap - h);
+    }
+    /// One side of a place: a share of the way from lo to hi, or right on the edge of the screen behind that space, before lo or past hi.
+    public static double Side(double share, double lo, double hi, double gap) => share == Spot.Past ? hi + gap : share == Spot.Before ? lo - gap : lo + share * (hi - lo);
+
+    /// The place for numbers that are dragged over a game. Near a corner, the middle of an edge or where the taskbar lies behind the game they rest a little away from the edge; pushed on, they go right onto it. Anywhere else they stay where they are.
+    /// x and y are their top left corner as the mouse has it, room is Reach. bar: the taskbar behind the game lies at the top (-1), the bottom (1) or elsewhere (0), clock is their usual place on it, and inBar whether the mouse is there.
+    public static (Spot Spot, double X, double Y) Snap(double x, double y, (double L, double T, double R, double B) room, double gap, int bar, double? clock, bool inBar, double near)
+    {
+        double Rest(double v, double lo, double hi, bool middle) => v >= hi + gap * 0.75 ? Spot.Past : v <= lo - gap * 0.75 ? Spot.Before : Share(Math.Clamp(v, lo, Math.Max(lo, hi)), lo, hi, near, middle);
+        double sx = Rest(x, room.L, room.R, true), sy = Rest(y, room.T, room.B, sx is not (> 0 and < 1));
+        if (inBar && bar != 0 && sy is > 0 and < 1) sy = bar > 0 ? 1 : 0;
+        if (clock is { } c && Math.Abs(x - c) <= near && Math.Abs(x - c) < Math.Abs(x - room.R) && (bar > 0 ? sy >= 1 : bar < 0 && sy <= 0)) sx = Math.Clamp(Math.Round((c - room.L) / Math.Max(1, room.R - room.L), 4), 0, 1);
+        return (new(false, sx, sy), Side(sx, room.L, room.R, gap), Side(sy, room.T, room.B, gap));
+    }
+
+    /// Where the numbers go while the taskbar is in a layer above them: right beside it, on the side of the screen's middle, and otherwise where they would be on it.
+    /// open is what would lie over them there, such as Start: they move along the taskbar to the nearer side of it that has room.
+    public static (double X, double Y) OffBar((double L, double T, double R, double B) bar, (double L, double T, double R, double B) screen, double x, double y, double w, double h, double gap, (double L, double T, double R, double B)? open = null)
+    {
+        bool tall = Tall(bar.R - bar.L, bar.B - bar.T);
+        if (tall) x = bar.L + bar.R < screen.L + screen.R ? bar.R + gap : bar.L - w - gap; else y = bar.T + bar.B < screen.T + screen.B ? bar.B + gap : bar.T - h - gap;
+        if (open is not { } o || x >= o.R || x + w <= o.L || y >= o.B || y + h <= o.T) return (x, y);
+        double Past(double at, double size, double from, double to, double lo, double hi)
+        {
+            double before = from - size - gap, after = to + gap; bool can = before >= lo, may = after + size <= hi;
+            return can && (!may || at - before <= after - at) ? before : may ? after : at; // no room on either side: they stay behind it
+        }
+        return tall ? (x, Past(y, h, o.T, o.B, screen.T, screen.B)) : (Past(x, w, o.L, o.R, screen.L, screen.R), y);
+    }
+
+    /// The game whose taskbar came up over it, for as long as only Windows' own parts, such as Start, or DataHUD are in front. Zero once another program is, or when the game is gone.
+    /// Between two presses of the Windows key nothing at all can be in front for a moment. That changes nothing.
+    public static IntPtr Behind(IntPtr was, IntPtr covers, bool shellInFront, bool stillThere) => covers != IntPtr.Zero ? covers : shellInFront && stillThere ? was : IntPtr.Zero;
+    /// The parts of Windows that come up over a game without taking its place. The desktop isn't one: with that in front, the game is out of sight.
+    public static bool IsShell(string window) => window is "" or "Windows.UI.Core.CoreWindow" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow";
+    /// Where the numbers of a game show while the taskbar is up over it: just clear of the taskbar when they would touch it, and otherwise exactly where they are.
+    public static (double X, double Y) Clear((double L, double T, double R, double B) bar, (double L, double T, double R, double B) screen, double x, double y, double w, double h, double gap, (double L, double T, double R, double B)? open = null) =>
+        x >= bar.R || x + w <= bar.L || y >= bar.B || y + h <= bar.T ? (x, y) : OffBar(bar, screen, x, y, w, h, gap, open);
+    /// Whether numbers that were moved off the taskbar are pulled away from it, and not just slid along it. moved is how far they were moved across it, pull how far the mouse went that way.
+    public static bool Loose(double moved, double pull, double near) => moved != 0 && pull * Math.Sign(moved) > near;
 
     /// Whether the numbers stay while something full screen covers the taskbar. The user's own choice counts first.
     /// Without one they stay over games when there is no second monitor to see them on. Hidden numbers never show there.
@@ -415,6 +487,13 @@ public static class Logic
     }
 
     /// How big a window of its own can be dragged, compared with the panel.
+    /// Where an extra window goes: at its own place when that monitor is there, or else on the closest one, all of it in reach. at is its top right corner, as the user left it; that is never changed here.
+    public static (int Screen, int X, int Y) OwnPlace((int Right, int Top) at, int w, int h, IReadOnlyList<(System.Drawing.Rectangle Bounds, System.Drawing.Rectangle Work)> screens)
+    {
+        int x = at.Right - 20, y = at.Top + 20; long Far(System.Drawing.Rectangle b) { long dx = Math.Max(0, Math.Max(b.Left - x, x - b.Right + 1)), dy = Math.Max(0, Math.Max(b.Top - y, y - b.Bottom + 1)); return dx * dx + dy * dy; }
+        int i = Enumerable.Range(0, screens.Count).MinBy(n => Far(screens[n].Bounds)); var a = screens[i].Work;
+        return (i, Math.Clamp(at.Right - w, a.Left, Math.Max(a.Left, a.Right - w)), Math.Clamp(at.Top, a.Top, Math.Max(a.Top, a.Bottom - h)));
+    }
     public static double WindowSize(double v) => double.IsFinite(v) ? Math.Clamp(v, 0.5, 1.6) : 1;
 
     /// Lines a window up with the screen or another window when it was let go close to it.
@@ -430,17 +509,25 @@ public static class Logic
         return (To(w.X, xs), To(w.Y, ys));
     }
 
-    /// The place closest to where a window wants to be that covers no other one, on the first screen that has room. With all of them full it is moved a little.
-    public static System.Drawing.Rectangle FreeSpot(System.Drawing.Rectangle want, IReadOnlyList<System.Drawing.Rectangle> taken, IReadOnlyList<System.Drawing.Rectangle> screens, int gap = 6)
+    /// Where a new window or widget opens: in the upper left of the first screen that has room, or in the upper right when the numbers are in that corner. Further ones go below, then beside. It covers nothing in taken and no numbers. Each screen comes with the size the window has there.
+    /// With all of them full it goes where it covers least, all of it on a screen, and never exactly onto another one unless it fills the screen.
+    public static System.Drawing.Rectangle FreeSpot(IReadOnlyList<System.Drawing.Rectangle> taken, IReadOnlyList<System.Drawing.Rectangle> numbers, IReadOnlyList<(System.Drawing.Rectangle Room, System.Drawing.Size Size)> screens, int gap = 6)
     {
-        foreach (var r in screens)
+        var all = taken.Concat(numbers).ToList(); var full = new List<System.Drawing.Rectangle>();
+        long Covers(System.Drawing.Rectangle s) => all.Sum(t => { var c = System.Drawing.Rectangle.Intersect(s, t); return (long)c.Width * c.Height; });
+        foreach (var (r, size) in screens)
         {
-            var xs = taken.SelectMany(t => new[] { t.Right + gap, t.Left - gap - want.Width }).Append(want.X).Append(r.Right - want.Width - 12).Append(r.Left + 12); var ys = taken.SelectMany(t => new[] { t.Top, t.Bottom + gap, t.Top - gap - want.Height, t.Bottom - want.Height }).Append(want.Y).Append(r.Bottom - want.Height - 12).ToList();
-            var free = (from x in xs from y in ys let s = new System.Drawing.Rectangle(x, y, want.Width, want.Height) where r.Contains(s) && !taken.Any(t => t.IntersectsWith(s)) orderby Math.Abs(x - want.X) + Math.Abs(y - want.Y) select s).ToList();
-            if (free.Count > 0) return free[0];
+            int w = Math.Min(size.Width, r.Width), h = Math.Min(size.Height, r.Height); bool right = numbers.Any(n => InUpperLeft(n, r)); int From(System.Drawing.Rectangle s) => right ? r.Right - s.Right : s.X - r.Left;
+            var near = all.Where(t => t.IntersectsWith(r)).ToList(); var xs = near.SelectMany(t => new[] { t.Right + gap, t.Left - gap - w }).Append(right ? r.Right - w - 12 : r.Left + 12).Distinct(); var ys = near.SelectMany(t => new[] { t.Bottom + gap, t.Top - gap - h }).Append(r.Top + 12).Distinct().ToList();
+            var here = (from x in xs from y in ys let s = new System.Drawing.Rectangle(x, y, w, h) where r.Contains(s) select s).ToList();
+            var free = here.Where(s => !all.Any(t => t.IntersectsWith(s))).OrderBy(From).ThenBy(s => s.Y).ToList(); if (free.Count > 0) return free[0];
+            for (int i = 0; i <= 12; i++) for (int j = 0; j <= 12; j++) here.Add(new(r.Left + (r.Width - w) * i / 12, r.Top + (r.Height - h) * j / 12, w, h));
+            full.AddRange(here.OrderBy(From).ThenBy(s => s.Y));
         }
-        int n = taken.Count % 6 + 1; return new(want.X - 28 * n, want.Y - 28 * n, want.Width, want.Height);
+        return full.OrderBy(s => all.Any(t => Math.Abs(t.X - s.X) < 24 && Math.Abs(t.Y - s.Y) < 24)).ThenBy(Covers).FirstOrDefault(); // the earlier one of equals
     }
+    /// Whether the numbers are in that corner of a screen, also when they are on a taskbar beside it.
+    static bool InUpperLeft(System.Drawing.Rectangle n, System.Drawing.Rectangle r) => n.Width > 0 && n.Right > r.Left - 200 && n.Bottom > r.Top - 200 && n.Left < r.Left + r.Width / 3 && n.Top < r.Top + r.Height / 3;
 
     /// Where the strip sits, in pixels from its usual spot. It moves one pixel every three minutes, so nothing wears into an OLED screen.
     public static (int X, int Y) Drift(long minutes) => (minutes / 3 % 8) switch { 0 => (0, 0), 1 => (1, 0), 2 => (2, 0), 3 => (2, 1), 4 => (2, 2), 5 => (1, 2), 6 => (0, 2), _ => (0, 1) };
@@ -451,8 +538,8 @@ public static class Logic
     public static string Short(string version) => version.Split('-', ' ')[0];
     public static bool Newer(string a, string b) => Version.TryParse(Short(a), out var x) && Version.TryParse(Short(b), out var y) && x > y;
 
-    /// Sessions saved by older versions have "Is" and "Its" capitalized.
-    public static string Tidy(string? title) => (title ?? "").Replace(" Is ", " is ").Replace(" Its ", " its ").Replace("GPU at Full Power", GpuFull);
+    /// Sessions saved by older versions have "Is" and "Its" capitalized, and a few headlines with other words.
+    public static string Tidy(string? title) => (title ?? "").Replace(" Is ", " is ").Replace(" Its ", " its ").Replace("GPU at Full Power", GpuFull).Replace("Almost No Memory Left to Hand Out", NoRoom);
 
     /// The temperature where this CPU slows itself down. The levels below are counted back from it.
     public static double CpuLimit = 95;
@@ -586,19 +673,23 @@ public static class Logic
         return a.Count == 0 ? null : a.Average();
     }
 
+    /// This PC should have a CPU temperature, and it has been away for a while although other readings come in. Set once a second.
+    public static bool HeatGone;
     /// Judges the last few samples together, so a one-second spike does not flip the answer.
     public static Verdict Judge(IReadOnlyList<Sample> s)
     {
         var v = Decide(s);
         // Without HWiNFO there is no CPU temperature, so "running smoothly" would be a guess.
-        if (v.Level is Level.Good or Level.Info && s.Count >= 5 && s.All(x => !x.HwinfoOk && x.CpuTemp == null)) v = new(Level.Warn, "Some Readings are Missing", "HWiNFO64 isn't sharing its sensors.");
+        if (v.Level is Level.Good or Level.Info && s.Count >= 5 && s.All(x => !x.HwinfoOk && x.CpuTemp == null)) v = new(Level.Warn, "Some Readings are Missing", "No CPU temperature or FPS is coming in.");
+        // With the rest there, only the all-clear would be wrong. What holds the PC back is still said, and a game's history counts as before.
+        else if (HeatGone && v.Level == Level.Good && s.Count >= 5 && s.All(x => x.CpuTemp == null)) v = new(Level.Warn, "Some Readings are Missing", "The CPU temperature isn't read, so overheating can't be noticed.") { Held = v.Title };
         double heat = v.Level == Level.Hot ? 3 : Math.Max(HeatOf(Avg(s.Select(x => x.CpuTemp)), CpuWarm, CpuHot), Math.Max(HeatOf(Avg(s.Select(x => x.GpuTemp)), GpuWarm, GpuHot), HeatOf(Avg(s.Select(x => x.GpuMemTemp)), VramWarm, VramHot)));
-        return v with { Heat = heat, Held = v.Title.Contains("is Running ") ? Decide(s, false).Title : v.Title };
+        return v with { Heat = heat, Held = v.Title.Contains("is Running ") ? Decide(s, false).Title : v.Held };
     }
 
     /// Windows has hardly anything left to hand out, and can't make its page file larger. A program that asks for more then can close by itself, also while some RAM is still free.
     public static bool Tight(Sample s) => s.Room is { } room && s.RoomTotal is > 0 and var all && s.RoomMore is var more && room + (more ?? 0) < Math.Max(1, (all + (more ?? 0)) * 0.03);
-    public const string NoRoom = "Almost No Memory Left to Hand Out";
+    public const string NoRoom = "Almost Out of Memory";
 
     public const string AtLimit = "CPU at its Temperature Limit", GpuFull = "GPU at its Limit";
     static double? _base; static double BaseGhz => _base ??= BaseMhz() / 1000;
@@ -641,7 +732,7 @@ public static class Logic
         if (heat && cpuT >= CpuWarm) return new(Level.Warn, "CPU is Running Warm", $"{Degrees.Say(cpuT.Value)}. Fine for now.");
         if (heat && gpuT >= GpuWarm) return new(Level.Warn, "GPU is Running Warm", $"{Degrees.Say(gpuT.Value)}. Fine for now.");
         if (s[^1].Loss >= 3) return new(Level.Warn, "Unstable Connection", $"{s[^1].Loss:0}% of pings lost in the last 5 minutes.");
-        return new(Level.Good, "Running Smoothly", cpuT == null ? "CPU temperature is not being read." : "Temperatures are fine.");
+        return new(Level.Good, "Running Smoothly", (cpuT, gpuT) switch { (null, null) => "Nothing is holding it back. No temperatures are read.", (null, _) => "The GPU temperature is fine. The CPU's isn't read.", (_, null) => "The CPU temperature is fine.", _ => "Temperatures are fine." }); // only what was measured
     }
 }
 
@@ -649,6 +740,8 @@ public static class Logic
 public readonly record struct Spot(bool OnBar, double X, double Y)
 {
     public static readonly Spot Clock = new(true, 1, 0);
+    /// Over a game: right on the edge of the screen, before the space that is usually kept there, or past it.
+    public const double Before = -2, Past = 2;
     public static readonly (string Name, Spot At)[] Named =
     {
         ("By the Clock", Clock), ("Taskbar Left", new(true, 0, 0)),
@@ -661,7 +754,7 @@ public readonly record struct Spot(bool OnBar, double X, double Y)
     public static Spot Read(string? s)
     {
         var a = (s ?? "").Split(' ');
-        double? N(int i) => i < a.Length && double.TryParse(a[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x is >= 0 and <= 1 ? x : null;
+        double? N(int i) => i < a.Length && double.TryParse(a[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && (x is >= 0 and <= 1 || x is Before or Past && a[0] == "screen") ? x : null;
         return a[0] == "taskbar" && N(1) is { } b ? new(true, b, 0) : a[0] == "screen" && N(1) is { } x && N(2) is { } y ? new(false, x, y) : Clock;
     }
     public string Write() => FormattableString.Invariant(OnBar ? $"taskbar {X}" : (FormattableString)$"screen {X} {Y}");

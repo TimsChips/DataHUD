@@ -69,7 +69,10 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Bars.cs` | Where taskbars, app buttons, the weather and the clock are. Shared with Lite |
 | `Panel.cs` and the tab files | The panel |
 | `Views.cs`, `Traces.cs` | Glance, Look and Inspect, and the larger charts of Inspect |
-| `Inspect.cs` | The ten tabs of Inspect |
+| `ViewWay.cs` | Scroll or Tabs: the two buttons, and how the one set of cards moves between the page and the tabs |
+| `Scroll.cs`, `ScrollTitles.cs`, `Tiles.cs` | The one page: its sections, which are only drawn while they are on screen, the titles and the switches |
+| `PageCards.cs`, `PageSays.cs`, `DeepPage.cs` | The cards and sentences only the page has, and the page of Inspect |
+| `Inspect.cs` | The cards of Inspect, and its ten tabs in windows of their own and for people who choose Tabs |
 | `Deep.cs`, `WindowsFacts.cs` | The extra readings Inspect needs. They are read only while it is open |
 | `GameServer.cs`, `GameLog.cs` | Finds the server a game is connected to, from Windows or the game's own log, and pings it |
 | `LiveList.cs` | Lists that sort and scroll |
@@ -80,6 +83,10 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Links.cs` | Shortcuts to Windows' own settings |
 | `Switch.cs` | The change between Glance, Look and Inspect |
 | `OwnWindow.cs` | Windows of their own: opening, moving, lining up and remembering them |
+| `Widget.cs`, `WidgetBox.cs` | A widget: a small window with one or a few readings. Placing, the X and its options |
+| `Widgets.cs`, `WidgetSets.cs` | The open widgets, the sets to choose from, and the set a game has for itself |
+| `Gauges.cs` | The readings and apps a widget can follow, with the words, limits and colors the panel has for them |
+| `Figure.cs`, `Dial.cs`, `Figures.cs` | Draw the shapes: what they have in common, the round one, and the other five |
 | `Degrees.cs` | Celsius or Fahrenheit. Everything is measured and saved in Celsius; only what is shown or typed changes |
 | `Traffic.cs` | What each app sent and received, as Windows counts it for its Data Usage page |
 | `Menu.cs` | The look of the right-click menu |
@@ -89,10 +96,14 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 | `Stutters.cs` | Counts short hitches in a game and what went with them; what is just as common while the game runs smoothly doesn't count |
 | `NearPing.cs` | The ping to a Photon server that doesn't answer pings: measured at the last router before it, after three short connections say how far away the server is |
 | `PingPlace.cs` | Asks 1.1.1.1 which city it answers from |
-| `Sections.cs` | Cards, Theme and Taskbar, the three parts of editing |
+| `Choices.cs` | Every row of Settings as data: names, explanations, search words and what each one saves |
+| `SettingsPage.cs` | Draws the Settings page, made when it opens and dropped when it closes |
+| `TrayMenu.cs` | The right-click menu, and what each row of Settings does in the running app |
+| `Tour.cs` | The quick tour and its demo of a warning |
 | `Since.cs` | Lowest, average and highest since Reset Readings |
 | `Reach.cs` | How far back the charts go, up to an hour |
 | `Theme.cs`, `Scene.cs` | The themes, and what moves behind the cards |
+| `Steady.cs` | Keeps a theme change from ending DataHUD, because of a fault in WPF |
 | `WarnColors.cs`, `Sign.cs` | The warning colors, also for color-blind people, and the shape of each warning. The colors are shared with Lite |
 | `HeavyApps.cs` | Notices other programs that keep the CPU or graphics card busy, saves them to `heavy apps.jsonl`, and shows them on Sessions |
 | `SessionLog.cs` | Notices games and saves their numbers, unless Save Game History is off |
@@ -124,7 +135,7 @@ Lite is a program of its own in `lite/`. It shares the rules (`Logic.cs`), the t
 
 - The app isn't signed, so Windows warns when it is first opened.
 - Crashes inside native Windows or driver code aren't caught.
-- DataHUD Sensors was tried on an AMD Ryzen 9800X3D and, for ten minutes each, on two Intel PCs: a Core i7-13700KF matched in temperature and power, a Core i7-10700K in temperature only. Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
+- DataHUD Sensors was tried on an AMD Ryzen 9800X3D and, for ten minutes each, on three Intel PCs: a Core i7-13700KF matched in temperature and power, a Core i7-10700K and a Core i7-12700H also in FPS. Intel graphics and separate AMD cards were not tried on a real PC. The AMD graphics built into a processor were.
 - Some graphics, mostly older or built-in ones, don't tell Windows their temperature. Lite then shows it only with HWiNFO64.
 - Several NVIDIA cards were only simulated. The one with the most memory is shown.
 - Traffic per app comes about a minute late, because Windows counts it that way.

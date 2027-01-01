@@ -61,13 +61,14 @@ public sealed class DegreeWords : IValueConverter
     public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
 }
 
-/// In a hover text, what follows a tab stands at the right edge in gray. Only the last lines can have it.
+/// In a hover text, what follows a tab stands at the right edge in gray. Lines after them must be short enough not to wrap.
 public sealed class Asides : IValueConverter
 {
     public static readonly Asides It = new();
     /// The text without them, with room left at the end of those lines.
     public static string Room(string s) => !s.Contains('\t') ? s : string.Join("\n", s.Split('\n').Select(l => l.Split('\t') is { Length: 2 } a ? a[0] + new string('\u00A0', a[1].Length * 2 + 1) : l));
-    public static string Of(string s) => string.Join("\n", s.Split('\n').Where(l => l.Contains('\t')).Select(l => l.Split('\t')[1]));
+    /// Counted from the first line that has one to the end, with an empty line for the others, because the two texts are lined up at the bottom.
+    public static string Of(string s) => string.Join("\n", s.Split('\n').SkipWhile(l => !l.Contains('\t')).Select(l => l.Contains('\t') ? l.Split('\t')[1] : ""));
     public object? Convert(object? v, Type t, object? p, CultureInfo c) => v is string s ? Of(s) : "";
     public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
 }

@@ -44,6 +44,7 @@ public sealed partial class Panel
 
     void BuildOwn(DockPanel head, Border frame, Grid inside)
     {
+        if (!Own) _pop.Margin = new Thickness(2, -4, 0, -4); // the headline needs the room
         foreach (var b in new[] { _shut, _front, _when, _pop }) { if (Own == (b == _pop)) continue; DockPanel.SetDock(b, Dock.Right); head.Children.Add(b); }
         _pop.Click += (_, _) => ShowMenu((Always, () => PopOut?.Invoke(this, false)), (ForGames, () => PopOut?.Invoke(this, true)));
         if (!Own) return;
@@ -78,6 +79,19 @@ public sealed partial class Panel
     System.Drawing.Rectangle Pixels { get { GetWindowRect(Handle, out var r); return System.Drawing.Rectangle.FromLTRB(r.L, r.T, r.R, r.B); } }
     /// Where it is, for finding a free spot next to it.
     public System.Drawing.Rectangle Taken => Pixels;
+    /// The same for the main panel. While it is closed, where it would open.
+    internal System.Drawing.Rectangle Berth
+    {
+        get
+        {
+            if (IsVisible && !OutOfSight) return Pixels;
+            var on = Bar == default ? Screen.PrimaryScreen! : Strips.ScreenOf(Bar); var a = on.WorkingArea; double k = OwnWindows.ScaleOf(on), w = ActualWidth > 0 ? ActualWidth : Wide * Big, h = ActualHeight > 0 ? ActualHeight : a.Height / k * 0.85; // never opened yet: about as tall as it gets
+            var all = OwnWindows.Numbers().ToList(); var n = (all.FirstOrDefault(s => s.Bar == Bar) ?? all.FirstOrDefault())?.Pixels ?? new(a.Right, a.Bottom, 0, 0);
+            var (x, y) = Logic.Opens(Opens, (a.X / k, a.Y / k, a.Width / k, a.Height / k), (n.X / k, n.Y / k, n.Width / k, n.Height / k), w, h); return new((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k));
+        }
+    }
+    /// Its first place, once its size is known.
+    internal void Settle(System.Drawing.Rectangle at) { _at = (at.Right, at.Top); Place(); }
 
     void KeepInFront(bool on) { _inFront = Topmost = on; _front.Content = on ? "\uE77A" : "\uE718"; _front.Foreground = on ? Text : Dim; _front.Background = on ? Raised : System.Windows.Media.Brushes.Transparent; }
     /// Comes in front of the other programs without taking the keyboard from the game. On the game's own monitor it goes behind the game instead.
@@ -100,9 +114,9 @@ public sealed partial class Panel
     /// Moves with the mouse. Let go near a screen edge or another window, it lines up with it.
     void Carry()
     {
-        _dragging = true; try { DragMove(); } finally { _dragging = false; }
-        var p = Pixels; var others = Every.Where(o => o.Own && o != this && o.IsVisible).Select(o => o.Pixels).ToList(); var (x, y) = Logic.Snap(p, others, Screen.FromRectangle(p).WorkingArea);
-        if (_at == (x + p.Width, y) && p.X == x && p.Y == y) return; // a click, not a drag
+        var was = Pixels.Location; _dragging = true; try { DragMove(); } finally { _dragging = false; }
+        var p = Pixels; if (p.Location == was) return; // a click, not a drag. Windows may have moved it here, and that isn't the user's choice
+        var others = Every.Where(o => o.Own && o != this && o.IsVisible).Select(o => o.Pixels).ToList(); var (x, y) = Logic.Snap(p, others, Screen.FromRectangle(p).WorkingArea);
         _at = (x + p.Width, y); Place(); Kept?.Invoke();
     }
 
@@ -110,18 +124,19 @@ public sealed partial class Panel
     void PlaceOwn()
     {
         if (_dragging || ActualHeight <= 0) return;
-        var area = Screen.FromPoint(new(_at.right - 20, _at.top + 20)).WorkingArea; double k = Scale, fit = Fit(area.Height / k, area.Width / k, _size);
+        var all = Screen.AllScreens.Select(s => (s.Bounds, s.WorkingArea)).ToList(); if (all.Count == 0) return; // while monitors change there can be none for a moment
+        var area = all[Logic.OwnPlace(_at, 1, 1, all).Screen].WorkingArea; double k = Scale, fit = Fit(area.Height / k, area.Width / k, _size);
         if (Math.Abs(fit - _zoom) > 0.005) { Zoom(fit); return; } // resizing calls this again
-        var p = Pixels; int x = Math.Clamp(_at.right - p.Width, area.Left, Math.Max(area.Left, area.Right - p.Width)), y = Math.Clamp(_at.top, area.Top, Math.Max(area.Top, area.Bottom - p.Height));
+        var p = Pixels; var (_, x, y) = Logic.OwnPlace(_at, p.Width, p.Height, all);
         if (x != p.X || y != p.Y) SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, 0x15); // not resized, not raised, not activated
     }
 
-    public Pinned Spec => new(Showing.ToString(), Showing == View.Inspect ? _deepTab : Tab, _at.right, _at.top, Math.Round(_size, 2), _inFront, InGames);
+    public Pinned Spec => new(Showing.ToString(), Showing == View.Inspect ? DeepNow : Tab, _at.right, _at.top, Math.Round(_size, 2), _inFront, InGames);
 
     /// Opens as described. Its first readings come from the main panel, so peaks and charts agree.
     public void OpenAs(Pinned p, Panel main, bool activate)
     {
-        _size = Logic.WindowSize(p.Size); _at = (p.X, p.Y); KeepInFront(p.Front); OnlyInGames(p.Games); Opacity = main.Opacity; LinksOn = main.LinksOn; Arrange(main._layout);
+        _size = Logic.WindowSize(p.Size); _at = (p.X, p.Y); KeepInFront(p.Front); OnlyInGames(p.Games); Opacity = main.Opacity; Arrange(main._layout);
         var v = Enum.TryParse<View>(p.View, out var got) && Enum.IsDefined(got) ? got : View.Look; SetView(v);
         if (v == View.Inspect) SelectDeep(Math.Clamp(p.Tab, 0, DeepNames.Length - 1)); else if (v == View.Look) Select(Math.Clamp(p.Tab, 0, 7));
         SetWindowPos(Handle, IntPtr.Zero, p.X - 60, p.Y, 0, 0, 0x15); // on its monitor first, whose scaling may differ
@@ -182,19 +197,39 @@ public sealed class OwnWindows
     public OwnWindows(Panel main, Action<Panel> wire, Action<List<Pinned>?> save, bool quiet) { _main = main; _wire = wire; _save = save; _quiet = quiet; main.PopOut += From; }
     public IReadOnlyList<Panel> Open => _open;
 
-    /// A window with what this panel shows now. It takes the place of the main panel, or the closest free spot.
-    public void From(Panel p, bool games) { if (Add(p.Spec, p.Taken, games) && p == _main) { Moved?.Invoke(); } }
-    /// A window for one of the tabs, from the menu.
-    public void New(int tab, bool games) => Add(_main.Spec with { View = nameof(View.Look), Tab = tab }, _main.IsVisible ? _main.Taken : default, games);
+    /// Windows moves open windows about when a monitor is unplugged, goes to sleep or gets another scale, and doesn't bring them back. So they go to their own place again when it says that something changed. Looked at twice, because some monitors take seconds to wake.
+    public void Watch() { Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _main.Dispatcher.BeginInvoke(Changed); Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) _main.Dispatcher.BeginInvoke(Changed); }; }
+    internal static int Soon = 1500, Later = 5000; internal int Looks { get; private set; } System.Windows.Threading.DispatcherTimer? _after;
+    internal void Changed()
+    {
+        _after?.Stop(); bool second = false; var t = _after = new() { Interval = TimeSpan.FromMilliseconds(Soon) }; t.Start();
+        t.Tick += (_, _) => { Looks++; foreach (var w in _open.Where(w => w.IsVisible)) w.Place(); if (second) { t.Stop(); return; } second = true; t.Interval = TimeSpan.FromMilliseconds(Later); };
+    }
 
-    bool Add(Pinned spec, System.Drawing.Rectangle at, bool games)
+    /// A window with what this panel shows now. The main panel closes, and opens again beside it.
+    public void From(Panel p, bool games) { if (Add(p.Spec, games) && p == _main) { Moved?.Invoke(); } }
+    /// A window for one of the tabs, from the menu.
+    public void New(int tab, bool games) => Add(_main.Spec with { View = nameof(View.Look), Tab = tab }, games);
+
+    internal static IEnumerable<Strip> Numbers() => System.Windows.Application.Current is { } app && app.CheckAccess() ? app.Windows.OfType<Strip>() : Enumerable.Empty<Strip>();
+    internal static double ScaleOf(Screen s) => GetDpiForMonitor(MonitorFromPoint(new() { X = s.Bounds.X + 1, Y = s.Bounds.Y + 1 }, 2), 0, out uint x, out _) == 0 ? x / 96.0 : 1;
+    struct Dot { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Dot at, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint x, out uint y);
+
+    /// The first place of a new window or widget on this monitor, or on the closest one with room, see Logic.FreeSpot. size is what it has at this scale; but is the window itself, when it is open already.
+    internal static System.Drawing.Rectangle Free(Screen on, System.Drawing.Size size, double scale, Window? but)
+    {
+        var taken = Widgets.Windows(but); if (Panel.Every.FirstOrDefault(p => !p.Own && p.CheckAccess()) is { } main) taken.Add(main.Berth); var b = on.Bounds;
+        int Far(Screen s) => Math.Max(0, Math.Max(b.Left - s.Bounds.Right, s.Bounds.Left - b.Right)) + Math.Max(0, Math.Max(b.Top - s.Bounds.Bottom, s.Bounds.Top - b.Bottom));
+        return Logic.FreeSpot(taken, Numbers().Where(s => s.IsVisible).Select(s => s.Pixels).ToList(), Screen.AllScreens.OrderBy(s => !s.Equals(on)).ThenBy(Far).Select(s => { double k = ScaleOf(s) / scale; return (s.WorkingArea, new System.Drawing.Size((int)Math.Ceiling(size.Width * k), (int)Math.Ceiling(size.Height * k))); }).ToList());
+    }
+
+    bool Add(Pinned spec, bool games)
     {
         if (_open.Count + _waiting.Count >= Most) return false;
-        if (at.Width < 200) { var a = Screen.PrimaryScreen!.WorkingArea; int w = Math.Min(a.Width, a.Height * 45 / 100); at = new(a.Right - w - 20, a.Top + 20, w, a.Height * 85 / 100); }
-        var home = Screen.FromRectangle(at).WorkingArea; // never on another monitor than the one clicked on
-        var spot = Logic.FreeSpot(at, _open.Select(o => o.Taken).ToList(), new[] { home });
-        spot.X = Math.Max(home.Left, Math.Min(spot.X, home.Right - spot.Width)); spot.Y = Math.Max(home.Top, Math.Min(spot.Y, home.Bottom - spot.Height));
-        Start(spec with { X = spot.Right, Y = spot.Top, Front = false, Games = games }, !_quiet); Save(); return true;
+        var home = _main.Berth; var on = _main.IsVisible ? Screen.FromRectangle(home) : Screen.PrimaryScreen!; var spot = Free(on, home.Size, ScaleOf(Screen.FromRectangle(home)), null); // about as large as the panel; its real size is known once it is open
+        var w = Start(spec with { X = spot.Right, Y = spot.Top, Front = false, Games = games }, !_quiet); w.Settle(Free(on, w.Taken.Size, VisualTreeHelper.GetDpi(w).DpiScaleX, w)); Save(); return true;
     }
 
     public sealed record Entry(string Name, bool Games, Action<bool> Set, Action Close);
@@ -221,10 +256,10 @@ public sealed class OwnWindows
     }
     void Put(Panel w) { w.Hide(); _open.Remove(w); _spare.Add(w); }
 
-    void Start(Pinned s, bool activate)
+    Panel Start(Pinned s, bool activate)
     {
         var w = _spare.FirstOrDefault(); if (w != null) _spare.Remove(w); else { w = Make(); }
-        _open.Add(w); w.OpenAs(s, _main, activate);
+        _open.Add(w); w.OpenAs(s, _main, activate); return w;
     }
     Panel Make()
     {

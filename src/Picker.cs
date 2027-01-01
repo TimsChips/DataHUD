@@ -40,8 +40,8 @@ public sealed class Picker : StackPanel
         {
             var r = _all.Raw[i];
             if (!AllData.Matches(r, words) || !have.Add(AllData.IdOf(r))) continue;
-            if (r.Sensor != group) { group = r.Sensor; _items.Add(new() { Name = group, Head = true }); }
-            var it = new AllData.Item { Name = AllData.Say(r.Label), Tip = AllData.Explain(r.Label, $"{r.Label}, from {r.Sensor}"), Index = i }; it.Set(r); _items.Add(it);
+            if (r.Sensor != group) { group = r.Sensor; _items.Add(new() { Name = Layout.Shown(group), Head = true }); }
+            var it = new AllData.Item { Name = AllData.Say(r.Label), Tip = AllData.Explain(r.Label, $"{r.Label}, from {Layout.Shown(r.Sensor)}"), Index = i }; it.Set(r); _items.Add(it);
         }
         if (_items.Count == 0) _items.Add(new() { Name = _all.Raw.Count == 0 ? "No data from HWiNFO" : "Nothing matches.", Head = true });
         Mark();

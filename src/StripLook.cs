@@ -44,7 +44,7 @@ public sealed partial class Strip
     readonly Dictionary<string, (double W, long At)> _widest = new();
     double Need(string id, Num n)
     {
-        var (text, unit) = n.Shown; if (text.Any(char.IsLetter)) { _widest.Remove(id); return Measure(text, unit, n.FontSize, !n.IsSoft); }
+        var (text, unit) = n.Shown; if (text.Any(char.IsLetter)) { _widest.Remove(id); return Measure(text, unit, n.FontSize, true); }
         double w = Math.Max(Measure(text, unit, n.FontSize, true), Measure("88", unit, n.FontSize, true)); long now = Environment.TickCount64;
         if (_widest.TryGetValue(id, out var was) && was.W > w && now - was.At < 30_000) return was.W;
         _widest[id] = (w, now); return w;
@@ -55,7 +55,7 @@ public sealed partial class Strip
     {
         var all = new StackPanel(); var why = new List<string>(); var (style, space) = (_style, _space);
         NetHealth H(string w) => new(w, w == "Drops" ? 3 : 0, w == "Spikes" ? 4 : 0, 30, 9);
-        var says = new (string Name, Sample S)[] { ("number", new() { Ping = 9, GamePing = 34, Server = "x", ServerOf = "Game", Played = true }), ("Stable", new() { Ping = 9, ServerOf = "Game", Played = true, NetHealth = H("Stable") }), ("host", new() { Ping = 9, ServerOf = "Game", Played = true, Hosting = true, NetHealth = H("Stable") }), ("loss", new() { Ping = 9, GamePing = 134, Server = "x", ServerOf = "Game", Played = true, GameHealth = H("Drops") }), ("offline", new() { ServerOf = "Game", Played = true, NetHealth = H("Down") }), ("100%", new() { Ping = 9, GamePing = 8, Server = "x", ServerOf = "Game", Played = true }) };
+        var says = new (string Name, Sample S)[] { ("number", new() { Ping = 9, GamePing = 34, Server = "x", ServerOf = "Game", Played = true }), ("Stable", new() { Ping = 9, ServerOf = "Game", Played = true, NetHealth = H("Stable") }), ("spikes", new() { Ping = 9, ServerOf = "Game", Played = true, NetHealth = H("Spikes") }), ("host", new() { Ping = 9, ServerOf = "Game", Played = true, Hosting = true, NetHealth = H("Stable") }), ("loss", new() { Ping = 9, GamePing = 134, Server = "x", ServerOf = "Game", Played = true, GameHealth = H("Drops") }), ("offline", new() { ServerOf = "Game", Played = true, NetHealth = H("Down") }), ("100%", new() { Ping = 9, GamePing = 8, Server = "x", ServerOf = "Game", Played = true }) };
         foreach (var (id, name, _) in Styles) foreach (var (gap, air) in Spaces)
         {
             Look(id, gap); var line = new WrapPanel { Width = 1900 };
@@ -64,7 +64,7 @@ public sealed partial class Strip
                 bool full = what == "100%", light = what == "host"; s.CpuTemp = full ? 101 : 76; s.CpuLoad = full ? 100 : 40; s.GpuTemp = 53; s.GpuLoad = full ? 100 : 88; s.RamUsed = 27; s.RamTotal = 32; s.Fps = full ? 144 : 49; s.InGame = s.PingOn = s.HwinfoOk = true;
                 var strip = new Strip(IntPtr.Zero, false) { Wanted = false }; strip._light = light; strip.Recolor(); strip.Big = big; strip.Update(s, new Verdict(full ? Level.Hot : Level.Good, "", "") { Heat = full ? 2 : 0 }, new List<Raw>()); strip.SetHidden(false); strip.Content = null;
                 line.Children.Add(new Border { Background = new SolidColorBrush(light ? Color.FromRgb(238, 238, 238) : Color.FromRgb(28, 28, 28)), Height = 48, Margin = new Thickness(0, 0, 4, 0), Child = strip._box }); strip.Close();
-                strip._box.UpdateLayout(); foreach (StackPanel b in strip._row.Children) if (b.Visibility == Visibility.Visible) { var (i, it) = strip._items.First(x => x.Value.box == b); double w = Measure(it.value.Shown.Text, it.value.Shown.Unit, it.value.FontSize, !it.value.IsSoft); if (w > b.Width + 0.6 || it.label.Visibility == Visibility.Visible && it.label.RenderTransform == Transform.Identity && Measure(it.label.Text, "", 9.5, false, true) > b.Width + 0.6) why.Add($"cut off: {name}, {air}, {what}, {i}"); }
+                strip._box.UpdateLayout(); foreach (StackPanel b in strip._row.Children) if (b.Visibility == Visibility.Visible) { var (i, it) = strip._items.First(x => x.Value.box == b); double w = Measure(it.value.Shown.Text, it.value.Shown.Unit, it.value.FontSize, true); if (w > b.Width + 0.6 || it.label.Visibility == Visibility.Visible && it.label.RenderTransform == Transform.Identity && Measure(it.label.Text, "", 9.5, false, true) > b.Width + 0.6) why.Add($"cut off: {name}, {air}, {what}, {i}"); }
             }
             System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background); all.Children.Add(new TextBlock { Text = $"{name}, {air}", FontSize = 11, Margin = new Thickness(4, 5, 0, 2) }); all.Children.Add(line);
         }

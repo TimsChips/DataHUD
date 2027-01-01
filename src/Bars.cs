@@ -4,13 +4,25 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows.Automation;
 
 namespace DataHUD;
 
 /// What Windows' taskbars look like: where they are, which monitor they belong to, and where their buttons, weather and clock sit. DataHUD Lite uses this file too.
 public sealed partial class Strips
 {
+    /// Whether Windows has lifted this taskbar into a layer of its own, as it does when Start or Search opens over a full-screen game. No ordinary window gets above it there, not even one that is always on top.
+    /// It is then missing from the list of ordinary windows. Looked at twice, because the list can change while it is read.
+    public static bool Lifted(IntPtr bar) => !Listed(bar) && !Listed(bar);
+    static bool Listed(IntPtr bar) { var h = GetTopWindow(IntPtr.Zero); for (int i = 0; h != IntPtr.Zero && i < 5000; i++) { if (h == bar) return true; h = GetWindow(h, 2); } return h != IntPtr.Zero; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int max); [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint next);
+
+    /// Start, Search or another part of Windows that is open in front, in that same upper layer. Null when there is none.
+    public static (double L, double T, double R, double B)? OpenInFront()
+    {
+        var f = GetForegroundWindow(); var c = new System.Text.StringBuilder(64); GetClassName(f, c, 64);
+        return c.ToString() == "Windows.UI.Core.CoreWindow" && GetWindowRect(f, out var r) ? (r.L, r.T, r.R, r.B) : null;
+    }
+
     static readonly ConcurrentDictionary<IntPtr, int> Edges = new(); // where the clock starts, on taskbars that have no window for it
 
     static readonly Timer LookTimer = new(_ => LookNow(), null, -1, -1);
@@ -55,8 +67,10 @@ public sealed partial class Strips
     /// Waits a moment for that first look, so the numbers don't jump to their place a second later. Never long: Explorer can be busy.
     static void Known() => Looked.Wait(300);
 
+    static int _looking;
     static void LookNow()
     {
+        if (Interlocked.Exchange(ref _looking, 1) == 1) return; // Explorer can take long to answer. The look that waits for it does the next one too, so they never pile up
         try
         {
             long now = Environment.TickCount64;
@@ -68,15 +82,15 @@ public sealed partial class Strips
             else foreach (var b in News.Keys) if (NewsMoved(b)) FindTaken(b);
         }
         catch (Exception) { }
-        finally { Looked.Set(); long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : Settling ? 2000 : News.IsEmpty ? 10000 : 1500, -1); }
+        finally { Looked.Set(); Volatile.Write(ref _looking, 0); long soon = _lookAt - Environment.TickCount64; LookTimer.Change(soon > 0 ? soon : _due ? 50 : Settling ? 2000 : News.IsEmpty ? 10000 : 1500, -1); }
     }
 
     /// The weather and news button and where it was. It gets wider and narrower with every headline, so just this one is asked again and again, which is quick.
-    static readonly ConcurrentDictionary<IntPtr, (AutomationElement Button, System.Windows.Rect At)> News = new();
+    static readonly ConcurrentDictionary<IntPtr, (TaskbarParts.IPart Button, System.Windows.Rect At)> News = new();
     static bool NewsMoved(IntPtr bar)
     {
         if (!News.TryGetValue(bar, out var n)) return false; var before = SetThreadDpiAwarenessContext(new IntPtr(-4));
-        try { return n.Button.Current.BoundingRectangle != n.At; } catch (Exception) { return true; } finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
+        try { return TaskbarParts.Now(n.Button) != n.At; } catch (Exception) { return true; } finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
     }
 
     static readonly ConcurrentDictionary<IntPtr, double> Clocks = new();
@@ -121,7 +135,7 @@ public sealed partial class Strips
 
     /// Reads this taskbar in real pixels, whatever the scale of its monitor, and turns them into the pixels DataHUD's own windows count in.
     /// Without this, monitors with different scales mix up the two, and the numbers end up away from the weather or on top of it.
-    static void Measure(IntPtr bar, Action<AutomationElement, Func<System.Windows.Rect, (double L, double R)>> look)
+    static void Measure(IntPtr bar, Action<IntPtr, Func<System.Windows.Rect, (double L, double R)>> look)
     {
         if (!GetWindowRect(bar, out var mine)) return;
         var before = SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -130,7 +144,7 @@ public sealed partial class Strips
             if (!GetWindowRect(bar, out var real)) return;
             bool tall = Logic.Tall(real.R - real.L, real.B - real.T); // then everything runs from top to bottom
             double Along(double x) => tall ? Logic.Scaled(x, real.T, real.B, mine.T, mine.B) : Logic.Scaled(x, real.L, real.R, mine.L, mine.R);
-            look(AutomationElement.FromHandle(bar), r => tall ? (Along(r.Top), Along(r.Bottom)) : (Along(r.Left), Along(r.Right)));
+            look(bar, r => tall ? (Along(r.Top), Along(r.Bottom)) : (Along(r.Left), Along(r.Right)));
         }
         catch (Exception) { } // only the strip's position depends on it, and an error on this thread would close the app
         finally { if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before); }
@@ -142,18 +156,18 @@ public sealed partial class Strips
     static void FindTaken(IntPtr bar) => Measure(bar, (all, to) =>
     {
         var l = new List<(double L, double R)>(); var tray = new List<(double L, double R)>(); (double L, double R)? weather = null; var note = new List<string>();
-        var found = all.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>().Select(i => (i, r: i.Current.BoundingRectangle, id: i.Current.AutomationId ?? "", kind: i.Current.ClassName ?? "")).Where(x => !x.r.IsEmpty && x.r.Width > 0 && x.r.Height > 0).Select(x => (x.i, x.r, x.id, x.kind, at: to(x.r))).ToList();
+        using var parts = TaskbarParts.Buttons(all); var found = parts.All.Where(x => !x.Box.IsEmpty && x.Box.Width > 0 && x.Box.Height > 0).Select(x => (i: x, r: x.Box, id: x.Id, kind: x.Kind, at: to(x.Box))).ToList();
         bool level = GetWindowRect(bar, out var m) && !Logic.Tall(m.R - m.L, m.B - m.T); double thick = level ? m.B - m.T : m.R - m.L, clock = found.Where(x => x.id == "SystemTrayIcon").Select(x => x.at.L).DefaultIfEmpty(double.MaxValue).Min();
         var news = found.OrderByDescending(x => x.id == "WidgetsButton").FirstOrDefault(x => Logic.IsWeather(x.id, x.kind, clock - x.at.R, thick));
         foreach (var (i, r, id, _, at) in found)
         {
             if (i == news.i)
             {
-                var inside = i.FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(x => x.Current.BoundingRectangle).Where(x => !x.IsEmpty).Select(to).ToList();
-                weather = level ? Logic.Filled(at, inside, thick) : at; News[bar] = (i, r);
+                var inside = TaskbarParts.Inside(i).Where(x => !x.IsEmpty).Select(to).ToList();
+                weather = level ? Logic.Filled(at, inside, thick) : at; News[bar] = (parts.Keep(i), r);
                 note.Add($"weather {at.L:0} to {at.R:0}{(id == "WidgetsButton" ? "" : " (" + id + ")")}, inside: {string.Join(", ", inside.Select(x => $"{x.L:0} to {x.R:0}"))}");
             }
-            if (id == "SystemTrayIcon") { tray.Add(at); note.Add($"icon {at.L:0} to {at.R:0}{(i.Current.IsOffscreen ? ", not visible" : "")}"); } else l.Add(at);
+            if (id == "SystemTrayIcon") { tray.Add(at); note.Add($"icon {at.L:0} to {at.R:0}{(i.Unseen ? ", not visible" : "")}"); } else l.Add(at);
         }
         l.AddRange(tray.Where(t => weather is not { } w || t.R > w.R)); // icons left of the weather are ones nobody sees
         if (weather is { } known) Widgets[bar] = known; else { Widgets.TryRemove(bar, out _); News.TryRemove(bar, out _); } Buttons[bar] = l;
@@ -165,7 +179,7 @@ public sealed partial class Strips
     static void FindEdge(IntPtr bar) => Measure(bar, (all, to) =>
     {
         double left = double.MaxValue;
-        foreach (AutomationElement i in all.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayIcon"))) { var r = i.Current.BoundingRectangle; if (!r.IsEmpty) left = Math.Min(left, to(r).L); }
+        using var parts = TaskbarParts.TrayIcons(all); foreach (var r in parts.All.Select(x => x.Box)) { if (!r.IsEmpty) left = Math.Min(left, to(r).L); }
         // Left of the main monitor the numbers are negative, and cutting them off would end right of the clock's edge.
         if (left < double.MaxValue) Edges[bar] = (int)Math.Floor(left); else Edges.TryRemove(bar, out int _);
     });

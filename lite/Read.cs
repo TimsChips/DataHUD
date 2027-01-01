@@ -14,7 +14,7 @@ namespace DataHUD;
 sealed class Reader
 {
     readonly string _map; readonly double _baseMhz; readonly Gpu _gpu = new();
-    readonly IntPtr _query, _util, _perf;
+    readonly IntPtr _query, _util, _perf; readonly ClockSpeed _clock = new();
     long[] _idle = new long[0], _busy = new long[0];
     /// HWiNFO64 is open and sharing.
     public bool Sharing { get; private set; } readonly OwnSensors _own = new();
@@ -38,7 +38,7 @@ sealed class Reader
         if (Perf.PdhCollectQueryData(_query) == 0)
         {
             s.CpuLoad = Perf.Value(_util) is { } u ? Math.Clamp(u, 0, 100) : null;
-            s.CpuClock = _baseMhz > 0 ? Perf.Value(_perf) * _baseMhz / 100_000 : null;
+            s.CpuClock = _baseMhz > 0 ? _clock.Next(Perf.Value(_perf)) * _baseMhz / 100_000 : null;
         }
         s.CpuCoreMax = Cores();
         var m = new Memory { Size = (uint)Marshal.SizeOf<Memory>() };

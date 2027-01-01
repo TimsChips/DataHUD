@@ -11,7 +11,6 @@ using Button = System.Windows.Controls.Button;
 namespace DataHUD;
 
 /// Quiet shortcuts to the place in Windows where something can be changed. DataHUD only opens it and changes nothing itself.
-/// The right-click menu can switch all of them off.
 public sealed partial class Panel
 {
     sealed record WindowsPage(string Tip, string Open, string With = "");
@@ -26,20 +25,13 @@ public sealed partial class Panel
         ["Game Mode"] = new("Opens Game Mode in Windows Settings.", "ms-settings:gaming-gamemode"), ["GPU Scheduling"] = new("Opens Graphics in Windows Settings.", "ms-settings:display-advancedgraphics"), ["Restart Needed"] = new("Opens Windows Update in Windows Settings.", "ms-settings:windowsupdate")
     };
 
-    readonly List<WeakReference<Button>> _links = new(); bool _linksOn = true;
-    public bool LinksOn
-    {
-        get => _linksOn;
-        set { _linksOn = value; _links.RemoveAll(w => !w.TryGetTarget(out _)); foreach (var w in _links) if (w.TryGetTarget(out var b)) b.Visibility = value ? Visibility.Visible : Visibility.Hidden; }
-    }
-
     /// A small arrow for a row, or a word for the title row of a card.
     Button Link(string place, string? word = null) => Link(Places[place], word);
     Button Link(WindowsPage p, string? word = null, Action? open = null)
     {
-        var b = new Button { Content = word ?? "\uE8A7", FontSize = word == null ? 10 : 11, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = word == null ? new Thickness(5, 3, 5, 3) : new Thickness(7, 2, 7, 3), Margin = word == null ? new Thickness(4, -3, -6, -3) : new Thickness(8, -3, -7, -3), HorizontalAlignment = System.Windows.HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = p.Tip, Visibility = _linksOn ? Visibility.Visible : Visibility.Hidden };
+        var b = new Button { Content = word ?? "\uE8A7", FontSize = word == null ? 10 : 11, Foreground = Dim, Background = System.Windows.Media.Brushes.Transparent, Padding = word == null ? new Thickness(5, 3, 5, 3) : new Thickness(7, 2, 7, 3), Margin = word == null ? new Thickness(4, -3, -6, -3) : new Thickness(8, -3, -7, -3), HorizontalAlignment = System.Windows.HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = p.Tip };
         if (word == null) b.FontFamily = _customize.FontFamily; System.Windows.Automation.AutomationProperties.SetName(b, p.Tip);
-        b.MouseEnter += (_, _) => b.Background = Raised; b.MouseLeave += (_, _) => b.Background = System.Windows.Media.Brushes.Transparent; b.Click += (_, _) => { if (open != null) open(); else Go(p); }; _links.Add(new(b)); return b;
+        b.MouseEnter += (_, _) => b.Background = Raised; b.MouseLeave += (_, _) => b.Background = System.Windows.Media.Brushes.Transparent; b.Click += (_, _) => { if (open != null) open(); else Go(p); }; return b;
     }
 
     /// Opens Event Viewer on the errors of one service.
@@ -79,15 +71,7 @@ public sealed partial class Panel
         System.Windows.Forms.ToolStripMenuItem In(System.Windows.Forms.ToolStripItemCollection c, string t) => c.OfType<System.Windows.Forms.ToolStripMenuItem>().First(x => x.Text!.StartsWith(t, StringComparison.Ordinal));
         _dot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Right) { RoutedEvent = System.Windows.Input.Mouse.MouseUpEvent });
         say.Add($"right-click opened the menu: {_menu?.Visible}, panel held open: {MenuOpen}");
-        var set = In(_menu!.Items, "Settings"); set.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var hot = In(set.DropDownItems, "Overheating"); bool was = hot.Checked; Click(hot);
-        say.Add($"option changed: {hot.Checked != was}, menu still open: {set.DropDown.Visible && _menu.Visible}"); Click(hot); say.Add($"changed back: {hot.Checked == was}");
-        var where2 = In(_menu.Items, "Where the Panel Opens"); where2.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); foreach (var t in new[] { "Left", "By", "Right" }) { Click(In(where2.DropDownItems, t)); say.Add($"opens {t}: ticked {In(where2.DropDownItems, t).Checked}, page shows {_opens.Children.OfType<Button>().Single(b => b.Background == Theme.Button).Content}, saved as {Opens ?? "standard"}, list still open: {where2.DropDown.Visible}"); } where2.HideDropDown();
-        var nums = In(_menu.Items, "Taskbar Settings"); nums.ShowDropDown(); System.Windows.Forms.Application.DoEvents();
-        string Ticks() => string.Join(" | ", nums.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(i => i.Enabled).Select(i => (i.Checked ? "[x] " : "[ ] ") + i.Text)) + $"; strips shown {Application.Current.Windows.OfType<Strip>().Count(s => s.IsVisible)}";
-        using (var b = new System.Drawing.Bitmap(nums.DropDown.Width, nums.DropDown.Height)) { nums.DropDown.DrawToBitmap(b, new(0, 0, b.Width, b.Height)); b.Save(file + ".png"); }
-        var where = nums.DropDownItems.OfType<System.Windows.Forms.ToolStripItem>().TakeWhile(i => i is not System.Windows.Forms.ToolStripSeparator).Where(i => i.Enabled && i.Text != "Missing a Monitor?").ToList();
-        say.Add("monitors: " + Ticks()); foreach (var i in where.Concat(where).Append(where[0]).Append(In(nums.DropDownItems, "Bring"))) { Click(i); say.Add($"clicked {i.Text}: {Ticks()}, menu still open: {nums.DropDown.Visible}"); }
-        nums.HideDropDown();
+        say.Add("menu: " + string.Join(" | ", _menu!.Items.OfType<System.Windows.Forms.ToolStripItem>().Select(i => i.Text == "" ? "-" : i.Text)));
         var win = In(_menu.Items, "Extra Windows"); win.ShowDropDown(); System.Windows.Forms.Application.DoEvents(); var only = In(win.DropDownItems, "Open Only"); Click(only); say.Add($"only in games ticked: {only.Checked}, list still open: {win.DropDown.Visible}"); int n = Every.Count(p => p.Own && p.IsVisible);
         Click(In(win.DropDownItems, "Heat")); var w = Every.Last(p => p.Own && p.IsVisible); say.Add($"window from the menu: {Every.Count(p => p.Own && p.IsVisible) - n}, {w.Title}, for games {w.InGames}, menu closed: {!_menu.Visible}");
         w._when.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); System.Windows.Forms.Application.DoEvents(); Click(_menu.Items[0]); say.Add($"changed in its header: for games {w.InGames}, {w._when.Content}");

@@ -72,6 +72,8 @@ public sealed class Layout
     public static string ReadingId(uint type, string label, string sensor) => $"+{type}|{label}|{sensor}";
 
     /// The part of a sensor's name that tells two alike readings apart: "C:" for a drive, else the device.
+    /// A device's name as people see it. HWiNFO64 puts a drive's serial number behind its model, and that doesn't belong in a picture or a stream. Ids keep the whole name, or readings people added would be lost.
+    public static string Shown(string sensor) => sensor.StartsWith("S.M.A.R.T.", StringComparison.Ordinal) || sensor.StartsWith("Drive:", StringComparison.Ordinal) ? System.Text.RegularExpressions.Regex.Replace(sensor, @"\s*\([^()]*\)", "") : sensor;
     public static string ShortSensor(string sensor)
     {
         if (sensor.EndsWith(":]", StringComparison.Ordinal) && sensor.LastIndexOf('[') is >= 0 and var b) return sensor[(b + 1)..^1];

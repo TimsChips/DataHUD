@@ -20,7 +20,8 @@ sealed class Settings
         try
         {
             if (!File.Exists(_file)) return;
-            foreach (var line in File.ReadAllLines(_file))
+            string[] lines; for (int i = 0; ; i++) try { lines = File.ReadAllLines(_file); break; } catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 5) { System.Threading.Thread.Sleep(200); } // in use, for example by a backup: fresh settings would be saved over it
+            foreach (var line in lines)
             {
                 int i = line.LastIndexOf('='); if (i < 1) continue; string name = line.Substring(0, i), v = line.Substring(i + 1).Trim(); bool on = v == "1";
                 switch (name)

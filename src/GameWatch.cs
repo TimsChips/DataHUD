@@ -37,6 +37,20 @@ public sealed class GameWatch
         }, IntPtr.Zero);
         return found ? true : unsure ? null : false;
     }
+    /// Where its window is, in screen pixels, or null while it is minimized or can't be found.
+    public static System.Drawing.Rectangle? WindowOf(string app)
+    {
+        System.Drawing.Rectangle? at = null;
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || IsIconic(h) || !GetWindowRect(h, out var r) || r.R - r.L < 200 || r.B - r.T < 200) return true; GetWindowThreadProcessId(h, out uint pid);
+            if (AppMonitor.PathOf((int)pid) is { } file && Path.GetFileNameWithoutExtension(file).Equals(app, StringComparison.OrdinalIgnoreCase)) at = System.Drawing.Rectangle.FromLTRB(r.L, r.T, r.R, r.B); return at == null;
+        }, IntPtr.Zero);
+        return at;
+    }
+    struct Box4 { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box4 r);
     delegate bool Each(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);

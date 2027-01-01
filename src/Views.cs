@@ -19,7 +19,7 @@ public sealed partial class Panel
     public event Action<View>? ViewChosen;
     static readonly Dictionary<View, string> ViewTips = new()
     {
-        [View.Glance] = "The few numbers that matter, in everyday words.", [View.Look] = "All the tabs, with friendly names.",
+        [View.Glance] = "The few numbers that matter, in everyday words.", [View.Look] = "Everything that matters, with friendly names.",
         [View.Inspect] = "What Windows, the CPU, graphics card, memory, drives and network are really doing, with the technical names. Point at anything to see what it means."
     };
     readonly Dictionary<View, Button> _views = new();
@@ -28,7 +28,7 @@ public sealed partial class Panel
     /// Sits at the bottom, so it stays under the pointer when the panel changes height.
     UIElement BuildViews()
     {
-        var g = new UniformGrid { Rows = 1, Width = 232 };
+        var g = new UniformGrid { Rows = 1, Width = 186 };
         foreach (var v in Enum.GetValues<View>())
         {
             var b = _views[v] = new Button { Content = v.ToString(), FontSize = 11.5, Padding = new Thickness(4, 3, 4, 4), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = ViewTips[v] };
@@ -43,8 +43,8 @@ public sealed partial class Panel
         Border Box(UIElement child, HorizontalAlignment side) => new() { Child = child, Background = CardBack, CornerRadius = new CornerRadius(8), Padding = new Thickness(2), HorizontalAlignment = side };
         _reachBox = Box(far, HorizontalAlignment.Right);
         // Placed from the right, where the panel stays put, so these buttons don't move when Inspect makes it wider.
-        var views = Box(g, HorizontalAlignment.Right); views.Margin = new Thickness(0, 0, Inner - 236, 0);
-        return new Grid { Margin = new Thickness(0, 2, 0, 6), Children = { views, _reachBox } };
+        var views = Box(g, HorizontalAlignment.Right); views.Margin = new Thickness(0, 0, Inner - 190, 0);
+        return new Grid { Margin = new Thickness(0, 2, 0, 6), Children = { views, BuildWay(), _reachBox } };
     }
 
     // ---- how far back the charts go ----
@@ -66,15 +66,15 @@ public sealed partial class Panel
         _seenHistory = Reach.Cut(_all); Redraw(); UpdateHeat(_seenHistory[^1], _seenHistory);
     }
     void Redraw() { DrawCharts(_seenHistory); DrawGraphs(); FillExtras(); if (_seenHistory.Count > 0) ShowViews(_seenHistory[^1], _seenHistory); }
-    bool HasCharts => !Customizing && (Shown is 0 or 1 or 2 or 6 || Showing == View.Inspect && _deepTab < DeepProcs);
+    bool HasCharts => !Customizing && (Scrolling || Shown is 0 or 1 or 2 or 6 || Showing == View.Inspect && _deepTab < DeepProcs);
 
     public void ChooseView(View v) { if (v == Showing && !_switching) return; Morph(v); ViewChosen?.Invoke(v); }
-    void LightViews(View v) { foreach (var (k, b) in _views) { b.Foreground = k == v ? Text : Dim; b.Background = k == v ? Raised : System.Windows.Media.Brushes.Transparent; } }
+    void LightViews(View v) { TellWay(v); foreach (var (k, b) in _views) { b.Foreground = k == v ? Text : Dim; b.Background = k == v ? Raised : System.Windows.Media.Brushes.Transparent; } }
     public void SetView(View v)
     {
         if (_card != null) EditCard(null);
         if (v == View.Inspect && Showing != v) { _lookTab = Tab; _deepTab = _deepNext ?? DeepFrom[Tab]; } else if (Showing == View.Inspect && v != Showing) Tab = _lookTab;
-        if (v != Showing) _editor.MinHeight = 0;
+        if (Scrolls && v != Showing) Follow(v);
         Showing = v; CameFrom(v == View.Inspect && _deepNext != null ? _lookTab : -1); _deepNext = null; Wake(); LightViews(v);
         ShowSection();
         foreach (var f in Flows) f.Editing = f.Editing; // shows and hides the cards
@@ -108,7 +108,7 @@ public sealed partial class Panel
         string F(double? v, string f = "0") => v?.ToString(f) ?? "–";
         Say("Processor", F(H(s.CpuTemp)), s.CpuTemp == null ? "" : Degrees.Unit, Logic.HeatWord(Lately(x => x.CpuTemp), Logic.CpuWarm, Logic.CpuHot));
         Say("Graphics Card", F(H(s.GpuTemp)), s.GpuTemp == null ? "" : Degrees.Unit, Logic.HeatWord(Lately(x => x.GpuTemp), Logic.GpuWarm, Logic.GpuHot));
-        Say("Game", F(s.Fps), s.Fps == null ? "" : "FPS", Logic.FpsWord(s.Fps, s.FpsLow));
+        Say("Game", F(s.Fps), s.Fps == null ? "" : "FPS", Logic.FpsWord(s.Fps, s.FpsLow, Logic.NoFpsRead(s)));
         Say("Memory", F(s.RamUsed / s.RamTotal * 100), "% Full", Logic.RamWord(s.RamUsed / s.RamTotal, Logic.Tight(s)));
         Say("Internet", F(s.Ping), s.Ping == null ? "" : "ms", s.PingOn ? Logic.PingWord(s.Ping, s.NetHealth?.Word ?? "") : ("Not Measured", Level.Good));
         var (name, use) = _plainTiles["Busiest App"]; name.FontSize = 20; name.Margin = new Thickness(0, 5, 0, 5); name.Set(s.App ?? "–"); use.Text = s.App == null ? "" : $"{s.AppCpu:0}% of the Processor"; use.Foreground = Dim;
@@ -131,6 +131,6 @@ public sealed partial class Panel
     {
         if (!IsVisible) return;
         if (Showing == View.Glance) ShowGlance(s, h);
-        ShowInspect(s, h);
+        ShowInspect(s, h); ShowPage(s, h);
     }
 }

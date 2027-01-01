@@ -9,10 +9,13 @@ namespace DataHUD;
 /// Finds and starts HWiNFO64, which CPU temperature, FPS and most sensors come from.
 public static class Hwinfo
 {
-    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp, New, Leftover }
+    public enum State { Fine, NotSharing, Closed, Missing, NoCpuTemp, New, Leftover, OwnStopped, OwnNoTemp } // the last two: not about HWiNFO64 at all, see Panel.CheckHelp
     public const string Page = "https://www.hwinfo.com/download/";
 
     public static bool Running { get { var all = Process.GetProcessesByName("HWiNFO64"); foreach (var p in all) p.Dispose(); return all.Length > 0; } }
+
+    /// How long it has been open, or null when it isn't or Windows doesn't say.
+    public static TimeSpan? Ran { get { TimeSpan? most = null; foreach (var p in Process.GetProcessesByName("HWiNFO64")) using (p) try { var t = DateTime.Now - p.StartTime; if (most == null || t > most) most = t; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { } return most; } }
 
     public static string? Find()
     {

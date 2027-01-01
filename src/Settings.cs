@@ -40,13 +40,13 @@ public sealed class Settings
     public int? Opacity { get; set; } // of the panel, in percent; null is solid
     public bool? Fahrenheit { get; set; } // Celsius until someone picks
     public bool AlertHot { get; set; } = true; // a Windows notification when something overheats
-    public bool FpsAlways { get; set; } // keep FPS on the taskbar while nothing draws frames
+    public bool FpsAlways { get; set; } // not used anymore, FPS shows only in games. Kept, so an older version still finds it
     public bool CheckUpdates { get; set; } = true; // look for newer versions at start and once a day
     public string? SkipVersion { get; set; } // of HWiNFO64
     public string? SkipStats { get; set; } // of DataHUD
     public bool Ping { get; set; } = true;
     public bool GroupApps { get; set; } = true; // one row per app in the process lists
-    public bool Links { get; set; } = true; // shortcuts to Windows' own settings
+    public bool Links { get; set; } = true; // not used anymore, the links always show. Kept, so an older version still finds it
     public string? SensorTest { get; set; } // the comparison with HWiNFO64, see SensorTest.cs; null is not asked yet
     public bool GameHistory { get; set; } = true; // save the numbers of each game
     public List<string>? NeverSave { get; set; } // games left out of it; null is none
@@ -54,7 +54,12 @@ public sealed class Settings
     public List<Bios.Start>? Starts { get; set; } // how long the motherboard took at the last few starts, see Bios.cs
     public List<string>? Readings { get; set; } // which ones this PC has given, see Given.cs; null until that is known
     public bool Blur { get; set; }
+    public bool OldTabs { get; set; } // the panel with tabs instead of the one page
+    public bool CardsCarried { get; set; } // cards hidden on the tabs were switched off on the page too. Only once, so turning them on again lasts
+    public List<string>? GameBarHelp { get; set; } // which notes about Game Bar were seen, see GameHelp.cs; null is none
+    public DateTime? TourDay { get; set; } // when the tour was last taken; the sharing question waits for another day. null is never
     public List<Pinned>? Windows { get; set; } // left open; null is none
+    public WidgetSets? Widgets { get; set; } // null is none
     /// What a newer version added stays in the file when an older one is run for a while.
     [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Other { get; set; }
     string _file = "";
@@ -64,14 +69,14 @@ public sealed class Settings
         var s = Read(file);
         if (s != null) try { System.IO.File.Copy(file, file + ".bak", true); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
         s ??= Read(file + ".bak") ?? new(); s._file = file; // a damaged file falls back to the one from the last good start
-        s.Layout?.Mend(); s.Windows?.RemoveAll(w => w is not { View: not null }); if (s.HeatLevels != null) foreach (var k in s.HeatLevels.Where(l => l.Value == null).Select(l => l.Key).ToList()) s.HeatLevels.Remove(k);
+        s.Layout?.Mend(); s.Windows?.RemoveAll(w => w is not { View: not null }); s.Widgets?.Mend(); if (s.HeatLevels != null) foreach (var k in s.HeatLevels.Where(l => l.Value == null).Select(l => l.Key).ToList()) s.HeatLevels.Remove(k);
         return s;
     }
     static Settings? Read(string file)
     {
         try
         {
-            string text = System.IO.File.ReadAllText(file);
+            string text; for (int i = 0; ; i++) try { text = System.IO.File.ReadAllText(file); break; } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException && i < 5 && System.IO.File.Exists(file)) { System.Threading.Thread.Sleep(200); } // in use, for example by a backup: an older copy or fresh settings would be saved over it
             try { return System.Text.Json.JsonSerializer.Deserialize<Settings>(text); } catch (System.Text.Json.JsonException) { return OneByOne(text); }
         }
         catch (Exception e) when (e is System.IO.IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }

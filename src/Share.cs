@@ -30,7 +30,7 @@ public static class Share
     public const string MoreTitle = "A Small Change to Sharing", More = "Reports now also say whether DataHUD or HWiNFO64 measured the numbers, and include average FPS from HWiNFO64.";
     public const string CardTitle = "Can I get some test data real quick? :3 – Tims Chips", Card = "I'm trying to lock down accurate benchmarks and session averages. Sends your game stats and PC parts now and then until you turn it off, never your name or files.";
     public static string About(bool full) => "At most once a day, never while you play or something fills the screen, nor within five minutes after, over a secure connection, to a small inbox Justin (Tims Chips) runs on Cloudflare:\n\n• Games on DataHUD's list: play time, ping and how it was found, FPS, steady or capped FPS, window size, GPU load" + (full ? ", and whether DataHUD's own sensors or HWiNFO64 measured the FPS" : "") + ". Any other game is only \"other game\", with its play time and ping\n• Sensor test results\n• The models of your processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its sensors, and the date" + (full ? "\n• Where temperature and FPS came from: DataHUD's own sensors, HWiNFO64 or both" : "") + "\n\n"
-        + "Never your name, your files or the names of other programs. The inbox doesn't read or save your IP address, though Cloudflare sees it on the way, like any website. Reports are deleted after " + KeptFor + ".\n\nTo stop: right-click the numbers, Settings, Share Results. That also deletes what wasn't sent yet.\n\n";
+        + "Never your name, your files or the names of other programs. The inbox doesn't read or save your IP address, though Cloudflare sees it on the way, like any website. Reports are deleted after " + KeptFor + ".\n\nTo stop: right-click the numbers, Settings, App, Share Results. That also deletes what wasn't sent yet.\n\n";
     public static Report Example()
     {
         var games = new[] { new PingGame { App = "valheim", Seconds = 5400, Found = new() { ["log"] = 5100, ["none"] = 300 }, Said = new() { ["number"] = 5100 }, Pings = new() { [35] = 100, [41] = 2000, [60] = 60 }, Sent = 2160, Lost = 11, Moves = 1 }, new PingGame { App = "", Seconds = 1800, Found = new() { ["none"] = 1800 }, Said = new() { ["Stable"] = 1800 } } }; var day = DateTime.Today;
@@ -111,10 +111,10 @@ public sealed partial class Panel
     /// The first time a panel is open, in its own window too, when nothing else has something to say. Looked at every second, so it also comes after a message, a test or a game. Never over a game.
     void OfferSharing()
     {
-        if (_askedShare || _shared is not { } p || !(p.ShouldAsk || p.ShouldTell) || !IsVisible || _updating || Customizing || Sensors.Check != null || _new.Visibility == Visibility.Visible || (InGame ?? Strip.GameInFront)()) return; if (p.ShouldAsk) AskSharing(); else TellMore();
+        if (_askedShare || _shared is not { } p || !(p.ShouldAsk || p.ShouldTell) || !IsVisible || _updating || Customizing || InSettings || InTour || ToursToday || HelpNote.Open || Sensors.Check != null || _new.Visibility == Visibility.Visible || (InGame ?? Strip.GameInFront)()) return; if (p.ShouldAsk) AskSharing(); else TellMore();
         // A panel that was only open for a moment doesn't count as having seen it.
         var seen = new System.Windows.Threading.DispatcherTimer { Interval = Seeing }; seen.Tick += Seen; seen.Start();
-        void Seen(object? o, EventArgs e) { seen.Stop(); if (!_noteOpen) return; if (IsVisible) IsVisibleChanged += Shut; else { _noteOpen = _askedShare = false; _new.Visibility = Visibility.Collapsed; } }
+        void Seen(object? o, EventArgs e) { seen.Stop(); if (!_noteOpen) return; if (IsVisible) { p.Seen(); IsVisibleChanged += Shut; } else { _noteOpen = _askedShare = false; _new.Visibility = Visibility.Collapsed; } }
         void Shut(object o, DependencyPropertyChangedEventArgs e) { if (IsVisible) return; IsVisibleChanged -= Shut; if (!_noteOpen) return; _noteOpen = _askedShare = false; _new.Visibility = Visibility.Collapsed; if (p.Sharing) p.StayAsIs(); else p.Closed(); }
     }
     /// Both answers look the same, and neither is chosen beforehand.

@@ -142,7 +142,7 @@ public sealed class LimitMap : FrameworkElement
 
     protected override void OnRender(DrawingContext d)
     {
-        double l = 26, t = 4, w = ActualWidth - l - 6, h = ActualHeight - t - 28; if (w < 20) return;
+        double l = 26, t = 4, w = ActualWidth - l - 6, h = ActualHeight - t - 28; if (w < 20) return; var seen = Reach.Cut(_h); // cut again: in the first minutes _h is the whole history itself, which goes on growing, and each second of it is a dot
         double X(double v) => l + v / 100 * w; double Y(double v) => t + h - v / 100 * h;
         void Say(string s, double x, double y, double align, Brush? b = null)
         {
@@ -159,10 +159,10 @@ public sealed class LimitMap : FrameworkElement
         void Plate(Rect r) { d.PushOpacity(0.8); d.DrawRoundedRectangle(Theme.Card, null, r, 3, 3); d.Pop(); }
         Plate(new Rect(X(27) - 3, Y(95) - 7, 62, 14)); Say("CPU limited", X(27), Y(95), 0, Theme.Cpu);
         d.PushTransform(new RotateTransform(-90, X(96.5), Y(50))); Plate(new Rect(X(96.5) - 32, Y(50) - 7, 64, 14)); Say("GPU limited", X(96.5), Y(50), 0.5, Theme.Gpu); d.Pop();
-        if (_h.LastOrDefault(s => s.GpuLoad != null && s.CpuCoreMax != null) is { } now) d.DrawEllipse(Theme.Text, new Pen(Theme.Card, 2), new Point(X(now.GpuLoad!.Value), Y(now.CpuCoreMax!.Value)), 4.5, 4.5);
+        if (seen.LastOrDefault(s => s.GpuLoad != null && s.CpuCoreMax != null) is { } now) d.DrawEllipse(Theme.Text, new Pen(Theme.Card, 2), new Point(X(now.GpuLoad!.Value), Y(now.CpuCoreMax!.Value)), 4.5, 4.5);
         void Dots()
         {
-            var last = _h.Where((_, i) => (_h.Count - 1 - i) % Reach.Step == 0).Where(s => s.GpuLoad != null && s.CpuCoreMax != null).ToList(); if (last.Count == 0) return;
+            var last = seen.Where((_, i) => (seen.Count - 1 - i) % Reach.Step == 0).Where(s => s.GpuLoad != null && s.CpuCoreMax != null).ToList(); if (last.Count == 0) return;
             for (int i = 0; i < last.Count; i++) { d.PushOpacity(0.08 + 0.5 * i / last.Count); d.DrawEllipse(Theme.Accent, null, new Point(X(last[i].GpuLoad!.Value), Y(last[i].CpuCoreMax!.Value)), 1.8, 1.8); d.Pop(); }
         }
     }

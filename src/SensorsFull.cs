@@ -72,6 +72,6 @@ public sealed partial class Panel
     {
         if (_updating) return; _updating = true; int code = await SensorSetup.Ask("remove"); _updating = false;
         if (code == SensorSetup.Done && Sensors.Check != null) { Sensors.Check = null; SetTest("no"); } // nothing left to compare
-        Say(code == SensorSetup.Done ? "DataHUD Sensors is Removed" : "DataHUD Sensors is Still Here", code == SensorSetup.Done ? "You can add it again in the right-click menu, under Settings." : code == SensorSetup.NoPermission ? "Windows needs your permission first." : "It couldn't be removed. Restart the PC and try again.");
+        Say(code == SensorSetup.Done ? "DataHUD Sensors is Removed" : "DataHUD Sensors is Still Here", code == SensorSetup.Done ? "You can add it again in Settings, App, Sensors." : code == SensorSetup.NoPermission ? "Windows needs your permission first." : "It couldn't be removed. Restart the PC and try again.");
     }
 }

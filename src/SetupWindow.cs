@@ -23,6 +23,7 @@ public sealed class SetupWindow : Window
     readonly StackPanel _body = new() { Margin = new Thickness(0, 18, 0, 0) }, _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
     /// Runs after the window is gone, as the last thing the program does.
     public Action? CleanUp;
+    bool _first; // nothing of DataHUD was here before, so its last page offers the tour
     readonly bool _fresh = !Hwinfo.Installed; // HWiNFO64 wasn't there when Setup opened
     readonly System.Windows.Threading.DispatcherTimer _look = new() { Interval = TimeSpan.FromSeconds(2) };
     bool _busy; System.Threading.Tasks.Task<Updates.Found>? _newest; // looked up while the first page shows
@@ -82,16 +83,19 @@ public sealed class SetupWindow : Window
     void Welcome()
     {
         bool again = _it.Installed, have = Hwinfo.Installed, ready = have && HwinfoSetup.Ready();
-        if (have) _newest = Updates.Check();
+        _first = !again && !_it.Lite.Installed && !File.Exists(Path.Combine(_data, "settings.json")); if (have) _newest = Updates.Check();
         Page(again ? "Update DataHUD" : "Install DataHUD", again ? "Your settings and game history stay as they are." : "CPU and GPU temperature, FPS and more, right on your taskbar.");
         _body.Children.Add(Card(
             Row(Chart, "DataHUD", again ? "Replaces the copy you have with this one." : "Installed just for you, no administrator rights needed. It starts with Windows.").row,
             SensorSetup.Here ? Row(Chip, "DataHUD Sensors", "Already installed, so it's left alone.").row : !have ? Row(Chip, "CPU Temperature and FPS", "Windows doesn't share these. Setup offers to turn them on after this step.").row : Row(Chip, "HWiNFO64", ready ? "Already installed and set up, so it's left alone." : have ? "Already installed. Setup turns on sharing, so DataHUD can read your sensors, and starts it minimized. Windows will ask for permission." : "A free app from another maker that reads your sensors. Setup offers to install it after this step.").row,
-            Row(Quiet, "Runs in the Background", have && !SensorSetup.Here ? "HWiNFO64 needs to stay running, but you'll only see a small icon by the clock." : "It only reads your PC, and you can remove it anytime.").row));
+            Row(Quiet, "Runs in the Background", have && !SensorSetup.Here ? "HWiNFO64 needs to stay running, but you'll only see a small icon by the clock." : Little).row));
         if (_it.Lite.Installed) _body.Children.Add(Note("DataHUD takes the place of DataHUD Lite. Its settings stay, and you can switch back from the menu."));
         if (!again) _body.Children.Add(Where());
         Add("Cancel", Close).IsCancel = true; Add(again ? "Update" : "Install", () => _ = Install(have, ready), true);
     }
+
+    /// True for someone who has nothing yet and for someone with DataHUD Sensors. What a later page installs, it says itself.
+    static string Little => "It reads your PC and changes very little on it. You can remove DataHUD anytime in Windows Settings, Installed Apps." + (SensorSetup.Here ? " PawnIO, the driver its sensors read with, then stays, because other programs may use it." : "");
 
     /// Where it goes, small, with a link to pick another folder. Most people never need it.
     UIElement Where()
@@ -132,7 +136,7 @@ public sealed class SetupWindow : Window
         Page(wrong == null ? "One More Step" : "That Didn't Work", wrong ?? "DataHUD is installed. Now turn on CPU temperature and FPS.");
         _body.Children.Add(Card(Row(Chip, "DataHUD Sensors", "A small helper that reads CPU temperature, power and FPS. It is new and has been tried on few PCs. Setup checks that it's really from DataHUD.").row,
             Row(Quiet, "Only While You Use DataHUD", "It has no window, doesn't use the internet and stops when DataHUD closes.").row,
-            Row("\uE8D7", "Choose Yes Once", "Windows asks for permission to install it, and PawnIO, the driver it reads with.").row));
+            Row("\uE8D7", "Choose Yes Once", "Windows asks for permission to install it, and PawnIO, the driver it reads with. That adds a Windows service and the driver. If you remove DataHUD later, the driver stays.").row));
         Add("Later", Close); Add("Use HWiNFO64 Instead", () => Offer()); Add("Turn On", () => _ = GetSensors(), true);
     }
     async Task GetSensors()
@@ -204,12 +208,13 @@ public sealed class SetupWindow : Window
         if (code == HwinfoSetup.Done)
         {
             Page("All Set", "DataHUD is running.");
-            _body.Children.Add(Card(Row("\uE8B0", "Click the Numbers", "They're on your taskbar, next to the clock. Clicking them opens the full panel.").row, Row("\uE713", "Right-Click for Options", "Hide the numbers, set heat levels, check for updates and more.").row,
+            _body.Children.Add(Card(Row("\uE8B0", "Click the Numbers", "They're on your taskbar, next to the clock. Clicking them opens the full panel.").row, Row("\uE713", "Right-Click for Options", "Hide the numbers, or open Settings for everything else.").row,
                 SensorSetup.Here ? Row(Chip, "Nothing Else to Do", "CPU temperature and FPS show up in a few seconds.").row : Row(Chip, "Leave HWiNFO64 Running", "It sits by the clock and reads your sensors for DataHUD. You never need to open it.").row));
             CheckBox Tick(string text, bool on, double above) => new() { Content = Panel.T(text, 13, Panel.Text), IsChecked = on, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(2, above, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            var button = Tick("Show an icon on the taskbar, like other apps have", Settings.Load(System.IO.Path.Combine(_data, "settings.json")).TaskbarApp, 12); button.ToolTip = "Click it to open or close DataHUD. To change it later, right-click the numbers.";
+            var button = Tick("Show an icon on the taskbar, like other apps have", Settings.Load(System.IO.Path.Combine(_data, "settings.json")).TaskbarApp, 12); button.ToolTip = "Click it to open or close DataHUD. To change it later, right-click the numbers and choose Settings, App.";
             button.Click += (_, _) => _it.AskIcon(button.IsChecked == true); _body.Children.Add(button);
-            var icon = Tick("Put a shortcut on my desktop", _it.Desktop, 8); icon.Click += (_, _) => _it.Desktop = icon.IsChecked == true; _body.Children.Add(icon);
+            var icon = Tick("Put a shortcut on my desktop", _it.Desktop, 8); icon.Click += (_, _) => _it.Desktop = icon.IsChecked == true; _body.Children.Add(icon); _body.Children.Add(Calm());
+            if (_first) { Button go = null!; go = Add("Take a Quick Tour", async () => { go.IsEnabled = false; await TourCall.Ask(); Close(); }); go.ToolTip = "Three short steps on your own taskbar. You can undo everything."; }
             Add("Done", Close, true); return;
         }
         Page("Almost There", "DataHUD is installed, but HWiNFO64 isn't set up. CPU temperature and FPS stay blank until it is.");
@@ -219,6 +224,18 @@ public sealed class SetupWindow : Window
             HwinfoSetup.NotInstalled => "It isn't installed yet.", _ => "Something went wrong while setting it up."
         }).row));
         Add("Later", Close); Add("Try Again", () => _ = SetUp(), true);
+    }
+
+    /// What someone wants to know who got this from a friend. Each line has to be strictly true.
+    static UIElement Calm()
+    {
+        var all = new StackPanel { Margin = new Thickness(2, 14, 0, 0) };
+        foreach (string line in new[] { "It reads your PC's sensors and never changes your games.", "No results are sent unless you say yes.", "Remove DataHUD anytime in Windows Settings, Installed Apps." })
+        {
+            var mark = new TextBlock { Text = Check, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = Panel.Colors[Level.Good], Width = 22, Margin = new Thickness(1, 3, 0, 0) };
+            all.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3), Children = { mark, Panel.T(line, 12, Panel.Dim) } });
+        }
+        return all;
     }
 
     void Problem(string title, string words) { Page(title, "Nothing else was changed."); _body.Children.Add(Card(Row(Cross, "What Happened", words).row)); Add("Close", Close, true); }

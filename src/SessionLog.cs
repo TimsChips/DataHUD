@@ -71,6 +71,8 @@ public sealed class SessionLog
     /// Whether what is being played right now will be saved.
     public bool Saving => Current is { } c && _keep && !IsNever(c.App);
     /// Raised when Never changed, and when someone wants Keep on or off.
+    /// What was saved of a game is deleted. Null is every game.
+    public event Action<string?>? Forgotten;
     public event Action? NeverChanged; public event Action<bool>? KeepAsked;
     public void AskKeep(bool on) => KeepAsked?.Invoke(on);
     public void TakeNever(IEnumerable<string>? apps) { foreach (var a in apps ?? Array.Empty<string>()) if (!string.IsNullOrEmpty(a)) _never.Add(a); }
@@ -101,6 +103,19 @@ public sealed class SessionLog
         if (!File.Exists(_file)) return;
         foreach (var line in Lines(_file) ?? Array.Empty<string>())
             try { if (JsonSerializer.Deserialize<Session>(line) is { App.Length: > 0 } s) Past.Add(s); } catch (JsonException) { }
+    }
+
+    /// Adds one line. If the last one was cut off, by a full disk or a power cut, the new one starts below it, or both would be lost. Waits a second at most for a file in use.
+    internal static bool Append(string file, string line)
+    {
+        for (int i = 0; ; i++)
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!); using var f = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+                bool cut = false; if (f.Length > 0) { f.Seek(-1, SeekOrigin.End); cut = f.ReadByte() != '\n'; }
+                f.Seek(0, SeekOrigin.End); f.Write(System.Text.Encoding.UTF8.GetBytes((cut ? "\n" : "") + line + "\n")); return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 5) return false; System.Threading.Thread.Sleep(200); }
     }
 
     /// All lines of a file, or null when it stays locked, for example by a backup or a virus scan. Waits a second at most.
@@ -202,7 +217,7 @@ public sealed class SessionLog
                 else File.Delete(_file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { return false; }
-        lock (Past) Past.Clear(); Icons.Delete(null); return true;
+        lock (Past) Past.Clear(); Icons.Delete(null); Forgotten?.Invoke(null); return true;
     }
 
     /// Deletes what was saved of one game. The file is written again without it, and the old one goes to the Recycle Bin.
@@ -219,7 +234,7 @@ public sealed class SessionLog
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { try { if (File.Exists(_file)) File.Delete(next); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } return false; }
-        lock (Past) Past.RemoveAll(s => Its(s.App)); Icons.Delete(app); return true;
+        lock (Past) Past.RemoveAll(s => Its(s.App)); Icons.Delete(app); Forgotten?.Invoke(app); return true;
     }
 
     void Note(DateTime now, string text) { if (Current!.Events.Count < 100) Current.Events.Add($"{now:h:mm tt}  {text}"); }
@@ -229,11 +244,6 @@ public sealed class SessionLog
         var c = Current; Current = null; _warm = 0; if (c?.Stutters != null) c.Stutters = _stutters.Marks();
         if (c == null || !_keep || IsNever(c.App) || c.End - c.Start < TimeSpan.FromMinutes(1)) return;
         lock (Past) Past.Add(c); Icons.Keep(c.App);
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.AppendAllText(_file, JsonSerializer.Serialize(c) + "\n");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Append(_file, JsonSerializer.Serialize(c));
     }
 }

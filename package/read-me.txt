@@ -26,7 +26,7 @@ The newest version is always at https://github.com/TimsChips/DataHUD/releases
 You need 64-bit Windows 10 or 11 and an internet connection.
 
 Want only the numbers, with less memory? Right-click the numbers and choose
-Switch to DataHUD Lite. It takes the place of this one. Your settings and game history stay, and its menu switches back.
+Settings, App, Switch to Lite. It takes the place of this one. Your settings and game history stay, and its menu switches back.
 
 
 What Setup Does
@@ -44,95 +44,107 @@ What Setup Does
 
 Using It
 --------
-- Click the numbers: open the panel. Ctrl+Alt+S does the same. Right-click > Where the Panel Opens puts it in
-  the other corner or by the numbers. The same choice is in the panel: click the pencil, then Taskbar.
-- At the bottom of the panel, choose how closely to look. Glance shows six numbers in everyday words. Look has all
-  the tabs. Inspect is a wider page with ten tabs of its own, for people who want to see what Windows, the hardware
-  and every process are doing. It uses the technical names; point at one to see what it means.
+- Click the numbers: open the panel. Ctrl+Alt+S does the same. Settings, App, Panel Opens puts it in
+  the other corner or by the numbers.
+- Click Settings at the top of the panel, or right-click the numbers, for everything you can change. Type what
+  you are looking for, such as celsius or ping. Tour, under App, shows the basics in three short steps.
+- At the bottom of the panel, choose how closely to look. Glance shows six numbers in everyday words. Look has
+  everything on one page to scroll: Now, Game, Heat, Apps, Internet, Past Games and This PC. Inspect is a wider page with
+  the same sections, for people who want to see what Windows, the hardware and every process are doing. It uses the
+  technical names; point at one to see what it means.
+- Click a name at the top of the page to go there, or press 1 to 7. A click on a number on the taskbar opens its section.
+- Tiles, at the top of the panel, shows switches under each title. Turn off what you don't need; a section without any
+  leaves the page.
+- Scroll or Tabs, at the bottom of the panel: everything on one page, or one subject at a time. Switch whenever you
+  like. It opens where you were, and the panel remembers it. Settings, Look, Panel View does the same.
 - The button with the small arrow at the top of the panel opens what you see in a window of its own, for example on a
   second monitor. Open up to eight. Drag a window to move it, drag its bottom right corner to resize it, and click the
   pin to keep it in front. Always Open windows stay until you close them and come back the next time DataHUD starts.
   Only in Games windows open by themselves about ten seconds into a game and close when the game does. Put one where
   you want it, then click Done. You can change the choice at the top of the window. Extra Windows in the right-click menu
   lists them all, also the ones waiting for a game.
+- Widgets are small gauges for anywhere on your screen. Right-click the numbers and choose Extra Windows, then Basics,
+  Performance or Add Widget. New ones open in free space. Drag one to move it, drag an edge to resize it, and right-click
+  it for Widget Options, such as shape and readings, or to close it. Its X shows while the mouse is on it. Up to eight
+  fit. Change one while you play, and that game keeps a set of its own. A game in true Fullscreen most likely hides them;
+  Borderless helps.
 - Click the small arrow at the right end of the strip: hide or show the numbers.
 - With one monitor, the numbers stay on top of full-screen games, unless you hide them. To turn that off,
-  right-click them and choose Taskbar Settings, then Numbers in Full-Screen Games. There you also pick a corner
-  for them, how dark their background is, or your own colors with Custom. A few games cover them anyway; borderless full screen in the game helps.
+  right-click them and choose Settings, then Games. There you also pick a corner
+  for them, how dark their background is, or your own colors with Custom. A game in true Fullscreen can hide
+  them; Borderless in the game's display settings helps.
 - With several monitors, the strip shows on every one that has a taskbar. It hides only where a game is
   full screen, and the panel opens on the monitor you click. To add taskbars: Windows Settings >
   Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays.
-  To choose which monitors show the numbers, or to hide them, right-click them, choose Taskbar Settings and tick them there.
-- Taskbar Style, under Taskbar Settings in the right-click menu, changes how the numbers are laid out: Stacked, Grouped,
+  To choose which monitors show the numbers, or to hide them, choose Settings, Numbers, Monitors. Hide Numbers in the right-click menu hides them all.
+- Style and Spacing, in Settings, Numbers, change how the numbers are laid out: Stacked, Grouped,
   One Line or Compact, and how close together they are. Point at a choice to see it on your taskbar.
 - Drag the numbers to move them: along the taskbar, anywhere on the screen, or to another monitor that has a taskbar.
-  They then leave the monitor they came from. To see them on both, tick both under Taskbar Settings.
-  Each monitor keeps its own spot. By the Clock, or a click under Taskbar in the pencil, moves them on every one.
+  They then leave the monitor they came from. To see them on both, tick both in Settings, Numbers.
+  Each monitor keeps its own spot. By the Clock, or a click on the small picture in Settings, Numbers, moves them on every one.
 - Is your taskbar on the left or right side? Then the numbers stack below each other. If your taskbar hides itself,
   they hide and come back with it.
-- Can't find the numbers? Right-click the DataHUD icon by the clock, then Taskbar Settings, Bring Numbers Back.
-- Do they sit in an odd place? Right-click them and choose Open Game History Folder. That writes taskbar.txt there,
+- Can't find the numbers? Right-click the DataHUD icon by the clock, then Settings, Numbers, Bring Back.
+- Do they sit in an odd place? Choose Settings, Games, Saved Games, Open Folder. That writes taskbar.txt there,
   a short list of positions. Send it to the person who gave you DataHUD.
-- Right-click the strip, or an empty spot of the panel, for the menu. Options are under Taskbar Settings and Settings.
-  Turn off Show Warning Colors to keep the strip white even when something overheats.
-  Dark on the Taskbar in Games gives the numbers a dark background while a game is open.
-- Click the pencil at the top of the panel to customize. Cards moves and hides cards, Theme changes the colors,
-  and Taskbar picks which numbers show and where. Reset Layout, next to the pencil, puts cards and numbers back.
+- Turn off Warning Colors in Settings, Numbers, to keep the strip white even when something overheats.
+  Dark on Taskbar in Settings, Games, gives the numbers a dark background while a game is open.
+- Click the pencil at the top of the panel to move and hide cards. Reset Layout, next to the pencil and
+  in Settings, App, puts the cards, numbers and heat levels back.
   Edit on a card changes what is in it, and Reset puts that card back. Any sensor can be added to a card,
-  to the taskbar, or to Highlights on the All Data tab of Inspect.
+  to the taskbar, or to Highlights on All Data in Inspect.
 - Reset Readings starts peaks, charts, ping stats and the lowest, average and highest on All Data fresh, for example
-  before a game. It is on All Data, under the pencil and in the right-click menu. Your layout and game history stay.
-- Right-click the strip and choose Set Heat Levels to set what counts as warm and too hot.
-- Choose °C or °F on the Heat or Device tab, or on All Data in Inspect. It changes every temperature at once.
-- To see which apps use the internet, click Apps Using It on Overview. Network Use on the Apps tab shows what each app
+  before a game. It is on All Data and in Settings, Heat. Your layout and game history stay.
+- Heat Levels, in Settings, Heat, set what counts as warm and too hot.
+- Choose °C or °F in Settings, Heat, under This PC, or on All Data in Inspect. It changes every temperature at once.
+- To see which apps use the internet, look at the Internet column under Apps. It shows what each app
   downloaded and uploaded in the last five minutes, and Inspect adds the last hour. Windows counts it about once a
   minute, so a new download takes a moment to show.
 - With several graphics cards, DataHUD shows the one games run on. RAM temperature is the hottest stick. All Data lists
   every card, stick and drive.
 - When something stays too hot for 10 seconds, Windows shows a notification, at most one every 5 minutes. To turn that off,
-  right-click the strip and choose Settings, then Overheating Alert.
-- FPS leaves the strip while no game runs. To keep it there, right-click the strip and turn off Show FPS Only in Games
-  under Taskbar Settings.
+  right-click the strip and choose Settings, Heat, Overheating Alert.
+- FPS leaves the strip while no game runs.
 - On a laptop's battery, DataHUD leaves the graphics card alone, unless HWiNFO64 reads it anyway, and animated themes stand still.
-- Click a card on the Overview tab to jump to its details. Memory and Drives open in Inspect, with a button back.
-- On the All Data tab of Inspect, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
+- Click Memory or Drives under Now for more about them in Inspect.
+- On All Data in Inspect, the first row of buttons picks a part, such as CPU or Storage, and the second picks a kind of
   reading, such as Temps. Use both together, and click a lit one again to clear it.
 - The charts show the last 5 minutes. Choose 1m, 5m, 15m or 1h at the bottom right of the panel. An hour takes an
   hour to fill in. After an update or a quick restart the charts and peaks carry on. After a longer break they start empty.
-- The Graphs tab shows every graph on one screen. The Device tab lists your hardware, drivers
+- More graphs are under Heat and Game, in Tiles. This PC lists your hardware, drivers
   and Windows version. Copy All copies it as text.
-- Click the pencil, then Theme, to pick one of 40 color themes. Until you do, DataHUD is dark or light like Windows.
-  Some are animated, and there is one for each birthstone. They are also under
-  the pencil, next to a slider that makes the panel see-through.
-- Hard to read? Click the pencil, then Theme, and choose Large or Extra Large next to Text Size. It changes the panel
+- Settings, Look has 40 color themes. Until you pick one, DataHUD is dark or light like Windows.
+  Some are animated, and there is one for each birthstone. A slider there
+  makes the panel see-through.
+- Hard to read? In Settings, Look, choose Large or Extra Large next to Text Size. It changes the panel
   and the numbers on the taskbar.
-- Hard to tell the warning colors apart? In the same place, Warning Colors has sets for color-blind people. Good, warm,
+- Hard to tell the warning colors apart? In the same place, Warning Palette has sets for color-blind people. Good, warm,
   hot and too hot also have their own shapes: a circle, a diamond, a triangle and a flame.
 - Cute Faces, also there, adds small faces, and gems with the birthstone themes. It is off until you turn it on.
 - On a small screen the panel scrolls. Esc goes one step back and closes it.
-- The numbers turn dark on a light taskbar by themselves. To choose a color, click the pencil, then Taskbar.
+- The numbers turn dark on a light taskbar by themselves. To choose a color: Settings, Numbers, Text Color.
 - DataHUD looks for a newer version when it starts and once a day, and tells you. It updates itself only when you
   choose Update, only with a file signed by its maker. If you use HWiNFO64, it tells you about newer ones of that too.
-  Right-click the strip to check yourself, or to turn off Check for Updates at Start.
-- The Sessions tab shows the FPS and temperatures of your saved games. Click one to see how it went from start to end,
+  Settings, App has a button to check yourself, and turns off the automatic check.
+- Past Games shows the FPS and temperatures of your saved games. Click one to see how it went from start to end,
   what held it back, how often it stuttered and what else was going on then, and how it compares with the last time. Games saved by older versions have no charts.
-  It saves only numbers, on this PC: no video, sound or screenshots. To save nothing, right-click the strip and turn off Save Game History under Settings.
-  Manage Games on that tab lists every game, with a check mark for each one that is saved. Uncheck a game to never save it,
+  It saves only numbers, on this PC: no video, sound or screenshots. To save nothing, turn off Save Game History in Settings, Games.
+  Manage Games there lists every game, with a check mark for each one that is saved. Uncheck a game to never save it,
   or delete what was saved of it. While you play, Stop Saving This Game in the right-click menu leaves out just this
-  time, and Never Save This Game leaves the game out from now on.
-- Heavy Apps, next to Games on the Sessions tab, lists other apps that worked your PC hard for a minute or more:
+  time.
+- Heavy Apps, next to Games under Past Games, lists other apps that worked your PC hard for a minute or more:
   a script, a build, a video export or a browser gone wild. It shows how long, how much CPU, GPU and RAM, and how hot
   your PC got. Click one for its charts, to delete it, or to never save that app. DataHUD only shows it: it never
   closes or slows an app. Save Game History turns this off too.
 - Games are noticed by themselves when they are full screen or work the graphics card. For a light game in a window,
   right-click the strip and choose Save This Game once. After that it is saved every time.
-- Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Right-click the strip and choose
-  Show App Icon on Taskbar. Setup's last page offers it too. The pencil, then Taskbar, also has a Desktop Shortcut. Both
+- Want a DataHUD icon on the taskbar, like File Explorer or your browser has? Choose Settings, App,
+  Icons, Taskbar. Setup's last page offers it too. Next to it is Desktop, for a shortcut there. Both
   open and close the panel. Ctrl+Alt+S does too.
 - When the taskbar gets full, the least important numbers step aside, and a small +2 shows how many. Point at it to see
   which. They come back when there is room. The two temperatures always stay.
 - Your settings, theme, layout and game history stay when DataHUD updates.
-- Fun is in the right-click menu and under the pencil. It is off until you click Turn On Fun. Then DataHUD collects crumbs
+- Fun is in Settings. It is off until you click Turn On Fun. Then DataHUD collects crumbs
   while it runs. They are worth nothing, can't be bought or spent, and bring out a hamster and some others. They walk
   around the panel, up the sides and over the top, and now and then across the numbers on your taskbar. Shenanigans are
   odd things that happen for a few seconds. It all happens only while the panel is open, and never over a game.
@@ -148,7 +160,7 @@ Using It
 - Lists in Inspect scroll. Click a title to sort by it. Group by App adds up all processes of an app. Right-click
   a process to open its folder, or to search for its name on Google in your browser.
 - Small arrows and words like Edit Startup Apps open the place in Windows where you can change something. DataHUD
-  changes nothing there itself. To hide them, right-click the strip and turn off Show Links to Windows Settings.
+  changes nothing there itself.
 
 
 If CPU Temperature and FPS Go Blank
@@ -164,14 +176,14 @@ FPS is also blank when no game is running.
 Help Test DataHUD's Own Sensors
 -------------------------------
 DataHUD may not need HWiNFO64 in a later version. To find out, its own sensors are compared with HWiNFO64 on different PCs.
-1. Keep HWiNFO64 running. Open the panel and choose Start Test, or right-click the numbers, Settings, Test DataHUD's
-   Own Sensors. Windows asks for permission once, for a small helper and PawnIO, a signed driver.
+1. Keep HWiNFO64 running. Open the panel and choose Start Test, or right-click the numbers, Settings, App,
+   Sensors, Test. Windows asks for permission once, for a small helper and PawnIO, a signed driver.
 2. Use your PC as usual for ten minutes, and play a game if you can: FPS is only judged there.
 3. You see the result. Copy Result copies it, so you can send it to the person who gave you DataHUD.
 Nothing is sent by itself, unless you said yes to sharing. The result says for each part whether it matches, differs,
 is too close to call or couldn't be judged. It holds how closely the numbers matched, the game's name if FPS was
 judged, your processor, graphics card and versions.
-DataHUD goes on using HWiNFO64 afterwards. Work without HWiNFO64, in the same menu, changes that.
+DataHUD goes on using HWiNFO64 afterwards. Work without HWiNFO64, in Settings, App, changes that.
 
 
 If DataHUD Closes by Itself
@@ -185,35 +197,36 @@ If it can't start three times in a row, it tries once more with fresh settings a
 
 Privacy
 -------
-DataHUD only reads. It never changes your Windows settings, your files or your other programs. It writes only its
-own things: its program folder, Documents\DataHUD, and its entries under Startup Apps and Installed Apps. It
-installs DataHUD Sensors, and installs, sets up or restarts HWiNFO64, only when you click a button for it.
+DataHUD reads your PC and changes very little on it. On its own, it writes only its own things: its program folder,
+Documents\DataHUD, and its entries under Startup Apps and Installed Apps, so it starts with Windows unless you turn
+that off. It leaves your files and your other programs alone. It installs DataHUD Sensors, and installs, sets up or
+restarts HWiNFO64, only when you click a button for it.
 
 Nothing about you or your PC is sent anywhere, unless you say yes to Share Results. A no is final. Closed without an
-answer, the question comes once more on another day. If you say yes, it sends a small report at most once a day,
-never while a game is in front or something fills a screen, nor in the five minutes after: for games on its list,
-minutes played, ping and how it was found, FPS and what measured it, the size of the game's window, a steady FPS
-value (probably a cap) and GPU load; any other game is only "other game", with its ping and minutes; the result of
-the sensor test; whether temperature and FPS came from DataHUD's own sensors or HWiNFO64; the models of your
-processor and graphics card, cable or Wi-Fi, the versions of Windows, DataHUD and its sensors, and the date. Never
-your name, your files, an account, an address, or anything that links two reports. What's Sent? shows it word for
-word. Share Results in the right-click menu, under Settings, turns it off and deletes what wasn't sent yet. Reports
-go to a small inbox at Cloudflare, run by the maker of DataHUD. Cloudflare sees your IP address on the way, as with
-any website; the inbox doesn't save it. Reports are deleted after 12 months. A single one can't be deleted for you,
-because nothing says which is yours.
+answer, the question comes once more on another day. It also comes once more after a no in 1.3.0, which saved a
+closed panel as a no. If you say yes, it sends a small report at most once a day, never while a game is in front or
+something fills a screen, nor in the five minutes after: for games on its list, minutes played, ping and how it was
+found, FPS and what measured it, the size of the game's window, a steady FPS value (probably a cap) and GPU load; any
+other game is only "other game", with its ping and minutes; the result of the sensor test; whether temperature and
+FPS came from DataHUD's own sensors or HWiNFO64; the models of your processor and graphics card, cable or Wi-Fi, the
+versions of Windows, DataHUD and its sensors, and the date. Never your name, your files, an account, an address, or
+anything that links two reports. What's Sent? shows it word for word. Share Results in Settings, App,
+turns it off and deletes what wasn't sent yet. Reports go to a small inbox at Cloudflare, run by the maker
+of DataHUD. Cloudflare sees your IP address on the way, as with any website; the inbox doesn't save it. Reports are
+deleted after 12 months. A single one can't be deleted for you, because nothing says which is yours.
 DataHUD sends a tiny ping to 1.1.1.1, to your router and
 to the server your game is connected to every 2 seconds, to measure your connection, and asks 1.1.1.1 which
 city it answers from. If the server of a game made with Photon, such as PEAK, doesn't answer pings, DataHUD
 opens a few short connections to it to see how far away it is, sends nothing over them, and then pings the
 last router before it. To find a game's server it reads the game's own log on your PC, and keeps only the
-server's address or the ping. It looks up the server's name through your normal internet name service (DNS).
+server's address or the ping. DataHUD never shows that address, only whose server it is if that is clearly a company. It looks up the server's name through your normal internet name service (DNS).
 When it starts and once a day it asks GitHub for the newest DataHUD, and,
-if you use HWiNFO64, Windows' own installer (winget) for the newest one. You can turn that off in the right-click menu.
+if you use HWiNFO64, Windows' own installer (winget) for the newest one. You can turn that off in Settings, App.
 Your game history stays in Documents\DataHUD: each game's name, when you played, FPS, temperatures, the busiest
 other app and which apps were busy during stutters, with a small copy of the game's icon. To compare a session
 with earlier ones it also keeps the models of your processor and graphics card, the size of the game's window, how
 busy the graphics card was, its PCIe speed, and the versions of the graphics driver, Windows and DataHUD. No
-serial numbers. Manage Games on the Sessions tab deletes one game or all of them, and Save Game History in the menu turns it off.
+serial numbers. Manage Games under Past Games deletes one game or all of them, and Save Game History in Settings turns it off.
 DataHUD also keeps how long the motherboard took at the last few starts, to say what is usual for this PC.
 Heavy Apps are kept there too: the app's name, when it ran, how much it used and the temperatures. The Heavy Apps
 part of Sessions deletes them.

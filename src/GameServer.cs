@@ -101,6 +101,21 @@ public sealed class GameServer
     public bool Open => _ids.Length > 0;
     IPAddress? _at, _silent; int _missed; long _tried; readonly HashSet<IPAddress> _spoke = new(); readonly Waking _wake = new(); uint[] _ids = Array.Empty<uint>(); string _game = ""; long _asked; readonly GameLog _log = new(); Task<string>? _name;
 
+    /// What people read about the server. In some games it is another player's PC, and its address or the name their provider gave it can say where they live, also in a stream or a picture.
+    /// So it is only ever a company's name in plain words, and only when that is sure: the address has a name, the name leads back to the same address (whoever owns an address can call it anything), and it is on this short list.
+    public static string Shown(IPAddress at, Func<IPAddress, string> nameOf, Func<string, IPAddress[]> addressesOf)
+    {
+        try
+        {
+            string name = nameOf(at).TrimEnd('.'); var who = Companies.FirstOrDefault(c => name.Equals(c.Ends, StringComparison.OrdinalIgnoreCase) || name.EndsWith("." + c.Ends, StringComparison.OrdinalIgnoreCase)).Says;
+            return who != null && addressesOf(name).Any(a => a.Equals(at)) ? who : Hidden;
+        }
+        catch (Exception e) when (e is SocketException or ArgumentException) { return Hidden; }
+    }
+    public const string Hidden = "address hidden, it may be a player's home";
+    /// Add one only after seeing it on a real server.
+    static readonly (string Ends, string Says)[] Companies = { ("amazonaws.com", "Amazon's cloud"), ("googleusercontent.com", "Google's cloud"), ("contaboserver.net", "a rented server at Contabo"), ("runescape.com", "Jagex"), ("huntshowdown.com", "Hunt: Showdown's own") };
+
     /// Web pages, shops and chat use these; a game's own server hardly ever does.
     static bool Ordinary(int port) => port is 80 or 443 or 8080 or 8443 or 5222 or 5223 or 1119; // 1119 is the Battle.net app
 
@@ -138,8 +153,8 @@ public sealed class GameServer
         IPAddress? room = null;
         if ((_log.Server is { } said && !said.Equals(_silent) ? said : (room = Room(Tcp.Tied().Where(l => !(_near.TryGetValue(l.To, out var x) && x.Failed)), _ids, _at, _silent)) != null ? room : Listed(game, Tcp.Udp(_ids)) ? Pick(Tcp.Read(), _ids, _at, _silent) : null) is not { } to) { Forget(); Hosting = _log.Hosting || _log.Server == null && Hosts(game, _ids); Way = Hosting ? "host" : _silent != null ? "silent" : "none"; return; }
         if (!to.Equals(_before)) { if (_before != null) Moves++; _before = to; }
-        if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => { try { return Dns.GetHostEntry(to).HostName; } catch (Exception e) when (e is SocketException or ArgumentException) { return ""; } }); }
-        Name = _name is { IsCompletedSuccessfully: true, Result: { Length: > 0 } n } ? n : to.ToString();
+        if (!to.Equals(_at)) { Forget(); _at = to; _name = Task.Run(() => Shown(to, a => Dns.GetHostEntry(a).HostName, Dns.GetHostAddresses)); }
+        Name = _name is { IsCompletedSuccessfully: true } n ? n.Result : Hidden;
         if (room != null && _near.TryGetValue(to, out var near)) { Name += " (measured at the last router before it)"; Ping = near.Next(Ping); Way = "near"; Sent++; if (Ping == null) Lost++; return; }
         var got = send(to.ToString()); Sent++; if (got == null) Lost++; Heard(to, got, room != null); Way = Ping == null ? "silent" : room != null ? "photon" : _log.Server != null && _log.Server.Equals(to) ? "log" : "list";
     }

@@ -20,6 +20,9 @@ public sealed class SensorCheck
     List<(double Own, double Hw)> Told() => _again.Count(a => a) * 2 >= _again.Count ? _fps : _fps.Where((_, i) => !_again[i]).ToList();
     /// Whose FPS was compared. It is in the result people see and copy, and never in a shared report.
     public string? Game { get { lock (_lock) return _named.Count == 0 ? null : _named.OrderByDescending(x => x.Value).First().Key; } }
+    int _open, _even; // looks since a game was first in front, without those in which another program was, and those in which it had drawn steadily for a while
+    /// A card game or a page in an app draws when something moves, and rests in between. Two programs never count the same stretch of that, so it says nothing about the sensors, even where most numbers fit.
+    bool Uneven => _open >= Few && _even * 3 < _open * 2;
     int _games, _others; // looks with a game in front, and those where HWiNFO64 was watching another program
     int _looks; public int Looks { get { lock (_lock) return _looks; } }
     public bool Done => Looks >= Length || Silent;
@@ -35,13 +38,14 @@ public sealed class SensorCheck
         if (hwinfo) { _noHw = 0; Waiting = false; if (++_noOwn >= 120) Silent = true; } else if (++_noHw >= 30) Waiting = true;
     }
 
-    /// Both, read in the same moment. HWiNFO64 renews its numbers every few seconds, so only its new ones count. Power jumps, so the last two of ours stand against one of its.
-    public void Add(double? hwTemp, double? hwPower, double? hwFps, string? hwApp, double? temp, double? power, double? fps, string? app)
+    /// Both, read in the same moment. low is our slowest 1%. HWiNFO64 renews its numbers every few seconds, so only its new ones count. Power jumps, so the last two of ours stand against one of its.
+    public void Add(double? hwTemp, double? hwPower, double? hwFps, string? hwApp, double? temp, double? power, double? fps, string? app, double? low = null)
     {
         lock (_lock)
         {
             if (hwTemp == null || temp == null || _looks >= Length) { _before = power; return; }
-            _drew = fps is >= Draws ? _drew + 1 : 0; _looks++; bool fresh = _any && _last != (hwTemp, hwPower); _any = true; _last = (hwTemp, hwPower);
+            bool real = !string.IsNullOrEmpty(app) && Real(app); _drew = fps is >= Draws && !(low < fps * .1) ? _drew + 1 : 0; // low: its slowest frames. Hardly a tenth of the average means it stopped drawing in between, even where the average looks steady
+             if (real || string.IsNullOrEmpty(app) && _open > 0) { _open++; if (real && _drew >= Steady) _even++; } _looks++; bool fresh = _any && _last != (hwTemp, hwPower); _any = true; _last = (hwTemp, hwPower);
             if (fresh)
             {
                 if (fps is > 0 && !string.IsNullOrEmpty(app) && Real(app)) { _games++; if (!string.Equals(app, hwApp, StringComparison.OrdinalIgnoreCase)) _others++; }
@@ -96,7 +100,7 @@ public sealed class SensorCheck
     /// Power can jump just as fast, and then the same goes for it: averages of 30 seconds.
     public Finding Power { get { lock (_lock) return Sure(_power, l => Judge(l, 10, 3, .85, Step(l) >= 8, 5, 15, 4)); } }
     /// HWiNFO64 seems to look at one second of frames and DataHUD at two. When the FPS jumps, single readings differ although both are right.
-    public Finding Fps { get { lock (_lock) return Sure(Told(), l => Judge(l, 5, 2, .9, Step(l) > 3, 4, 10, 4)); } }
+    public Finding Fps { get { lock (_lock) { var f = Sure(Told(), l => Judge(l, 5, 2, .9, Step(l) > 3, 4, 10, 4)); return Uneven ? f with { Match = null, Edge = false, Wrong = "" } : f; } } }
 
     /// How far HWiNFO64's number usually moves from one reading to the next, in percent.
     static double Step(List<(double Own, double Hw)> l) { var d = l.Zip(l.Skip(1), (a, b) => Math.Abs(Part(b.Hw, a.Hw))).OrderBy(x => x).ToList(); return d.Count == 0 ? 0 : d[d.Count / 2]; }
@@ -144,7 +148,7 @@ public sealed class SensorCheck
     /// The same words in the panel and in what is copied. Celsius for everyone, so results can be put side by side.
     public string[] Lines()
     {
-        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : t.How == By.Near ? "1 °C over 30 seconds because single readings differ" : "2 °C", " °C"), Line("CPU power", p, Close(p, 10, 5, 15), "%"), f.Count < Few && _games == 0 ? "FPS: not judged, no real game was in front" : f.Count < Few && _others > _games / 2 ? "FPS: not judged, HWiNFO64 was watching another program" : Line(Game is { } g && f.Count >= Few ? $"FPS in {g}" : "FPS", f, Close(f, 5, 4, 10), "%") };
+        Finding t = Temp, p = Power, f = Fps; return new[] { Line("CPU temperature", t, Jumpy ? "4 °C over 30 seconds because it jumps" : t.How == By.Near ? "1 °C over 30 seconds because single readings differ" : "2 °C", " °C"), Line("CPU power", p, Close(p, 10, 5, 15), "%"), f.Count < Few && _games == 0 ? "FPS: not judged, no real game was in front" : f.Count >= Few && Uneven ? "FPS: not judged, the game didn't draw steadily" : f.Count < Few && _others > _games / 2 ? "FPS: not judged, HWiNFO64 was watching another program" : Line(Game is { } g && f.Count >= Few ? $"FPS in {g}" : "FPS", f, Close(f, 5, 4, 10), "%") };
     }
     /// Which parts failed, and how each was compared. Only in what is copied; the panel says it line by line.
     string Summary()
@@ -178,14 +182,57 @@ public sealed partial class Panel
     public void AskTest()
     {
         if (Sensors.Check != null) { ShowTest(); return; }
-        if (!Sensors.HwinfoReads) { Say("The Test Needs HWiNFO64", "It compares DataHUD's own sensors with HWiNFO64, so HWiNFO64 has to be running and sharing its readings."); return; }
+        if (_updating) { Say("One Moment", "DataHUD is still busy with something else, such as an update or setting up HWiNFO64. Try the test again when that is done."); return; }
         if (!SensorSetup.ReadsThisCpu) { Say("Not for This Processor", "DataHUD's own sensors read AMD Ryzen from 2017 on and Intel Core."); return; }
-        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far one AMD PC and two Intel PCs match in temperature and power. FPS fits on the two where it was compared." + (SensorSetup.Outdated ? $"\nIt first updates DataHUD Sensors from {SensorSetup.Version?.Split('+')[0]} to {SensorSetup.Newest}. Windows asks for permission once." : SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
+        if (!Sensors.HwinfoReads) { NeedHwinfo(); return; }
+        Say("Help Test DataHUD's Own Sensors", "For a limited time: compare them with HWiNFO64 on your PC for ten minutes. If they hold up, a later version won't need HWiNFO64. So far one AMD PC and three Intel PCs match. More laptops and PCs with AMD graphics would help most." + (SensorSetup.Outdated ? $"\nIt first updates DataHUD Sensors from {SensorSetup.Version?.Split('+')[0]} to {SensorSetup.Newest}. Windows asks for permission once." : SensorSetup.Here ? "" : "\nThis installs a small helper and PawnIO, a signed driver. Windows asks for permission once.") + "\nYou see the result first. Nothing is sent unless you send it.",
             "Start Test", () => _ = StartTest(), "No Thanks", () => { _new.Visibility = Visibility.Collapsed; if (TestState == null) SetTest("no"); else if (TestState == "again") SetTest("kept"); }); // either way it doesn't ask again by itself
+    }
+    /// Only in tests: how HWiNFO64 is, and what trying to get it going led to.
+    internal static Func<Hwinfo.State>? PretendState; internal static Func<Hwinfo.State, bool>? PretendGo; internal static TimeSpan Patient = TimeSpan.FromSeconds(60);
+    /// The test can't start without the other program. Says exactly what is missing, with a button that gets it going, and then goes on with the test by itself.
+    void NeedHwinfo(string? wrong = null)
+    {
+        var now = PretendState?.Invoke() ?? Hwinfo.Check(Sensors.HwinfoShares, false); var ran = PretendRan ?? Hwinfo.Ran; const string then = " Then the test starts by itself.";
+        string off = ran is { TotalHours: >= 11.9 } t ? $"It has been open for {t.TotalHours:0} hours, and the free version stops sharing after 12." : "It is open, but its sharing is off. That can happen when it is closed and opened by hand.";
+        var (title, words, go) = now switch
+        {
+            Hwinfo.State.NotSharing => ("HWiNFO64 isn't Sharing Its Readings", $"{off} It has to be restarted for that. DataHUD can do it: it closes HWiNFO64, turns sharing on and opens it again, minimized. Windows asks for permission.{then}", "Restart HWiNFO64"),
+            Hwinfo.State.Closed => ("HWiNFO64 isn't Running", $"The test compares DataHUD's own sensors with it. DataHUD can start it, minimized, with its sharing on. Windows asks for permission.{then}", "Start HWiNFO64"),
+            Hwinfo.State.NoCpuTemp => ("HWiNFO64 Gives No CPU Temperature", "It shares its readings, but none of them is a CPU temperature, and the test needs one. If it was only just opened, wait a few seconds. Otherwise a newer version may know your processor.", "Check for Updates"),
+            _ => ("HWiNFO64 isn't Installed", $"The test compares DataHUD's own sensors with it. It is a free app. DataHUD can install it with Windows' own installer, which can take a minute or two. Windows asks for permission once.{then}", "Install HWiNFO64")
+        };
+        Say(title, wrong ?? words, go, () => { if (now == Hwinfo.State.NoCpuTemp) _ = CheckUpdates(true, null); else _ = GetGoing(now); }, "Not Now"); _needs = title; _pressed = false;
+    }
+    string? _needs; bool _pressed; internal static TimeSpan? PretendRan;
+    async System.Threading.Tasks.Task GetGoing(Hwinfo.State was)
+    {
+        const string hand = "right-click its icon by the clock, choose Settings, tick Shared Memory Support and choose OK, then close HWiNFO64 and open it again.", refused = "Windows needs your permission first. Try again and choose Yes when it asks.", failed = "That didn't work. Try again, or do it yourself: " + hand;
+        static string? Said(int code) => code == HwinfoSetup.Done ? null : code == HwinfoSetup.NoPermission ? refused : failed;
+        if (_updating) { AskTest(); return; } _updating = true; string? wrong = null;
+        try
+        {
+            Say(was == Hwinfo.State.NotSharing ? "Restarting HWiNFO64…" : was == Hwinfo.State.Closed ? "Starting HWiNFO64…" : "Installing HWiNFO64…", "Choose Yes when Windows asks for permission.", skip: "");
+            if (PretendGo != null) { await System.Threading.Tasks.Task.Yield(); wrong = PretendGo(was) ? null : refused; }
+            else if (was is Hwinfo.State.NotSharing or Hwinfo.State.Closed) wrong = Said(await HwinfoSetup.Ask(false, was == Hwinfo.State.NotSharing));
+            else
+            {
+                var (got, code) = await HwinfoSetup.Get(); if (got == null) { Say("HWiNFO64 Needs a Manual Install", "Windows' own installer is missing on this PC. Get the installer, not the portable version, from its maker's page, and start the test again after that.", "Open Download Page", OpenPage, "Not Now"); return; }
+                wrong = got == false && code == HwinfoSetup.Done ? failed : Said(code);
+            }
+            if (wrong == null)
+            {
+                _fresh = false; _startedAt = DateTime.Now; Say("Waiting for HWiNFO64…", "Its first readings take a few seconds. The test starts by itself then. You can close this panel.", skip: ""); var since = System.Diagnostics.Stopwatch.StartNew();
+                while (!Sensors.HwinfoReads && since.Elapsed < Patient) await System.Threading.Tasks.Task.Delay(PretendGo != null ? 10 : 500);
+                if (!Sensors.HwinfoReads) wrong = "It was started, but no CPU temperature from it has arrived. Try again, or do it yourself: " + hand;
+            }
+        }
+        finally { _updating = false; }
+        if (wrong == null) await StartTest(); else NeedHwinfo(wrong);
     }
     async System.Threading.Tasks.Task StartTest()
     {
-        if (_updating) return; SetTest("running");
+        if (_updating) { AskTest(); return; } if (!Sensors.HwinfoReads) { NeedHwinfo(); _pressed = true; return; } SetTest("running");
         // An older one is updated first: the test is about the newest, and this message takes the place of the one that offers the update.
         if ((!SensorSetup.Here || SensorSetup.Outdated) && !await GetSensors(() => _ = StartTest(), SensorSetup.Here ? Compare : null)) { SetTest("again"); return; }
         Compare();
@@ -201,6 +248,7 @@ public sealed partial class Panel
     /// Every second, also while the panel is closed.
     public void WatchTest()
     {
+        if (_needs != null && (_needs != _newTitle.Text || _new.Visibility != Visibility.Visible)) _needs = null; else if (_needs != null && Sensors.HwinfoReads && !_updating) { _needs = null; if (_pressed) _ = StartTest(); else AskTest(); } // someone got it going by hand, or it was away for a moment: no need to press anything again
         if (Sensors.Check is not { } c) return; bool waited = c.Waiting; c.Tick(Sensors.HwinfoReads); if (c.Waiting != waited && _newTitle.Text is ("Comparing with HWiNFO64" or "The Test is Waiting")) ShowTest(); if (!c.Done) { if (IsVisible && c.Looks % 20 == 0 && _newTitle.Text == "Comparing with HWiNFO64") ShowTest(); return; }
         Sensors.Check = null; _result = c; _shared?.Tested(c); SetTest(AfterTestState(TestState, "kept")); ShowResult(); TestDone?.Invoke(c.Headline() + ".");
     }

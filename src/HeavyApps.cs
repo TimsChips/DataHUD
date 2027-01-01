@@ -92,7 +92,7 @@ public sealed class HeavyLog
     void Save(Work w)
     {
         if (!Keep || !w.On || w.End <= w.Start) return; Past.Add(w);
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_file)!); File.AppendAllText(_file, JsonSerializer.Serialize(w) + "\n"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        SessionLog.Append(_file, JsonSerializer.Serialize(w));
     }
 
     bool Write(bool recycle)
@@ -178,7 +178,7 @@ public sealed partial class Panel
             }
             var foot = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-6, 10, 0, 0) };
             if (!running) foot.Children.Add(Small("Delete", () => { _openWork = null; if (!work.Delete(w)) _deletingWork = "failed"; Again(); }, "Deletes only this one. The old file goes to the Recycle Bin."));
-            foot.Children.Add(Small("Never Save This App", () => { _openWork = null; log.SetNever(w.App, true); Again(); }, $"Leaves out {w.App} from now on. Under Games, Manage Games brings it back.")); p.Children.Add(foot);
+            foot.Children.Add(Small("Never Save This App", () => { _openWork = null; log.SetNever(w.App, true); Again(); }, $"Leaves out {w.App} from now on. Settings, Games, Saved Games brings it back.")); p.Children.Add(foot);
         }
         _sessions.Children.Add(log.Keep ? OnlyNumbers() : T(HistoryOff, 12, Dim));
     }

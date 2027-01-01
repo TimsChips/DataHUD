@@ -68,7 +68,7 @@ public sealed partial class Panel
         if (p.Look == Look.Graph)
         {
             var words = T(name, 12.5, Text); var g = MakeGraph(words, ColorOf(p.Id)); var from = id.Split('|', 3);
-            Hover.Add(g.El, words, from.Length == 3 ? $"{AllData.Say(from[1])}, from {from[2]}. You added this." : null);
+            Hover.Add(g.El, words, from.Length == 3 ? $"{AllData.Say(from[1])}, from {Layout.Shown(from[2])}. You added this." : null);
             return new Extra { El = g.El, Now = g.Now, Name = name, Graph = g };
         }
         var now = N(p.Look == Look.Tiles ? p.Size : 14); var label = T(name, p.Look == Look.Tiles ? 11.5 : p.Look == Look.Heat ? 13 : 12.5, p.Look == Look.Heat ? Text : Dim);
@@ -86,7 +86,7 @@ public sealed partial class Panel
             el = p.Look == Look.Part ? Cols(new[] { 0.0, 72, 64 }, label, now, top!) : p.Look == Look.Heat ? Cols(new[] { 0.0, 72, 64, 64 }, label, now, top!, new TextBlock()) : Cols(new[] { 0.0, 90 }, label, now);
         }
         var a = id.Split('|', 3);
-        Hover.Add(el, label, a.Length == 3 ? $"{AllData.Say(a[1])}, from {a[2]}. You added this." : null);
+        Hover.Add(el, label, a.Length == 3 ? $"{AllData.Say(a[1])}, from {Layout.Shown(a[2])}. You added this." : null);
         return new Extra { El = el, Now = now, Top = top, Name = name };
     }
 
@@ -122,7 +122,7 @@ public sealed partial class Panel
                 if (x.Graph is { } g)
                 {
                     if (tick) { g.Kept.Add(have ? r.Now : null); if (g.Kept.Count > Reach.Longest) g.Kept.RemoveAt(0); }
-                    if (Shown == 6 && IsVisible) g.Show(Reach.Cut(g.Kept), r.Unit ?? "", v => AllData.Nice(v, r.Unit ?? "", r.Label));
+                    if (Sees(6) && IsVisible) g.Show(Reach.Cut(g.Kept), r.Unit ?? "", v => AllData.Nice(v, r.Unit ?? "", r.Label));
                     continue;
                 }
                 if (!have) { x.Now.Set("–"); continue; }
@@ -135,65 +135,40 @@ public sealed partial class Panel
 
     // ---- text color on the taskbar ----
 
-    readonly StackPanel _inks = new() { Orientation = Orientation.Horizontal };
     /// "" follows the taskbar; otherwise a color such as #FFFFFF.
     public string TextColor { get; private set; } = "";
     public event Action<string>? TextColorChanged;
 
-    UIElement BuildInk()
-    {
-        foreach (var (name, color) in new[] { ("Automatic", ""), ("White", "#FFFFFF"), ("Black", "#000000"), ("Pick a Color", "?") })
-        {
-            var b = SmallButton(name); b.Tag = color; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0);
-            b.Click += (_, _) => { if (color != "?") { PickInk(color); return; } if (AskColor() is { } c) PickInk(c); };
-            _inks.Children.Add(b);
-        }
-        SetInk("");
-        var label = T("Text Color", 13, Text, true); var words = Words("Automatic picks light or dark text to suit your taskbar.");
-        return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, label, words, _inks }, Margin = new Thickness(0, 0, 0, 6) };
-    }
-
-    // ---- where the panel opens ----
-
-    readonly StackPanel _opens = new() { Orientation = Orientation.Horizontal };
-    public event Action<string?>? OpensChosen;
-    UIElement BuildOpens()
-    {
-        foreach (var (id, name) in Logic.Corners)
-        {
-            var b = SmallButton(name); b.Tag = id ?? ""; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0);
-            b.Click += (_, _) => { SetOpens(id); OpensChosen?.Invoke(id); }; _opens.Children.Add(b);
-        }
-        SetOpens(null);
-        return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, T("Where the Panel Opens", 13, Text, true), Words("On the monitor you click on. The panel moves there right away."), _opens }, Margin = new Thickness(0, 0, 0, 10) };
-    }
-    public void SetOpens(string? id) { foreach (Button b in _opens.Children) b.Background = (string)b.Tag == (id ?? "") ? Theme.Button : Raised; }
+    /// Asks for one of the user's own, with Windows' color wheel.
+    public void AskInk() { if (AskColor() is { } c) PickInk(c); }
 
     // ---- where the numbers are ----
 
     public event Action<Spot>? SpotChosen;
     Spot Now = Spot.Clock;
-    readonly List<(Button b, Spot at)> _spots = new();
-    readonly Border _ownSpot = new() { Width = 42, Height = 12, CornerRadius = new CornerRadius(3), Background = Theme.Accent, IsHitTestVisible = false };
-    TextBlock _spotName = null!;
     const double MapW = 236, MapH = 122, BarH = 20;
 
     /// A small picture of the monitor with the usual spots to click.
-    UIElement BuildSpots()
+    (FrameworkElement, Action) BuildSpots()
     {
+        var spots = new List<(Button b, Spot at)>(); var mine = new Border { Width = 42, Height = 12, CornerRadius = new CornerRadius(3), Background = Theme.Accent, IsHitTestVisible = false };
         var map = new Canvas { Width = MapW, Height = MapH };
         var bar = new Border { Width = MapW, Height = BarH, Background = Theme.Raised, CornerRadius = new CornerRadius(0, 0, 5, 5) }; Canvas.SetTop(bar, MapH - BarH); map.Children.Add(bar);
         foreach (var (name, at) in Spot.Named)
         {
             var b = new Button { Width = 42, Height = 12, Template = Pill(), ToolTip = name, Cursor = System.Windows.Input.Cursors.Hand, Padding = new Thickness(0), Content = "" };
-            System.Windows.Automation.AutomationProperties.SetName(b, name); PutSpot(b, at); map.Children.Add(b); _spots.Add((b, at));
+            System.Windows.Automation.AutomationProperties.SetName(b, name); PutSpot(b, at); map.Children.Add(b); spots.Add((b, at));
             b.Click += (_, _) => { SetSpot(at); SpotChosen?.Invoke(at); };
         }
-        map.Children.Add(_ownSpot);
+        map.Children.Add(mine);
         var frame = new Border { Child = map, Background = Theme.Back, BorderBrush = Theme.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 14, 0), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        _spotName = T("", 12, Text, true); var tip = Words("Click a spot, or drag the numbers there yourself. They work anywhere on the taskbar or the screen. A click here moves them on every monitor, a drag only on that one."); tip.TextWrapping = TextWrapping.Wrap;
-        var row = Cols(new[] { MapW + 16, 0 }, frame, new StackPanel { Children = { _spotName, tip } }); row.Margin = new Thickness(0, 6, 0, 8); SetSpot(Spot.Clock);
-        return new StackPanel { Children = { new Border { Height = 1, Background = Line, Margin = new Thickness(0, 4, 0, 10) }, T("Position", 13, Text, true), row }, Margin = new Thickness(0, 0, 0, 2) };
+        var name0 = T("", 12, Text, true); var tip = Words("Click a spot, or drag the numbers anywhere."); tip.TextWrapping = TextWrapping.Wrap;
+        void Mark()
+        {
+            name0.Text = Now.Name; bool own = true; foreach (var (b, at) in spots) { bool on = at == Now; own &= !on; b.Background = on ? Theme.Accent : Theme.Edge; }
+            mine.Visibility = own ? Visibility.Visible : Visibility.Collapsed; if (own) PutSpot(mine, Now);
+        }
+        return (Cols(new[] { MapW + 16, 0 }, frame, new StackPanel { Children = { name0, tip } }), Mark);
     }
 
     static void PutSpot(FrameworkElement e, Spot at)
@@ -202,21 +177,25 @@ public sealed partial class Panel
         Canvas.SetTop(e, at.OnBar ? MapH - BarH + (BarH - e.Height) / 2 : 6 + at.Y * (MapH - BarH - 12 - e.Height));
     }
 
-    public void SetSpot(Spot at)
-    {
-        Now = at; _spotName.Text = at.Name; bool own = true;
-        foreach (var (b, s) in _spots) { bool on = s == at; own &= !on; b.Background = on ? Theme.Accent : Theme.Edge; }
-        _ownSpot.Visibility = own ? Visibility.Visible : Visibility.Collapsed; if (own) PutSpot(_ownSpot, at);
-    }
+    public void SetSpot(Spot at) { Now = at; _page?.Mark(); }
 
     // ---- themes ----
 
     public event Action<string>? ThemeChosen;
     public event Action<int>? OpacityChosen;
-    System.Windows.Controls.Slider _solid = null!;
+    System.Windows.Controls.Slider? _solid; int _solidity = 100; System.Windows.Threading.DispatcherTimer? _solidLater;
 
     /// How solid the panel is, in percent. The taskbar numbers don't change.
-    public int Solid { get => (int)Math.Round(_solid.Value); set => _solid.Value = Logic.Solid(value); }
+    public int Solid
+    {
+        get => _solidity;
+        set
+        {
+            int v = Logic.Solid(value); if (v == _solidity) return; _solidity = v; Opacity = v / 100.0; if (_solid != null) _solid.Value = v;
+            if (_solidLater == null) { _solidLater = new() { Interval = TimeSpan.FromMilliseconds(400) }; _solidLater.Tick += (_, _) => { _solidLater.Stop(); OpacityChosen?.Invoke(Solid); }; } // saved once the dragging has stopped
+            _solidLater.Stop(); _solidLater.Start();
+        }
+    }
 
     /// A slider from a lowest percentage to 100.
     internal static System.Windows.Controls.Slider Slide(string name, int least)
@@ -239,33 +218,18 @@ public sealed partial class Panel
         System.Windows.Automation.AutomationProperties.SetName(s, name); return s;
     }
 
-    UIElement BuildOpacity()
+    FrameworkElement BuildOpacity()
     {
-        _solid = Slide("Opacity", Logic.LeastSolid); _solid.ToolTip = "How see-through this panel is. The numbers on the taskbar stay as they are.";
-        var shown = T("100%", 12, Dim); shown.TextAlignment = TextAlignment.Right; var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        later.Tick += (_, _) => { later.Stop(); OpacityChosen?.Invoke(Solid); }; // saved once the dragging has stopped
-        _solid.ValueChanged += (_, _) => { Opacity = Solid / 100.0; shown.Text = Solid + "%"; later.Stop(); later.Start(); };
-        var row = Cols(new[] { 62.0, 0, 44 }, T("Opacity", 13, Text, true), _solid, shown); row.Margin = new Thickness(0, 8, 0, 2); return row;
-    }
-
-    public event Action<int>? TextSizeChosen;
-    readonly StackPanel _textSizes = new() { Orientation = Orientation.Horizontal };
-    /// Bigger words and numbers, here and on the taskbar, in percent.
-    UIElement BuildTextSize()
-    {
-        foreach (var (name, size) in Logic.TextSizes)
-        {
-            var b = SmallButton(name); b.Tag = size; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0); b.ToolTip = "Changes this panel and the numbers on the taskbar.";
-            b.Click += (_, _) => TextSizeChosen?.Invoke(size); _textSizes.Children.Add(b);
-        }
-        SetTextSize(100); var row = Cols(new[] { 70.0, 0 }, T("Text Size", 13, Text, true), _textSizes); row.Margin = new Thickness(0, 8, 0, 4); return row;
+        var slide = _solid = Slide("Opacity", Logic.LeastSolid); slide.Value = Solid; var shown = T(Solid + "%", 12, Dim); shown.TextAlignment = TextAlignment.Right;
+        slide.ValueChanged += (_, _) => { Solid = (int)Math.Round(slide.Value); shown.Text = Solid + "%"; };
+        var row = Cols(new[] { 0.0, 48 }, slide, shown); row.Margin = new Thickness(-7, 0, 10, 0); return row;
     }
 
     public event Action<string>? WarnChosen;
-    /// What makes DataHUD easier to see. Each warning choice shows its own four signs.
-    UIElement BuildAccess()
+    /// Each warning choice shows its own four signs.
+    FrameworkElement BuildPalette()
     {
-        var sets = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-2, 6, -4, 0) }; var all = new List<(Border box, string name, List<Sign> signs)>();
+        var sets = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -6, 0) }; var all = new List<(Border box, string name, List<Sign> signs)>();
         foreach (var (name, tip) in WarnColors.Sets)
         {
             var signs = new[] { Level.Good, Level.Warn, Level.High, Level.Hot }.Select(l => new Sign { Level = l, Width = 10, Height = 10, Margin = new Thickness(l == Level.Good ? 9 : 5, 1, 0, 0) }).ToList();
@@ -280,47 +244,39 @@ public sealed partial class Panel
             foreach (var (box, name, signs) in all) { box.BorderBrush = name == now ? Theme.Accent : Theme.Track; WarnColors.Use(name); foreach (var s in signs) s.Fill = (Theme.Now.Light ? Theme.OnLight : Theme.OnDark)[s.Level]; }
             WarnColors.Use(now);
         }
-        Mark(); Theme.Changed.On(sets, Mark); var head = T("Warning Colors", 13, Text, true); head.Margin = new Thickness(0, 6, 0, 0); var top = T("Accessibility", 13, Dim, true); top.Margin = new Thickness(0, 10, 0, 0);
-        return new StackPanel { Children = { top, BuildTextSize(), head, sets } };
+        Mark(); Theme.Changed.On(sets, Mark); return sets;
     }
-    public void SetTextSize(int size)
-    {
-        foreach (Button b in _textSizes.Children) b.Background = (int)b.Tag == size ? Theme.Button : Raised;
-        Big = size / 100.0;
-    }
+    public void SetTextSize(int size) => Big = size / 100.0;
 
+    /// The ones that show first: some of every kind.
+    static readonly string[] Dozen = { "Graphite", "Blackout", "Slate", "Midnight", "Light", "Sage", "Ocean", "Lavender", "Juniper", "Aurora", "Galaxy", "Sapphire" };
     /// Each button wears its own theme.
-    UIElement BuildThemes()
+    FrameworkElement BuildThemes()
     {
-        System.Windows.Controls.Primitives.UniformGrid Rows() => new() { Columns = 4, Margin = new Thickness(-2, 8, -4, 0) };
-        var still = Rows(); var moving = Rows(); var stones = Rows(); var boxes = new List<(Border box, string name)>();
+        System.Windows.Controls.Primitives.UniformGrid Rows() => new() { Columns = 4, Margin = new Thickness(0, 0, -6, 0) };
+        var few = Rows(); var still = Rows(); var moving = Rows(); var stones = Rows(); var page = new StackPanel(); var boxes = new List<(Border box, string name)>();
         SolidColorBrush F(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         var gems = new List<Sign>();
         void Mark() { foreach (var g in gems) g.Visibility = Theme.Cute ? Visibility.Visible : Visibility.Collapsed; foreach (var (box, name) in boxes) box.BorderBrush = Theme.Now.Name == name ? Theme.Accent : Theme.Track; }
-        foreach (var t in Theme.All)
+        Border Make(Theme t)
         {
             var words = T(t.Name, 11.5, F(t["Text"])); var dots = new StackPanel { Orientation = Orientation.Horizontal, Children = { words } };
             if (t.Group == 2) { gems.Add(new Sign { Width = 16, Height = 16, Gem = t, Margin = new Thickness(6, 0, 0, 0) }); dots.Children.Add(gems[^1]); } else foreach (var slot in new[] { "Accent", "Cpu", "Gpu" }) dots.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = F(t[slot]), Margin = new Thickness(slot == "Accent" ? 7 : 3, 1, 0, 0) });
             var b = new Button { Content = dots, Background = t.Motion != null ? Scene.SkyOf(t.Motion) : F(t["Back"]), Template = Pill(), Padding = new Thickness(4, 5, 4, 6), ToolTip = t.Tip, Cursor = System.Windows.Input.Cursors.Hand };
             System.Windows.Automation.AutomationProperties.SetName(b, t.Name + " theme");
             var box = new Border { Child = b, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Margin = new Thickness(0, 0, 6, 6) };
-            b.Click += (_, _) => ThemeChosen?.Invoke(t.Name); boxes.Add((box, t.Name)); (t.Group switch { 0 => still, 1 => moving, _ => stones }).Children.Add(box);
+            b.Click += (_, _) => ThemeChosen?.Invoke(t.Name); boxes.Add((box, t.Name)); return box;
         }
-        Mark(); Theme.Changed.On(still, Mark);
-        return new StackPanel { Children = { still, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Animated", 13, Text, true), moving } }, new StackPanel { Margin = new Thickness(0, 4, 0, 0), Children = { T("Birthstones", 13, Text, true), stones } } } };
-    }
-
-    public event Action<bool>? CuteChosen;
-    UIElement BuildCute()
-    {
-        var both = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (bool on in new[] { false, true })
+        var first = Dozen.Select(n => Theme.All.First(t => t.Name == n)).ToList(); if (first.All(t => t.Name != Theme.Now.Name) && Theme.All.FirstOrDefault(t => t.Name == Theme.Now.Name) is { } mine) first[^1] = mine; // the chosen one is always there
+        foreach (var t in first) few.Children.Add(Make(t));
+        var more = SmallButton($"All {Theme.All.Length}"); more.FontSize = 11.5; more.Margin = new Thickness(0, 2, 0, 0); more.HorizontalAlignment = HorizontalAlignment.Left; page.Children.Add(few); page.Children.Add(more);
+        more.Click += (_, _) =>
         {
-            var b = SmallButton(on ? "On" : "Off"); b.Tag = on; b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0); b.Click += (_, _) => CuteChosen?.Invoke(on); both.Children.Add(b);
-            b.ToolTip = "A small face on the dot in this panel. Birthstones also get a little gem, sparkles and rounder cards.";
-        }
-        void Mark() { foreach (Button b in both.Children) b.Background = (bool)b.Tag == Theme.Cute ? Theme.Button : Raised; }
-        Mark(); Theme.Changed.On(both, Mark); var row = Cols(new[] { 78.0, 0 }, T("Cute Faces", 13, Text, true), both); row.Margin = new Thickness(0, 6, 0, 0); return row;
+            page.Children.Clear(); boxes.Clear(); gems.Clear(); foreach (var t in Theme.All) (t.Group switch { 0 => still, 1 => moving, _ => stones }).Children.Add(Make(t));
+            page.Children.Add(still); foreach (var (name, l) in new[] { ("Animated", moving), ("Birthstones", stones) }) { var head = T(name, 12, Dim, true); head.Margin = new Thickness(0, 4, 0, 6); page.Children.Add(head); page.Children.Add(l); }
+            Mark();
+        };
+        Mark(); Theme.Changed.On(page, Mark); return page;
     }
 
     /// Windows' own color wheel.
@@ -331,7 +287,7 @@ public sealed partial class Panel
         try { return d.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? $"#{d.Color.R:X2}{d.Color.G:X2}{d.Color.B:X2}" : null; } finally { owner.ReleaseHandle(); }
     }
 
-    void PickInk(string color) { SetInk(color); if (CanUndoAll) _undo = null; Hint(); }
+    public void PickInk(string color) { SetInk(color); if (CanUndoAll) _undo = null; Hint(); }
 
     /// A color that was saved, or "" for automatic.
     public static string Ink(string? color) => color != null && System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$") ? color.ToUpperInvariant() : "";
@@ -340,11 +296,6 @@ public sealed partial class Panel
     public void SetInk(string? color)
     {
         color = Ink(color); bool changed = color != TextColor; TextColor = color;
-        foreach (Button b in _inks.Children)
-        {
-            bool custom = (string)b.Tag == "?", on = custom ? color is not ("" or "#FFFFFF" or "#000000") : (string)b.Tag == color;
-            b.Background = on ? Theme.Button : Raised; if (custom) b.Content = on ? "Color " + color : "Pick a Color";
-        }
         if (changed) TextColorChanged?.Invoke(color);
     }
 
@@ -359,7 +310,7 @@ public sealed partial class Panel
     void Jump(string card) { if (Deeper.TryGetValue(card, out int deep)) { _deepNext = deep; Morph(View.Inspect); return; } int from = Tab; Select(Details[card]); CameFrom(from); }
 
     /// Opens the list of apps with the most traffic.
-    void WhoUsesIt() { if (Customizing) return; int from = Tab; Select(3); CameFrom(from); if (_byNet[0].row.Root.Parent is FrameworkElement c) Dispatcher.BeginInvoke(() => c.BringIntoView()); }
+    void WhoUsesIt() { if (Customizing) return; int from = Tab; Select(3); CameFrom(from); if (!Scrolls && _byNet[0].row.Root.Parent is FrameworkElement c) Dispatcher.BeginInvoke(() => c.BringIntoView()); }
 
     int _from = -1; // the tab a jump started on
     readonly Button _back = new() { FontSize = 12.5, Padding = new Thickness(14, 6, 16, 7), Background = Theme.Button, Foreground = Text, Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand };
@@ -379,9 +330,10 @@ public sealed partial class Panel
 
     void CameFrom(int tab)
     {
+        if (Scrolls && Showing == View.Look) tab = -1; // on one page, back is only a turn of the wheel
         _from = tab; _backBox.BeginAnimation(OpacityProperty, null); _backBox.Visibility = tab >= 0 ? Visibility.Visible : Visibility.Collapsed;
         if (tab < 0) return;
-        _back.Content = "‹  Back to " + TabNames[tab];
+        _back.Content = "‹  Back to " + (Scrolls ? PartList[Home(tab)].Name : TabNames[tab]);
         _backBox.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250)));
     }
 
@@ -391,40 +343,38 @@ public sealed partial class Panel
     UIElement Leads(Border card, DockPanel head, string title, UIElement? note)
     {
         var arrow = new Path { Data = Geometry.Parse("M0,0 L3.5,3.5 L0,7"), Stroke = Dim, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Margin = new Thickness(7, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        head.Children.Add(arrow);
+        head.Children.Add(arrow); bool Goes() => !Scrolls || Deeper.ContainsKey(title) || title is "CPU" or "GPU"; _leadsOf.Add(() => arrow.Visibility = Goes() ? Visibility.Visible : Visibility.Collapsed);
         void Light(bool on) { card.Background = on ? Theme.Lit : CardBack; arrow.Stroke = on ? Theme.AccentSoft : Dim; card.Cursor = on ? System.Windows.Input.Cursors.Hand : null; }
         bool down = false;
-        card.MouseEnter += (_, _) => Light(!Customizing); card.MouseLeave += (_, _) => { down = false; Light(false); };
-        card.MouseLeftButtonDown += (_, _) => down = !Customizing;
+        card.MouseEnter += (_, _) => Light(!Customizing && Goes()); card.MouseLeave += (_, _) => { down = false; Light(false); };
+        card.MouseLeftButtonDown += (_, _) => down = !Customizing && Goes();
         card.MouseLeftButtonUp += (_, _) => { if (!down) return; down = false; Light(false); Jump(title); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (note != null) row.Children.Add(note);
         if (title == "Network")
         {
             var who = new Button { Content = "Apps Using It", FontSize = 11, Foreground = Text, Background = Raised, Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(8, -3, 0, -3), Template = Pill(), VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Shows which apps are downloading and uploading." };
-            who.Click += (_, _) => WhoUsesIt(); row.Children.Add(who);
+            who.Click += (_, _) => WhoUsesIt(); row.Children.Add(who); _leadsOf.Add(() => who.Visibility = Goes() ? Visibility.Visible : Visibility.Collapsed);
         }
         return row;
     }
 
     // ---- heat levels ----
 
-    Border _levelBox = null!;
-    readonly TextBlock _levelWords = Words("");
+    TextBlock? _levelWords; Button? _levelReset; // only while Settings is open
     readonly Dictionary<string, (System.Windows.Controls.TextBox warm, System.Windows.Controls.TextBox hot)> _levels = new();
     readonly Dictionary<string, TextBlock> _between = new();
-    readonly Button _levelReset = SmallButton("Reset Levels");
     bool _levelScript;
     /// Raised when the user changes what counts as warm or too hot.
     public event Action? LevelsChanged;
 
-    Border BuildLevels()
+    FrameworkElement BuildLevels()
     {
-        _levelReset.Click += (_, _) => AutoLevels();
-        var top = new DockPanel { LastChildFill = false }; DockPanel.SetDock(_levelReset, Dock.Right); top.Children.Add(_levelReset); top.Children.Add(T("Heat Levels", 13, Text, true));
+        _levels.Clear(); _between.Clear(); _levelWords = Words(""); _levelReset = SmallButton("Reset Levels"); _levelReset.Click += (_, _) => AutoLevels();
+        var top = new DockPanel(); DockPanel.SetDock(_levelReset, Dock.Right); top.Children.Add(_levelReset); top.Children.Add(_levelWords);
         var widths = new[] { 0.0, 76, 76, 76 };
         TextBlock Title(string s, Level l) => T(s, 11.5, Colors[l], true, TextAlignment.Center);
-        var parts = new List<UIElement> { top, _levelWords, Cols(widths, new TextBlock(), Title("Warm", Level.Warn), Title("Hot", Level.High), Title("Too Hot", Level.Hot)) };
+        var parts = new StackPanel { Children = { top, Cols(widths, new TextBlock(), Title("Warm", Level.Warn), Title("Hot", Level.High), Title("Too Hot", Level.Hot)) } };
         foreach (var name in Logic.LevelNames)
         {
             System.Windows.Controls.TextBox Box(string what)
@@ -436,12 +386,10 @@ public sealed partial class Panel
                 return b;
             }
             var (w, h) = _levels[name] = (Box("warm"), Box("too hot"));
-            parts.Add(Cols(widths, T(name, 12.5, Text), w, _between[name] = T("", 12.5, Dim, false, TextAlignment.Center), h));
+            parts.Children.Add(Cols(widths, T(name, 12.5, Text), w, _between[name] = T("", 12.5, Dim, false, TextAlignment.Center), h));
         }
-        _levelBox = EditBox(parts.ToArray()); FillLevels(); return _levelBox;
+        FillLevels(); return parts;
     }
-
-    void ShowLevels() => _levelBox.Visibility = Shown == 2 && _card == null && _section == Section.Cards ? Visibility.Visible : Visibility.Collapsed;
 
     void ReadLevel(string name)
     {
@@ -464,7 +412,7 @@ public sealed partial class Panel
     /// Shows the levels in use, here and on the Heat tab. The row being typed in is left alone.
     void FillLevels(string? typing = null)
     {
-        _levelWords.Text = $"Where colors and warnings change, in {Degrees.Unit}. Hot is always halfway. The pop-up at Too Hot is Overheating Alert, under Settings when you right-click the strip.";
+        if (_levelWords != null) _levelWords.Text = $"In {Degrees.Unit}. Hot is always halfway.";
         foreach (var (name, (w, h)) in _levels)
         {
             var l = Logic.LevelsFor(name); _between[name].Text = Degrees.Level(Logic.Halfway(l.Warm, l.Hot));
@@ -472,15 +420,12 @@ public sealed partial class Panel
             w.Text = Degrees.Level(l.Warm); h.Text = Degrees.Level(l.Hot); w.BorderBrush = h.BorderBrush = Theme.Edge;
         }
         foreach (var p in _parts) if (p.Name != null) { (p.Warm, p.Hot) = Logic.LevelsFor(p.Name); p.Limit!.Set($"{Degrees.Show(p.Hot):0}", Degrees.Unit); }
-        _levelReset.Visibility = Logic.Own.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_levelReset != null) _levelReset.Visibility = Logic.Own.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// The CPU told us its real limit.
     public void LimitChanged() { FillLevels(); if (_cpuRow != null) _cpuRow.ToolTip = Tips.For("Temperatures", "CPU"); }
     FrameworkElement? _cpuRow;
-
-    /// Opens the editor on the Heat tab, where the levels are.
-    public void EditLevels() { if (Showing == View.Glance) SetView(View.Look); Select(2); Customize(true); }
 
     // ---- the editor for one card ----
 
@@ -534,9 +479,9 @@ public sealed partial class Panel
         _card = id == null ? null : _points[id];
         OpenCardPicker(false);
         bool one = _card != null;
-        _cardEditor.Visibility = one ? Visibility.Visible : Visibility.Collapsed; ShowLevels();
+        _cardEditor.Visibility = one ? Visibility.Visible : Visibility.Collapsed;
         ShowPages();
-        foreach (int i in CardTabs) _flows[i].Only = one && i == Tab ? _flows[i].Pieces.First(p => TabNames[i] + "/" + p.Id == id) : null;
+        if (Scrolls) OnlyCard(id); else foreach (int i in CardTabs) _flows[i].Only = one && i == Tab ? _flows[i].Pieces.First(p => TabNames[i] + "/" + p.Id == id) : null;
         if (one) { _cardTitle.Text = "Edit the " + id!.Split('/')[1] + " Card"; FillPoints(true); }
         Hint();
     }
@@ -572,7 +517,7 @@ public sealed partial class Panel
     public void ResetCard(string id)
     {
         var before = _layout; ApplyCard(_points[id], null); Save();
-        _undo = before; _undoCard = id; Hint(); FillPoints(); _flows[Array.IndexOf(TabNames, id.Split('/')[0])].Redraw();
+        _undo = before; _undoCard = id; Hint(); FillPoints(); foreach (var f in Flows) f.Redraw();
     }
     void UndoCard()
     {

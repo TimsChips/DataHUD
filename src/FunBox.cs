@@ -10,7 +10,7 @@ using Orientation = System.Windows.Controls.Orientation;
 
 namespace DataHUD;
 
-/// The Fun part of the pencil, and the two buttons for other ways to open the panel.
+/// Fun in Settings, and what it does to the headline.
 public sealed partial class Panel
 {
     /// Who runs over this panel. Only the main one has visitors.
@@ -18,12 +18,10 @@ public sealed partial class Panel
     public Fun? Fun { get; private set; }
     /// Raised when something was turned on or off: its name.
     public event Action<string>? FunChosen;
-    Border _funBox = null!; readonly StackPanel _funRows = new(); int _funShown = -1;
+    StackPanel? _funRows; int _funShown = -1; // only while Settings is open
     bool _silly;
     public bool Silly { get => _silly; set { _silly = value; if (_last is { } l) _title.Text = Headline(l.v.Title); } }
     string Headline(string s) => _silly ? Fun.Headline(s) : s;
-
-    Border BuildFun() => _funBox = EditBox(T("Fun", 13, Text, true), Words("Crumbs collect while DataHUD runs, and bring out a hamster and others who run across this panel. None of it is useful, and it never costs anything."), _funRows);
 
     readonly StackPanel _googly = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, IsHitTestVisible = false, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-8, -4, 0, 0) };
     /// The dot keeps its color; the eyes sit on top of it and follow the mouse.
@@ -43,7 +41,7 @@ public sealed partial class Panel
     /// Only rebuilt when there is a new crumb and someone is looking at it.
     void ShowFun()
     {
-        if (Fun is not { } f || _section != Section.Fun || !Customizing || _funShown == (int)f.Crumbs) return;
+        if (Fun is not { } f || _funRows == null || _funShown == (int)f.Crumbs) return;
         _funShown = (int)f.Crumbs; _funRows.Children.Clear();
         if (!f.Playing)
         {
@@ -52,7 +50,7 @@ public sealed partial class Panel
         }
         var count = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6), Children = { T($"{_funShown:N0}", 24, Text, true), T(_funShown == 1 ? "crumb" : "crumbs", 12, Dim) } };
         ((TextBlock)count.Children[1]).Margin = new Thickness(6, 11, 0, 0); count.ToolTip = "Crumbs collect while DataHUD runs. They do nothing and can't be spent. One a minute, ten for a game you played, one for poking a visitor.";
-        var g = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 0) };
+        var g = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 0, -3, 0) };
         foreach (var (name, at, tip) in Fun.All)
         {
             bool has = f.Has(name), on = f.Uses(name); UIElement look;
@@ -72,28 +70,6 @@ public sealed partial class Panel
         var calm = SmallButton("Turn Off Fun"); calm.HorizontalAlignment = System.Windows.HorizontalAlignment.Left; calm.Margin = new Thickness(0, 0, 0, 6);
         calm.ToolTip = "Everyone leaves and crumbs stop collecting. The ones you have stay."; calm.Click += (_, _) => FunChosen?.Invoke("");
         _funRows.Children.Add(count); _funRows.Children.Add(g); _funRows.Children.Add(calm);
-    }
-
-    // ---- other ways to open the panel ----
-
-    readonly Dictionary<string, Button> _ways = new(); public const string OnTaskbar = "Icon on the Taskbar", OnDesktop = "Desktop Shortcut";
-    /// Raised with the way and whether it should be on.
-    public event Action<string, bool>? WayChosen;
-
-    UIElement BuildWays()
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
-        foreach (var (name, tip) in new[] { (OnTaskbar, "An icon next to your other apps, like File Explorer or your browser has. Click it to open or close the panel."), (OnDesktop, "An icon on your desktop that opens the panel.") })
-        {
-            var b = _ways[name] = SmallButton(name); b.FontSize = 11.5; b.Padding = new Thickness(9, 3, 9, 4); b.Margin = new Thickness(0, 0, 6, 0); b.ToolTip = tip; b.Tag = false; row.Children.Add(b);
-            b.Click += (_, _) => WayChosen?.Invoke(name, !(bool)b.Tag);
-        }
-        return new StackPanel { Children = { T("Show DataHUD Like Your Other Apps", 13, Text, true), Words("Click the icon to open or close this panel. Ctrl+Alt+S works everywhere too, also in a game."), row, new Border { Height = 1, Background = Line, Margin = new Thickness(0, 8, 0, 10) } } };
-    }
-    public void SetWay(string name, bool on)
-    {
-        var b = _ways[name]; b.Tag = on; b.Background = on ? Theme.Button : Raised; b.Content = (on ? "✓ " : "+ ") + name;
-        System.Windows.Automation.AutomationProperties.SetName(b, $"{name}, {(on ? "on" : "off")}");
     }
 
     // ---- readings that outlive an update ----

@@ -40,6 +40,9 @@ public static class Plays
 {
     public static string Long(double minutes) => minutes < 60 ? $"{Math.Max(1, minutes):0} min" : $"{Math.Floor(Math.Round(minutes) / 60):0} h {Math.Round(minutes) % 60:0} min";
 
+    /// Which temperature nothing read during the whole game, to stand beside "Nothing".
+    public static string Unread(Session s) => (s.MaxCpu, s.MaxGpu) switch { (null, null) => ", temperatures not read", (null, _) => ", CPU temperature not read", (_, null) => ", GPU temperature not read", _ => "" };
+
     /// The same game the time before.
     public static Session? Before(IEnumerable<Session> past, Session s) => past.Where(p => p != s && p.App == s.App && p.Start < s.Start && p.AvgFps > 0).MaxBy(p => p.Start);
 
@@ -213,7 +216,7 @@ public sealed partial class Panel
             foreach (var (title, share) in held)
             {
                 bar.ColumnDefinitions.Add(new() { Width = new GridLength(share, GridUnitType.Star) }); var part = new Border { Background = Of(title), CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 2, 0) }; Grid.SetColumn(part, bar.ColumnDefinitions.Count - 1); bar.Children.Add(part);
-                words.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2), Children = { new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = Of(title), Margin = new Thickness(0, 1, 5, 0), VerticalAlignment = VerticalAlignment.Center }, T($"{(title == "Running Smoothly" ? "Nothing" : title)} {share * 100:0}%", 12, Dim) } });
+                words.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2), Children = { new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = Of(title), Margin = new Thickness(0, 1, 5, 0), VerticalAlignment = VerticalAlignment.Center }, T($"{(title == "Running Smoothly" ? "Nothing" : title)} {share * 100:0}%{(title == "Running Smoothly" ? Plays.Unread(s) : "")}", 12, Dim) } });
             }
             p.Children.Add(bar); p.Children.Add(words);
         }

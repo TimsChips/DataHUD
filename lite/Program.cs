@@ -70,10 +70,18 @@ static partial class Program
     static volatile bool _closing, _again;
     static void Quit() { _closing = true; _tray.Visible = false; Application.Exit(); }
 
+    /// Without the Windows account's name and the PC's, because people send this file to someone.
+    internal static string Private(string text)
+    {
+        foreach (var (name, word) in new[] { (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~"), (Environment.UserName, "(user)"), (Environment.MachineName, "(pc)") })
+            if (name.Length > 1) text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?!\w)", word, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return text;
+    }
+
     /// Writes down what happened and opens again, but not when it keeps going wrong.
     static void Broke(Exception? e, string data)
     {
-        try { Directory.CreateDirectory(data); File.WriteAllText(Path.Combine(data, "Errors.txt"), $"DataHUD Lite {Updater.Mine}, {DateTime.Now}\r\n{e}\r\n"); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        try { Directory.CreateDirectory(data); File.WriteAllText(Path.Combine(data, "Errors.txt"), $"DataHUD Lite {Updater.Mine}, {DateTime.Now}\r\n{Private(e?.ToString() ?? "")}\r\n"); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         if (_tray != null) _tray.Visible = false; if (_normal && DateTime.Now - _started > TimeSpan.FromMinutes(2)) Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--run --wait") { UseShellExecute = false }); Environment.Exit(1);
     }
 
@@ -123,7 +131,7 @@ static partial class Program
         var look = DataHUD.Look.For(DataHUD.Look.AppsLight); var font = DataHUD.Look.Type(12.5 * k); var m = new ContextMenuStrip { Renderer = new MenuLook(look), Font = font, ShowImageMargin = true, ImageScalingSize = new((int)(16 * k), (int)(16 * k)) };
         ToolStripMenuItem Item(string s, Action? go, bool? on = null, ToolStripMenuItem? under = null) { var i = new ToolStripMenuItem(s.Replace("&", "&&")) { Checked = on == true, Font = font, Padding = new(0, (int)(3 * k), 0, (int)(3 * k)) }; if (go != null) i.Click += (_, _) => go(); (under?.DropDownItems ?? m.Items).Add(i); return i; }
         void Keep(Action change) { change(); _set.Save(); _strips.Sync(); Show(); } void Line() => m.Items.Add(new ToolStripSeparator());
-        Item("Open DataHUD Lite", OpenFirst); Item(_set.Hidden ? "Show Numbers" : "Hide Numbers", () => Keep(() => _set.Hidden = !_set.Hidden)); Line();
+        Item("DataHUD Lite " + Updater.Mine, null).Enabled = false; Line(); Item("Open DataHUD Lite", OpenFirst); Item(_set.Hidden ? "Show Numbers" : "Hide Numbers", () => Keep(() => _set.Hidden = !_set.Hidden)); Line();
         var numbers = Item("Numbers on the Taskbar", null); foreach (var (id, name) in Numbers) Item(name, () => Keep(() => { if (!_set.Off.Remove(id) && _set.Off.Count < Numbers.Length - 1) _set.Off.Add(id); if (id == "PING") _ping.On = _set.Ping = !_set.Off.Contains(id); }), !_set.Off.Contains(id), numbers);
         var all = Strips.Monitors(); if (all.Count > 1) { var on = Item("Show on Monitors", null); var names = Logic.MonitorNames(all.Select(a => a.Screen.Bounds).ToList()); for (int i = 0; i < all.Count; i++) { string id = all[i].Id; Item(names[i], () => Keep(() => { if (!_set.OffMonitors.Remove(id) && all.Count(a => !_set.OffMonitors.Contains(a.Id)) > 1) _set.OffMonitors.Add(id); }), !_set.OffMonitors.Contains(id), on); } }
         if (_set.Spots.Count > 0) Item("Put Numbers by the Clock", () => Keep(() => _set.Spots.Clear()));

@@ -38,12 +38,14 @@ public sealed class WindowsFacts
                     var key = (e.ProviderName ?? "", e.Id); if (found.TryGetValue(key, out var had)) { found[key] = had with { Count = had.Count + 1 }; continue; }
                     string text = ""; try { text = e.FormatDescription() ?? ""; } catch (EventLogException) { } // its program is gone
                     if (text == "") try { text = e.Properties.Select(p => p.Value).OfType<string>().LastOrDefault(t => t.Contains(' ')) ?? ""; } catch (EventLogException) { } // drivers often leave out the sentence but keep its details
-                    found[key] = new(e.TimeCreated ?? default, 1, Source(key.Item1), OneLine(text), e.Level == 1, e.Id, key.Item1);
+                    found[key] = new(e.TimeCreated ?? default, 1, Source(key.Item1), Clean(text), e.Level == 1, e.Id, key.Item1);
                 }
             Events = found.Values.OrderByDescending(e => e.Last).ToList(); EventsRead = true;
         }
         catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { }
     }
+    /// Windows writes the account and the PC into some errors. They are left out, also as the long number Windows knows an account by.
+    public static string Clean(string s) => System.Text.RegularExpressions.Regex.Replace(Rescue.Private(OneLine(s)), @"S-1-5-21(-\d+)+|S-1-12-1(-\d+)+|\b([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}\b", m => m.Value[0] == 'S' ? "(account)" : "(address)");
     public static string OneLine(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     /// The names programs sign with, in words where it helps.
     public static string Source(string s) => s switch
@@ -117,7 +119,7 @@ public sealed class WindowsFacts
     {
         try
         {
-            if (Search(name) is { } find) { using var r = new EventLogReader(new EventLogQuery("System", PathType.LogName, find) { ReverseDirection = true }); using var e = r.ReadEvent(); if (e != null) return new(name, why, string.Join(" ", (e.FormatDescription() ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), e.TimeCreated); }
+            if (Search(name) is { } find) { using var r = new EventLogReader(new EventLogQuery("System", PathType.LogName, find) { ReverseDirection = true }); using var e = r.ReadEvent(); if (e != null) return new(name, why, Clean(e.FormatDescription() ?? ""), e.TimeCreated); }
         }
         catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { }
         return new(name, why, "", null);

@@ -50,7 +50,7 @@ public sealed partial class Panel
             all.Opacity = 0; SetView(v); Phase?.Invoke($"  view set {clock.ElapsedMilliseconds}"); UpdateLayout(); Place(); UpdateLayout(); Place(); Phase?.Invoke($"  laid out {clock.ElapsedMilliseconds}"); await Drawn();
             if (!IsVisible) return;
             // The new view is nearly solid before the old one goes, so little shines through. A see-through panel would look too dark that way, so there the two trade places.
-            Phase?.Invoke($"  new view seen from {clock.ElapsedMilliseconds}"); _ = Fade(all, 0, 1, Melt / 2); if (Opacity > 0.995) await Rest(Melt / 3);
+            Phase?.Invoke($"  next view seen from {clock.ElapsedMilliseconds}"); _ = Fade(all, 0, 1, Melt / 2); if (Opacity > 0.995) await Rest(Melt / 3);
             await Fade(_photo, 1, 0, Melt);
         }
         finally

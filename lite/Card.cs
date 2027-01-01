@@ -56,7 +56,7 @@ sealed class Card : Form
         Tile(g, A, 166, W, H, "RAM", ram is { } r ? $"{r:0}" : "–", "%", $"{_s.RamUsed:0.0} of {_s.RamTotal:0} GB", "", Look.Ram, h => h.RamUsed / h.RamTotal * 100, 0, 100, ram >= 92 ? Level.Warn : Level.Good);
         Tile(g, B, 166, W, H, "Video Memory", vram is { } m ? $"{m:0}" : "–", vram == null ? "" : "%", vram == null ? _s.GpuLoad != null ? "Shares the RAM" : "Not read" : $"{_s.VramUsed:0.0} of {_s.VramTotal:0} GB", "", Look.Gpu, h => h.VramUsed / h.VramTotal * 100, 0, 100, vram >= 95 ? Level.Warn : Level.Good);
         bool game = _s.InGame && _s.Fps > 0; var word = _s.NetHealth?.Word ?? "";
-        Tile(g, A, 266, W, H, "FPS", game ? $"{_s.Fps:0}" : "–", "", game ? _s.FpsLow is { } low ? $"{low:0} at the slowest" : "" : Sharing ? "No game open" : "Needs HWiNFO64", "", Look.Fps, h => h.InGame ? h.Fps : null, 0, null, Level.Good);
+        Tile(g, A, 266, W, H, "FPS", game ? $"{_s.Fps:0}" : "–", "", game ? _s.FpsLow is { } low ? $"{low:0} at the slowest" : "" : Sharing ? "Shows in games" : "Needs HWiNFO64", "", Look.Fps, h => h.InGame ? h.Fps : null, 0, null, Level.Good);
         Tile(g, B, 266, W, H, "Ping", _s.Ping is { } p ? $"{p:0}" : "–", _s.Ping == null ? "" : "ms", !_s.PingOn ? "Turned off" : word == "" ? "No answer yet" : word, "", Look.Net, h => h.Ping, 0, null, word is "Down" or "Drops" ? Level.High : word is "Spikes" or "Slow" ? Level.Warn : Level.Good, 40);
         float y = 366;
         if (Note != "") { Line(g, y, Note, "", null); y += 44; }

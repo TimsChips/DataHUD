@@ -253,7 +253,7 @@ public sealed partial class Panel
             var raw = _raw; _askedRaw = raw.Count > 0; var found = await Task.Run(() => Device.Read(raw));
             if (_parts7 == null || !found.SelectMany(p => p.Rows).SequenceEqual(_parts7.SelectMany(p => p.Rows))) { _parts7 = found; FillDevice(); }
         }
-        catch (Exception e) when (e is AggregateException or COMException) { _device.Children.Clear(); _device.Children.Add(EditBox(T("Windows Didn't Answer", 13, Text, true), Words("Open this tab again to retry."))); }
+        catch (Exception e) when (e is AggregateException or COMException) { _device.Children.Clear(); _device.Children.Add(EditBox(T("Windows Didn't Answer", 13, Text, true), Words("Come back here to try again."))); }
         finally { _asking = false; }
     }
 
@@ -268,7 +268,7 @@ public sealed partial class Panel
             if (part == _parts7[0])
             {
                 Button copy = SmallButton("Copy All"), update = SmallButton("Windows Update"); foreach (var b in new[] { copy, update }) { b.FontSize = 11; b.Padding = new Thickness(9, 3, 9, 4); }
-                copy.ToolTip = "Copies everything on this tab as text, handy when asking for help."; update.ToolTip = "Opens Windows Update in Settings."; update.Visibility = LinksOn ? Visibility.Visible : Visibility.Hidden; _links.Add(new(update));
+                copy.ToolTip = "Copies your hardware and Windows version as text, handy when asking for help."; update.ToolTip = "Opens Windows Update in Settings.";
                 copy.Click += (_, _) => { try { System.Windows.Clipboard.SetText(DeviceText()); copy.Content = "Copied"; } catch (COMException) { copy.Content = "Try Again"; } }; // another app can hold the clipboard
                 update.Click += (_, _) => Go("ms-settings:windowsupdate");
                 var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { update, copy } }; DockPanel.SetDock(right, Dock.Right); head.Children.Add(right);

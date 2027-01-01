@@ -112,11 +112,11 @@ public sealed partial class Panel
 
     public void SayUpdated(string from)
     {
-        if (from == "failed") Say("DataHUD didn't Update", "The new version couldn't be copied, so you still have the old one. Right-click the numbers and choose Check for Updates to try again.");
-        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", "Your settings and game history are as you left them.", "What's New", () => { Go(SelfUpdate.Page); Next(); }, onSkip: Next); // the update of DataHUD Sensors comes right after
+        if (from == "failed") Say("DataHUD didn't Update", "The new version couldn't be copied, so you still have the old one. Right-click the numbers and choose Settings, App, Check for Updates to try again.");
+        else Say($"DataHUD was Updated to {SelfUpdate.Mine}", (Scrolls && Logic.Newer("1.4.0", from) ? "The panel now scrolls. If you like tabs better, click Tabs at the bottom of it. " : "") + "Your settings and game history are as you left them.", "What's New", () => { Go(SelfUpdate.Page); Next(); }, onSkip: Next); // the update of DataHUD Sensors comes right after
     }
 
-    public void SaySwitched() => Say("You Now Have the Full DataHUD", "It took the place of DataHUD Lite. To go back, right-click the numbers and choose Switch to DataHUD Lite.");
+    public void SaySwitched() => Say("You Now Have the Full DataHUD", "It took the place of DataHUD Lite. To go back, right-click the numbers and choose Settings, App, Switch to Lite.");
 
     /// Switches to DataHUD Lite: to the copy kept from last time, or to a download when there is none or a newer one. starts: whether this one starts with Windows, so Lite does the same. False when it didn't work; the panel then says why.
     public async Task<bool> SwitchNow(bool starts, OtherOne lite)

@@ -13,6 +13,8 @@ public sealed class OwnSensors
     Board? _b; FrameRate _rate = new(); long _seen, _tried; int _front, _window; readonly Dictionary<int, (string Name, long At)> _names = new();
     public Func<long> Clock = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); long Utc => Clock();     // another one only in tests
 
+    /// Only Intel processors say in plain words that they slow down, see Hot in sensors/core/Chip.cs. For AMD that needs HWiNFO64.
+    public static Func<bool> TellsSlowing = () => Intel.Value; static readonly Lazy<bool> Intel = new(() => SensorSetup.Maker == "GenuineIntel");     // another one only in tests
     /// What the last Fill gave, for saying where a reading came from.
     public bool GaveHeat { get; private set; } public bool GaveFps { get; private set; }
     /// True when the background part gave something.
@@ -22,7 +24,7 @@ public sealed class OwnSensors
         if (n == null) { if (now - _tried < 5000 && now >= _tried) return false; _tried = now; Wake(now); _b?.Dispose(); _b = Board.Open(Sheet, Trust); n = _b?.Read(now); _seen = 0; _rate = new(); _front = _window = 0; if (n == null) return false; }
         if (n.Quarter < _seen - 8) { _seen = 0; _rate = new(); _front = _window = 0; }     // the PC's clock was set back: what was counted lies in the future now
         if (now - _woke > 1_800_000) _again = 30_000;     // it has run well for a while, so the next stop is a new one
-        if (n.Temp is { } t) { s.CpuTemp = t; if (n.Hot) s.CpuThrottle = true; } if (n.Watts is { } w) s.CpuPower = w; Cores = (n.Cores1, n.Cores2);
+        if (n.Temp is { } t) { s.CpuTemp = t; s.KnowsSlowing |= TellsSlowing(); if (n.Hot) s.CpuThrottle = true; } if (n.Watts is { } w) s.CpuPower = w; Cores = (n.Cores1, n.Cores2);
         foreach (var (q, d) in n.Frames.OrderBy(x => x.Quarter)) if (q > _seen) _rate.Add(q, d.Pid, Name(d.Pid), d.Chain.ToString(), d.Frames, d.SumMs, d.CpuMs, d.GpuMs, d.Slow);
         if (n.Frames.Count > 0) _seen = Math.Max(_seen, n.Frames.Max(x => x.Quarter)); if (_names.Count > 400) _names.Clear();
         int pid = InFront(); if (pid == 0 || pid == Environment.ProcessId) pid = _window;     // a click on DataHUD itself keeps the game
@@ -30,13 +32,18 @@ public sealed class OwnSensors
         if (n.Frames.Count > 0)
         {
             var r = _rate.Look(n.Quarter); if (r == null && _rate.Steady(_front, n.Quarter) && _rate.Everyone(n.Quarter).FirstOrDefault(x => x.Pid == _front) is { Fps: > 0 } at && GameNames.IsGame(Name(_front))) r = new(at.Fps, 1000 / at.Fps, null, null, null, null, null, _front);     // just clicked: the FPS is known already, the slowest frames follow
-            s.Fps = r?.Fps; s.FrameMs = r?.Ms; s.FpsLow = r?.Low; s.LowBy = r?.Low == null ? null : "own"; s.FpsLow01 = r?.Low01; s.FrameMsHigh = r?.HighMs; s.CpuBusy = r?.CpuMs; s.GpuBusy = r?.GpuMs; s.Drawing = r == null ? null : Name(r.Pid);
+            // The own part doesn't measure how long the graphics card works on a frame. When HWiNFO64 watches the same game and has just renewed its numbers, its share of a frame counts, in our frame time.
+            double? card = r is { GpuMs: null } && s.GpuBusy > 0 && s.FrameMs > 0 && s.TheirAge <= Fresh && string.Equals(s.Drawing, Name(r.Pid), StringComparison.OrdinalIgnoreCase) && Alike(n.Quarter, s.Drawing!) == 1 ? Math.Min(1, s.GpuBusy.Value / s.FrameMs.Value) * r.Ms : r?.GpuMs;
+            s.Fps = r?.Fps; s.FrameMs = r?.Ms; s.FpsLow = r?.Low; s.LowBy = r?.Low == null ? null : "own"; s.FpsLow01 = r?.Low01; s.FrameMsHigh = r?.HighMs; s.CpuBusy = r?.CpuMs; s.GpuBusy = card; s.Drawing = r == null ? null : Name(r.Pid);
             // Two copies of one game, as with two accounts: the one in front, or last in front, keeps the plain name, the others are "RuneLite 2" and so on.
             s.AllFps = _rate.Everyone(n.Quarter).Select(x => (x.Pid, Name: Name(x.Pid), x.Fps)).Where(x => GameNames.IsGame(x.Name) && x.Fps >= 10).GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(g => g.OrderBy(x => x.Pid == _front ? 0 : 1).ThenBy(x => x.Pid).Select((x, i) => (i == 0 ? x.Name : $"{x.Name} {i + 1}", x.Fps))).OrderByDescending(x => x.Fps).ToList();
         }
         GaveHeat = n.Temp != null; GaveFps = n.Frames.Count > 0; return GaveHeat || GaveFps;
     }
+    const int Fresh = 5; // seconds; it renews them every two, unless someone chose otherwise
+    /// How many programs of this name draw. Of two copies of a game nobody knows which one HWiNFO64 watches.
+    int Alike(long quarter, string name) => _rate.Everyone(quarter).Count(x => string.Equals(Name(x.Pid), name, StringComparison.OrdinalIgnoreCase));
     /// Whose FPS to show: the game in front, or else the game that runs beside a browser or a chat, rather than whatever that draws.
     int Follow(int pid, long quarter)
     {

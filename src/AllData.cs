@@ -401,7 +401,7 @@ public sealed class AllData : DockPanel
             foreach (var id in _layout.Sort("Highlights", AllTops()).Where(n => _layout.IsOn("Highlights/" + n)))
             {
                 int i = built.TryGetValue(id, out int b) ? b : id[0] == '+' ? Enumerable.Range(0, _raw.Count).FirstOrDefault(k => IdOf(_raw[k]) == id, -1) : -1;
-                if (i >= 0 && InPart(_raw[i], _part)) Add(id[0] == '+' ? NameOf(id) : id, Explain(_raw[i].Label, $"{_raw[i].Label}, from {_raw[i].Sensor}"), i);
+                if (i >= 0 && InPart(_raw[i], _part)) Add(id[0] == '+' ? NameOf(id) : id, Explain(_raw[i].Label, $"{_raw[i].Label}, from {Layout.Shown(_raw[i].Sensor)}"), i);
             }
             if (_items[^1] == head && _part != "") _items.Remove(head);
         }
@@ -414,7 +414,7 @@ public sealed class AllData : DockPanel
             var r = _raw[i];
             if (_kind != 0 && r.Type != _kind || !InPart(r, _part)) continue;
             if (!Matches(r, words)) continue;
-            if (r.Sensor != group) { group = r.Sensor; _items.Add(new Item { Name = group, Head = true }); }
+            if (r.Sensor != group) { group = r.Sensor; _items.Add(new Item { Name = Layout.Shown(group), Head = true }); }
             Add(Say(r.Label), Explain(r.Label, r.Label), i); shown++;
         }
         _count.Text = _raw.Count == 0 ? "No Data" : $"{shown} Readings";

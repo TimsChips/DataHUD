@@ -44,15 +44,20 @@ public sealed class GamePings
         catch (JsonException) { } // broken: it starts again, and asks again
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _unread = true; } // in use: leave it alone, and don't ask
         _k.By = (_k.By ?? new()).Where(x => x.Key is "own" or "hwinfo" && x.Value is > 0 and < 1e9).ToDictionary(x => x.Key, x => x.Value);
-        _k.Waiting = (_k.Waiting ?? new()).Where(g => g is { App: { Length: > 0 and < 100 }, Seconds: > 0 and < 1e9 } && (g.V >= PingGame.Now || Titles.Of(g.App) != Titles.Other)).ToList(); // an older version couldn't tell an unknown game from an app, so that stays here foreach (var g in _k.Waiting) { g.Found = (g.Found ?? new()).Where(x => Ways.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value); g.Said ??= new(); g.Pings ??= new(); }
+        _k.Waiting = (_k.Waiting ?? new()).Where(g => g is { App: { Length: > 0 and < 100 }, Seconds: > 0 and < 1e9 } && (g.V >= PingGame.Now || Titles.Of(g.App) != Titles.Other)).ToList(); // an older version couldn't tell an unknown game from an app, so that stays here
+        foreach (var g in _k.Waiting) { g.Found = (g.Found ?? new()).Where(x => Ways.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value); g.Said ??= new(); g.Pings ??= new(); }
     }
 
     public IReadOnlyList<PingGame> Waiting => _k.Waiting; public bool Answered => _k.Shares != null;
     public bool Sharing => _k.Shares == true; public bool Full => Sharing && _k.Covers >= Share.Covers;
     /// One question. No is final. Closed without an answer, it comes once more on another day. A yes to the shorter list is shown the longer one, once.
-    public bool ShouldAsk => Share.Offered && !_unread && _k.Shares == null && !(_k.ClosedOn is { } d && d.Date == Today().Date); public bool ShouldTell => Share.Offered && !_unread && Sharing && !Full && !_k.Told;
+    public bool ShouldAsk => Share.Offered && !_unread && (OldNo || _k.Shares == null) && !(_k.ClosedOn is { } d && d.Date == Today().Date); public bool ShouldTell => Share.Offered && !_unread && Sharing && !Full && !_k.Told;
     /// OK to the longer list, from now on: nothing from before goes into it.
     public void Agree() { if (!Sharing || Full) return; lock (_lock) { _k.Covers = Share.Covers; _k.Told = true; _k.FullFrom = Today(); _k.By = new(); _changed = true; } Save(true); }
+    /// A no that 1.3.0 saved. It wrote the same when the panel was only closed, and people lost the question without noticing, so it comes once more. Later versions say how a no came about, and those are never asked again.
+    bool OldNo => _k.Shares == false && _k.How == null;
+    /// The question has been on screen long enough to be seen. For an old no that was the last time, whatever happens next, also if DataHUD is stopped now.
+    public void Seen() { if (!OldNo || _unread) return; lock (_lock) { _k.How = "asked again"; _changed = true; } Save(true); }
     /// The question was on screen and went away without an answer. Nothing is shared, and the second time that is a no.
     public void Closed() { if (_k.Shares != null || _unread) return; lock (_lock) { _k = _k.ClosedOn == null ? new() { ClosedOn = Today() } : new() { Shares = false, Covers = Share.Covers, How = "closed", ClosedOn = Today() }; _changed = true; } Save(true); }
     /// Closed without an answer: the shorter report stays, and nobody asks again.

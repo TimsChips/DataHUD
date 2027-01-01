@@ -31,12 +31,12 @@ public sealed partial class Panel
     readonly Button[] _deepTabs = new Button[DeepNames.Length];
     readonly DockPanel[] _deepPages = new DockPanel[DeepNames.Length]; readonly Roll[] _deepRolls = new Roll[DeepNames.Length];
     readonly List<(int tab, IScrolls list)> _lists = new(); // under other cards; Processes has a page of its own
-    readonly List<(int tab, Action<Seen> show)> _deepFills = new();
+    readonly List<(int tab, Action<Seen> show, StackPanel? of)> _deepFills = new();
     readonly ProcList _procList = new();
     int _deepTab, _lookTab; // where Look was
 
     /// The width of the panel before it is shrunk to fit a small screen.
-    double Wide => Showing == View.Inspect ? DeepW : W;
+    double Wide => InSettings ? SettingsW : Showing == View.Inspect ? DeepW : W;
     /// The tab of Look on screen, 5 for All Data, or -1.
     public int Shown => Showing == View.Glance ? -1 : Showing == View.Look ? Tab : _deepTab == DeepAll ? 5 : _deepTab == DeepDevice ? 7 : -1;
 
@@ -49,32 +49,31 @@ public sealed partial class Panel
         if (key != null) head.Children.Add(Swatch(key));
         head.Children.Add(T(title, 13, Text, true)); if (right != null) { DockPanel.SetDock(right, Dock.Right); head.Children.Add(right); }
         body.Children.Add(head); _tipCards.Add((title, body));
-        return new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = body };
+        var card = new Rounded { Background = CardBack, Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8), Child = body };
+        _deepTitles[card] = _deepBodies[body] = DeepNames[_making] + "/" + title; return card;
     }
-    void Whole(UIElement card) { DockPanel.SetDock(card, Dock.Top); _deepPages[_making].Children.Add(card); }
+    void Whole(FrameworkElement card) => _deepPlan.Add((_making, card, null, false));
     /// A card whose list fills the rest of the page. "least" is how many rows always fit.
     void Rest(string title, LiveList list, int least, Brush? key = null, UIElement? right = null)
     {
         var card = DeepCardOf(title, out var body, key, right); var head = body.Children[0]; body.Children.Remove(head); DockPanel.SetDock(head, Dock.Top);
         if (Tips.For(title, title) is { } tip && ((DockPanel)head).Children.OfType<TextBlock>().FirstOrDefault() is { } words) Hover.Add(words, words, tip, title + "/" + title);
-        card.Child = new DockPanel { Children = { head, new Leftover(list, 30 + least * 23) } }; _lists.Add((_making, list)); _deepPages[_making].Children.Add(card);
+        card.Child = new DockPanel { Children = { head, new Leftover(list, 30 + least * 23) } }; _lists.Add((_making, list)); _deepPlan.Add((_making, card, null, true));
     }
-    /// Asks for a little room and takes what it gets, so a long list never makes the panel taller.
+    /// Asks for a little room and takes what it gets, so a long list never makes the panel taller. Fixed, on the page that scrolls, it is always that small.
     sealed class Leftover : Decorator
     {
-        readonly double _least; public Leftover(UIElement child, double least) { Child = child; _least = least; }
+        readonly double _least; bool _fixed; public bool Fixed { set { if (value == _fixed) return; _fixed = value; InvalidateMeasure(); } } public Leftover(UIElement child, double least) { Child = child; _least = least; }
         protected override System.Windows.Size MeasureOverride(System.Windows.Size room)
         {
+            if (_fixed) { Child.Measure(new System.Windows.Size(room.Width, _least)); return new System.Windows.Size(0, _least); }
             if (double.IsInfinity(room.Height)) return new System.Windows.Size(0, _least);
             Child.Measure(room); return new System.Windows.Size(0, Math.Max(0, room.Height));
         }
         protected override System.Windows.Size ArrangeOverride(System.Windows.Size size) { Child.Arrange(new Rect(size)); return size; }
     }
-    void Pair(UIElement a, UIElement b)
-    {
-        var g = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(8) }, new ColumnDefinition() }, Children = { a, b } }; Grid.SetColumn(b, 2); Whole(g);
-    }
-    void OnShow(Action<Seen> go) => _deepFills.Add((_making, go));
+    void Pair(FrameworkElement a, FrameworkElement b) => _deepPlan.Add((_making, a, b, false));
+    void OnShow(Action<Seen> go, StackPanel? of = null) => _deepFills.Add((_making, go, of));
     TextBlock Note(string s = "") => T(s, 11, Dim);
     static StackPanel Beside(params UIElement[] parts) { var p = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal }; foreach (var e in parts) p.Children.Add(e); return p; }
 
@@ -88,13 +87,15 @@ public sealed partial class Panel
             row.Visibility = main != null && Given.Never(main) || Sensors.Alone && v.Count > 5 && v.All(y => y == null) ? Visibility.Collapsed : Visibility.Visible;
             if (v.Count == 0 || v[^1] is not { } now) { n.Set("–"); return; }
             var (s, u) = write?.Invoke(now) ?? Degrees.Write(now, fmt, unit); n.Set(s, u);
-        });
+        }, to);
     }
     void Fact(StackPanel to, string label, Func<Seen, (string v, string u)> get, Func<Seen, Brush?>? ink = null)
     {
         var n = N(13); n.TextTrimming = TextTrimming.CharacterEllipsis; n.TextWrapping = TextWrapping.NoWrap; var row = Cols(new[] { 150.0, 0 }, T(label, 12.5, Text), n); row.Margin = new Thickness(0, 2.5, 0, 2.5); to.Children.Add(row);
-        int none = 0; OnShow(x => { var (v, u) = get(x); n.Set(v == "" ? "–" : v, v is "" or "–" ? "" : u, ink?.Invoke(x)); none = v is "" or "–" ? none + 1 : 0; row.Visibility = Sensors.Alone && none > 5 ? Visibility.Collapsed : Visibility.Visible; }); // only HWiNFO64 knows it
+        int none = 0; OnShow(x => { var (v, u) = get(x); n.Set(v == "" ? "–" : v, v == "" ? "" : u, ink?.Invoke(x)); none = v is "" or "–" && u == "" ? none + 1 : 0; row.Visibility = Sensors.Alone && none > 5 ? Visibility.Collapsed : Visibility.Visible; }, to); // only HWiNFO64 knows it. A dash that says why stays
     }
+    /// No only where something looked. Where nothing can tell, a dash and why.
+    internal static (string, string) Slowed(Sample s) => s.CpuThrottle ? ("Yes", "") : s.KnowsSlowing ? ("No", "") : ("–", "Not Read");
     static (string, string) Say(double? v, string fmt, string unit) => v is { } x ? Degrees.Write(x, fmt, unit) : ("–", "");
     /// 43512 becomes 43.5 K.
     public static (string n, string u) Many(double v) => v >= 1e6 ? ((v / 1e6).ToString("0.0"), "M/s") : v >= 1e4 ? ((v / 1e3).ToString("0.0"), "K/s") : (v.ToString(v < 10 && v > 0 ? "0.0" : "0"), "/s");
@@ -110,10 +111,11 @@ public sealed partial class Panel
             _keep = keep; _made = made;
             _to = to; _cols = cols; _left = left; _none = T(none, 12, Dim); _none.Margin = new Thickness(0, 2, 0, 2); var h = Cols(cols, heads.Select((x, i) => (UIElement)T(x, 11, Dim, false, i < left ? TextAlignment.Left : TextAlignment.Right)).ToArray()); h.Margin = new Thickness(0, 0, 0, 1); to.Children.Add(h); to.Children.Add(_none);
         }
+        public int Count { get; private set; }
         /// Rows held free stay invisible but keep their room, so the page does not jump.
         public void Fill(IReadOnlyList<string[]> rows, IReadOnlyList<string>? tips = null, Func<int, int, Brush?>? ink = null)
         {
-            _none.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Count = rows.Count; _none.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             while (_rows.Count < Math.Max(rows.Count, _keep))
             {
                 var c = _cols.Select((_, i) => { var t = T("", 12.5, i == 0 ? Text : Panel.Text, false, i < _left ? TextAlignment.Left : TextAlignment.Right); t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; if (i < _left) t.Margin = new Thickness(0, 0, 10, 0); return t; }).ToArray();
@@ -160,13 +162,11 @@ public sealed partial class Panel
         {
             int n = i; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DeepNames[i].Length + 5, GridUnitType.Star) });
             var t = _deepTabs[i] = new Button { Content = DeepNames[i], FontSize = 12.5, Padding = new Thickness(2, 6, 2, 7), Template = Pill(), Cursor = System.Windows.Input.Cursors.Hand }; t.Click += (_, _) => SelectDeep(n); Grid.SetColumn(t, i); bar.Children.Add(t);
-            if (i is DeepAll or DeepDevice or DeepProcs) continue;
-            _deepPages[i] = new DockPanel(); _deepBody.Children.Add(_deepRolls[i] = new Roll(_deepPages[i], BarStyle));
         }
         _deepBody.Children.Add(_procList);
 
         _making = 0; BuildSystem(); _making = 1; BuildDeepCpu(); _making = 2; BuildDeepGpu(); _making = 3; BuildDeepMemory(); _making = 4; BuildStorage(); _making = 5; BuildDeepNetwork(); _making = DeepWindows; BuildWindows();
-        foreach (var p in _deepPages) if (p != null && !_lists.Any(l => _deepPages[l.tab] == p)) p.Children.Add(new Border()); // takes the leftover room instead of the last card
+        HouseDeep();
     }
 
     static readonly string[] MemoryParts = { "In Use", "Modified", "Standby", "Free" };
@@ -211,7 +211,7 @@ public sealed partial class Panel
         var lim = DeepCardOf("Limits", out a, CpuC);
         Fact(a, "Power, of Limit", x => x.S.CpuPower is { } p ? x.S.CpuPowerLimit is { } l ? ($"{p:0} of {l:0}", "W") : ($"{p:0}", "W") : ("–", ""));
         Fact(a, "Current, of Limit", _ => HwSay("CPU TDC Limit", "CPU")); Fact(a, "Peak Current, of Limit", _ => HwSay("CPU EDC Limit", "CPU")); Fact(a, "Heat, of Limit", _ => HwSay("Thermal Limit", "CPU"));
-        Fact(a, "Slowed by Heat", x => !x.S.HwinfoOk ? ("–", "") : (x.S.CpuThrottle ? "Yes" : "No", ""), x => x.S.CpuThrottle ? Colors[Level.Hot] : null);
+        Fact(a, "Slowed by Heat", x => Slowed(x.S), x => x.S.CpuThrottle ? Colors[Level.Hot] : null);
         var sleep = DeepCardOf("Sleep and Scheduling", out b, CpuC, Link("Power Plan", "Power Options"));
         Fact(b, "Light Sleep (C1)", x => Say(x.Now?.C1, "0", "%")); Fact(b, "Deep Sleep (C2, C3)", x => Say(x.Now?.C2 + x.Now?.C3, "0", "%")); Fact(b, "Parked Threads", x => x.L is { Clocks.Length: > 0 } l ? ($"{l.Parked}", $"of {l.Clocks.Length}") : ("–", ""));
         Fact(b, "Run Queue", x => Say(x.Now?.Queue, "0", "")); Fact(b, "Timer Resolution", x => x.L?.Timer > 0 ? (x.L.Timer.ToString("0.0#"), "ms") : ("–", "")); Pair(lim, sleep);
@@ -332,13 +332,13 @@ public sealed partial class Panel
         var t = new Table(c, new[] { 122.0, 52, 150, 0, 22 }, new[] { "Last Seen", "Times", "From", "What Windows Says", "" }, "Reading the event log.", 4, Math.Min(most, 6), (g, r) =>
         {
             var go = Link(new WindowsPage("Opens this error in Event Viewer.", ""), null, () => Open(r)); Grid.SetColumn(go, 4); g.Children.Add(go); arrows.Add(go);
-            g.MouseEnter += (_, _) => g.Cursor = LinksOn && r < e.Count ? System.Windows.Input.Cursors.Hand : null; g.MouseLeftButtonUp += (_, _) => { if (LinksOn) Open(r); };
+            g.MouseEnter += (_, _) => g.Cursor = r < e.Count ? System.Windows.Input.Cursors.Hand : null; g.MouseLeftButtonUp += (_, _) => Open(r);
         }); Whole(card); OnShow(_ => AskWindows());
         _factsShown += f =>
         {
             e = f.Events.Take(most).ToList(); if (e.Count == 0) { foreach (var b in arrows) b.Opacity = 0; t.Fill(new[] { new[] { "", "", "", f.EventsRead ? "No errors." : "Windows didn't let DataHUD read the event log.", "" } }); return; }
             for (int i = 0; i < arrows.Count; i++) arrows[i].Opacity = i < e.Count ? 1 : 0;
-            t.Fill(e.Select(v => new[] { v.Last.ToString("ddd, h:mm tt", System.Globalization.CultureInfo.InvariantCulture), v.Count.ToString(), v.Source, v.Text == "" ? $"Event {v.Id}" : v.Text, "" }).ToList(), e.Select(v => $"{(v.Critical ? "Critical error" : "Error")} {v.Id}, {v.Last:MMM d, h:mm tt}. " + (v.Text.Length > 400 ? v.Text[..400] + "…" : v.Text) + (LinksOn ? "\n\nClick to open it in Event Viewer." : "")).ToList(), (r, i) => i < 2 && e[r].Critical ? Colors[Level.Hot] : i == 0 ? Dim : null);
+            t.Fill(e.Select(v => new[] { v.Last.ToString("ddd, h:mm tt", System.Globalization.CultureInfo.InvariantCulture), v.Count.ToString(), v.Source, v.Text == "" ? $"Event {v.Id}" : v.Text, "" }).ToList(), e.Select(v => $"{(v.Critical ? "Critical error" : "Error")} {v.Id}, {v.Last:MMM d, h:mm tt}. " + (v.Text.Length > 400 ? v.Text[..400] + "…" : v.Text) + "\n\nClick to open it in Event Viewer.").ToList(), (r, i) => i < 2 && e[r].Critical ? Colors[Level.Hot] : i == 0 ? Dim : null);
         };
     }
 
@@ -370,19 +370,20 @@ public sealed partial class Panel
 
     public void SelectDeep(int n)
     {
-        if (Picking) Pick(false); if (_section != Section.Cards) ChooseSection(Section.Cards);
-        CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); LightTabs(); ShowLevels(); Hint(); Redraw(); NameIt(); if (n == DeepDevice) Dispatcher.BeginInvoke(ShowDevice); if (IsLoaded) TabChosen?.Invoke();
+        if (Picking) Pick(false); _matches[1] = null; _due = null;
+        if (Scrolls && n is not (DeepAll or DeepProcs)) { CameFrom(-1); _deepTab = 0; Tab = _lookTab; ShowPages(); ShowSection(); Hint(); Redraw(); Land(DeepHome[n], null); if (IsLoaded) TabChosen?.Invoke(); return; }
+        CameFrom(-1); _deepTab = n; Tab = n == DeepAll ? 5 : _lookTab; ShowPages(); if (Scrolls) ShowSection(); LightTabs(); Hint(); Redraw(); NameIt(); if (n == DeepDevice) Dispatcher.BeginInvoke(ShowDevice); if (IsLoaded) TabChosen?.Invoke();
     }
 
     void ShowDeepPages()
     {
         // One page about this PC, for Look and for Inspect: it moves to whichever is open.
-        System.Windows.Controls.Panel home = Showing == View.Inspect ? _deepBody : _body; if (_deviceView.Parent != home) { (_deviceView.Parent as System.Windows.Controls.Panel)?.Children.Remove(_deviceView); home.Children.Add(_deviceView); }
+        System.Windows.Controls.Panel home = Showing == View.Inspect ? _deepBody : _body; if (_deviceView.Parent != home) { (_deviceView.Parent as System.Windows.Controls.Panel)?.Children.Remove(_deviceView); home.Children.Add(_deviceView); } PlaceDevice();
         if (Showing == View.Inspect) _deviceView.Visibility = _deepTab == DeepDevice ? Visibility.Visible : Visibility.Hidden;
         for (int i = 0; i < DeepNames.Length; i++)
         {
-            bool on = i == _deepTab; if (_deepRolls[i] is { } p) Pages.Place(p, on ? Visibility.Visible : Visibility.Hidden);
-            _deepTabs[i].Foreground = on && _section == Section.Cards ? Text : Dim; _deepTabs[i].Background = on && _section == Section.Cards ? Raised : System.Windows.Media.Brushes.Transparent;
+            bool on = i == _deepTab; if (!Scrolls && _deepRolls[i] is { } p) Pages.Place(p, on ? Visibility.Visible : Visibility.Hidden);
+            _deepTabs[i].Foreground = on ? Text : Dim; _deepTabs[i].Background = on ? Raised : System.Windows.Media.Brushes.Transparent;
         }
         _procList.Visibility = _deepTab == DeepProcs ? Visibility.Visible : Visibility.Hidden;
         if (Showing == View.Inspect) All.Visibility = _deepTab == DeepAll ? Visibility.Visible : Visibility.Hidden;
@@ -405,6 +406,6 @@ public sealed partial class Panel
         if (Showing != View.Inspect || !IsVisible) return;
         var x = new Seen(s, h, Reach.Cut(_deepLog), Reader.Last);
         if (_deepTab == DeepProcs) { _procList.Show(x.L?.Procs ?? new()); return; }
-        foreach (var (tab, show) in _deepFills) if (tab == _deepTab) show(x);
+        var seen = Scrolls ? DeepSeen() : null; foreach (var (tab, show, of) in _deepFills) if (seen != null ? Fills(seen, tab, of) : tab == _deepTab) show(x);
     }
 }

@@ -72,6 +72,7 @@ public sealed class Sensors
         if (_gpu == IntPtr.Zero) _vramTotal = LargestVram();
     }
 
+    readonly ClockSpeed _clock = new(); ClockSpeed[]? _speeds; // of all threads together, and of each
     static double? Pct(double? v) => v is { } x ? Math.Clamp(x, 0, 100) : null;
 
     public Sample Read()
@@ -82,7 +83,7 @@ public sealed class Sensors
             Cores = cores.Any(c => c != null) ? cores.Select(c => c ?? 0).ToArray() : null, // Windows can skip a second; that is no 0%
             CpuLoad = Pct(_cpu.Get(Logic.LoadCounter, "_Total")),
             CpuCoreMax = cores.Max(),
-            CpuClock = _baseMhz > 0 ? _cpu.Get("% Processor Performance", "_Total") * _baseMhz / 100 / 1000 : null,
+            CpuClock = _baseMhz > 0 ? _clock.Next(_cpu.Get("% Processor Performance", "_Total")) * _baseMhz / 100 / 1000 : null,
             DiskActive = Pct(100 - _idle.Select(i => _disk.Get("% Idle Time", i)).Min()),
             DiskRate = _disk.Get("Disk Bytes/sec", "_Total") / Logic.MB,
         };
@@ -97,15 +98,15 @@ public sealed class Sensors
         var raw = new List<Raw>();
         ReadHwinfo(s, raw);
         // HWiNFO64 stays the main one while the two are compared, and after that until someone decides otherwise.
-        bool there = s.HwinfoOk; var theirs = (s.CpuTemp, s.CpuPower, s.Fps, s.Drawing); HwinfoReads = s.HwinfoOk && theirs.CpuTemp != null; bool keep = KeepHwinfo && HwinfoReads; var ours = keep ? new Sample() : s;
-        if (_ownPart.Fill(ours)) { if (!keep) s.HwinfoOk = true; Check?.Add(theirs.CpuTemp, theirs.CpuPower, theirs.Fps, theirs.Drawing, ours.CpuTemp, ours.CpuPower, ours.Fps, ours.Drawing); }
-        if (s.FpsLow != null) s.LowBy ??= "hwinfo";
+        bool there = s.HwinfoOk; var theirs = (s.CpuTemp, s.CpuPower, s.Fps, s.Drawing); HwinfoShares = s.HwinfoOk; HwinfoReads = s.HwinfoOk && theirs.CpuTemp != null; bool keep = KeepHwinfo && HwinfoReads; var ours = keep ? new Sample() : s;
+        if (_ownPart.Fill(ours)) { if (!keep) s.HwinfoOk = true; Check?.Add(theirs.CpuTemp, theirs.CpuPower, theirs.Fps, theirs.Drawing, ours.CpuTemp, ours.CpuPower, ours.Fps, ours.Drawing, ours.FpsLow); }
+        s.OwnHeat = !keep && _ownPart.GaveHeat; if (s.FpsLow != null) s.LowBy ??= "hwinfo";
         s.From = Whose(s.CpuTemp != null, !keep && _ownPart.GaveHeat, s.Fps != null, !keep && _ownPart.GaveFps);
         if (s.Drives.Count == 0) { if (_heatAt == 0 || Environment.TickCount64 - _heatAt > 10_000) { _heatAt = Environment.TickCount64; _heat = DriveHeat.All(); } foreach (var (k, v) in _heat) s.Drives[k] = v; }
         // An AMD or Intel card while HWiNFO64 is closed: Windows knows the main numbers too. Not on battery, so the card can sleep.
         // Its load always comes from Windows, which counts the busiest part as Task Manager and the list of apps do.
         if (_gpu == IntPtr.Zero && !_resting) { _windows ??= new(); if (s.GpuTemp == null && s.GpuLoad == null && !Power.OnBattery) _windows.Read(s); else _windows.Load(s); }
-        Alone = !there && s.HwinfoOk; if (Alone && _gpu != IntPtr.Zero) NvMore.Fill(s, _gpuName ?? ""); if (Alone) OwnRaw.Fill(raw, s, Chip, _gpuName ?? "", _baseMhz > 0 ? _cores.Select(c => _cpu.Get("% Processor Performance", c) * _baseMhz / 100).ToArray() : Array.Empty<double?>(), WantRaw ? _extra ??= new() : null, _gpu);
+        Alone = !there && s.HwinfoOk; if (Alone && _gpu != IntPtr.Zero) NvMore.Fill(s, _gpuName ?? ""); if (!Alone) _speeds = null; else _speeds ??= _cores.Select(_ => new ClockSpeed()).ToArray(); if (Alone) OwnRaw.Fill(raw, s, Chip, _gpuName ?? "", _baseMhz > 0 ? _cores.Select((c, i) => _speeds![i].Next(_cpu.Get("% Processor Performance", c)) * _baseMhz / 100).ToArray() : Array.Empty<double?>(), WantRaw ? _extra ??= new() : null, _gpu);
         if (raw.Count > 0 && Bios.Last is { } start) { double b = start.Ms / 1000.0; raw.Add(new(8, "Motherboard: Last Start", Bios.Label, "s", b, b, b, b)); }
         LastRaw = raw;
         return s;
@@ -246,7 +247,7 @@ public sealed class Sensors
             uint sOff = v.ReadUInt32(20), sSize = v.ReadUInt32(24), sCount = v.ReadUInt32(28);
             uint off = v.ReadUInt32(32), size = v.ReadUInt32(36), count = v.ReadUInt32(40);
             if (size < 316 || count > 20000) return;
-            s.HwinfoOk = true;
+            s.HwinfoOk = true; s.TheirAge = (int)Math.Clamp(age, 0, 15);
             int best = 99; List<(string, double)> spots = new(), mems = new();
             double ppt = 0, pptPct = 0; double? average = null, ofLimit = null;
             const string Far = " Distance to TjMAX"; var coreTemps = new Dictionary<string, double>(); var coreRoom = new Dictionary<string, double>();
@@ -303,7 +304,7 @@ public sealed class Sensors
                 else if (label == "Frame Time Presented (99%)") s.FrameMsHigh ??= val > 0 ? val : null;
                 else if (label == "GPU Busy (avg)") s.GpuBusy ??= val;
                 else if (label == "CPU Busy (avg)") s.CpuBusy ??= val;
-                else if (label.Contains("Thermal Throttling") && !IsGpu(sensor) && val > 0) s.CpuThrottle = true;
+                else if (label.Contains("Thermal Throttling") && !IsGpu(sensor)) { s.KnowsSlowing = true; if (val > 0) s.CpuThrottle = true; }
                 else if (label.StartsWith("Framerate", StringComparison.OrdinalIgnoreCase) && val > 0)
                 {
                     // "(1%)" is a percentile and "(1% low)" an average of the slowest frames; only the latter is a 1% low.
@@ -368,8 +369,8 @@ public sealed class Sensors
     [StructLayout(LayoutKind.Sequential)] struct Fan { public uint Version, Which, Rpm; } bool _fans = true; [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeedRPM(IntPtr d, ref Fan f);
     /// HWiNFO64 isn't there, so some parts have no reading at all.
     /// Whether HWiNFO64 gave a CPU temperature just now, whether it goes first, and the comparison that runs.
-    public static volatile bool HwinfoReads, KeepHwinfo; public static volatile SensorCheck? Check;
-    public static bool Alone { get; private set; } static readonly string Chip = (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim();
+    public static volatile bool HwinfoReads, HwinfoShares, KeepHwinfo; public static volatile SensorCheck? Check;
+    public static bool Alone { get; internal set; } static readonly string Chip = (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim();
     long _linkAt = -60_000; [DllImport("nvml.dll")] static extern int nvmlDeviceGetCurrPcieLinkGeneration(IntPtr d, out uint v); [DllImport("nvml.dll")] static extern int nvmlDeviceGetCurrPcieLinkWidth(IntPtr d, out uint v);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetGpuMaxPcieLinkGeneration(IntPtr d, out uint v); [DllImport("nvml.dll")] static extern int nvmlDeviceGetMaxPcieLinkWidth(IntPtr d, out uint v);
     [DllImport("nvml.dll")] static extern int nvmlDeviceGetCount_v2(out uint n);

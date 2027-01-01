@@ -26,6 +26,8 @@ public static class Given
         bool news = false; foreach (var (key, only) in Known) if (!Got.Contains(key) && Value(key, s) != null) { Got.Add(key); news = _looked; }
         if (_looked || !s.HwinfoOk || s.CpuTemp == null || ++_seconds < Long) return news; return _looked = true;
     }
+    /// Whether this PC has ever given it, also before this start.
+    public static bool Had(string key) => Got.Contains(key);
     static double? Value(string key, Sample s) => key switch { "CpuTemp" => s.CpuTemp, "CpuPower" => s.CpuPower, "CpuFan" => s.CpuFan, "CaseFan" => s.CaseFan, "GpuFan" => s.GpuFan, "GpuTemp" => s.GpuTemp, "GpuLoad" => s.GpuLoad, "GpuClock" => s.GpuClock, "GpuPower" => s.GpuPower, "GpuHotSpot" => s.GpuHotSpot, "GpuMemTemp" => s.GpuMemTemp, "RamTemp" => s.RamTemp, "VramUsed" => s.VramUsed, _ => s.BoardTemp };
 
     /// Whether a row that shows this reading can go. Never for one that isn't on the list above.

@@ -30,9 +30,10 @@ public sealed class Piece : Grid
 /// Lays pieces out and lets them be dragged while Editing. The others slide out of the way.
 public abstract class Flow : System.Windows.Controls.Panel
 {
-    protected const double Gap = 8;
+    protected const double Gap = 8, Least = 4 * Gap; // a flow that isn't on screen, such as one the cards just left, can be laid out without any width. Two halves and the gap between them then need some, or DataHUD ends
     public readonly List<Piece> Pieces = new();
     public event Action? Changed;
+    public bool CanBeEmpty;
     bool _editing, _slide;
     Piece? _held; Point _grab; Vector _by; bool _moving;
 
@@ -53,6 +54,9 @@ public abstract class Flow : System.Windows.Controls.Panel
     List<Piece> Shown => Pieces.Where(p => _only == null ? p.Here && (_editing || p.On) : p == _only).ToList();
 
     protected void Put(Piece p) { Pieces.Add(p); Children.Add(p); }
+    /// Moves a piece here from the flow it is in. Its handle and buttons ask for the flow it is in, so they go along.
+    public void Adopt(Piece p) { HomeOf(p).Take(p); Put(p); }
+    protected Flow HomeOf(Piece p) => p.Parent as Flow ?? this;
 
     /// Applies a saved order and what is switched off.
     public void Apply(IReadOnlyList<string> order, Func<string, bool> on)
@@ -63,10 +67,10 @@ public abstract class Flow : System.Windows.Controls.Panel
     }
     static int IndexOf(IReadOnlyList<string> l, string id) { for (int i = 0; i < l.Count; i++) if (l[i] == id) return i; return int.MaxValue; }
 
-    /// Hides or shows a piece. The last one left always stays.
+    /// Hides or shows a piece. The last one left always stays, unless the whole flow can go.
     public void Flip(Piece p)
     {
-        if (p.On && Pieces.Count(x => x.On && x.Here) == 1) return;
+        if (!CanBeEmpty && p.On && Pieces.Count(x => x.On && x.Here) == 1) return;
         p.On = !p.On; p.Look?.Invoke(); Changed?.Invoke();
     }
 
@@ -79,7 +83,7 @@ public abstract class Flow : System.Windows.Controls.Panel
 
     protected override Size MeasureOverride(Size room)
     {
-        double w = double.IsInfinity(room.Width) ? 446 : room.Width; var l = Shown;
+        double w = double.IsInfinity(room.Width) ? 446 : Math.Max(Least, room.Width); var l = Shown;
         for (int i = 0; i < l.Count; i++) l[i].Measure(new Size(SlotWidth(l, i, w), double.PositiveInfinity));
         var s = Slots(l, w);
         return new Size(w, s.Length == 0 ? 0 : s.Max(r => r.Bottom) + Gap);
@@ -87,7 +91,7 @@ public abstract class Flow : System.Windows.Controls.Panel
 
     protected override Size ArrangeOverride(Size size)
     {
-        var l = Shown; var s = Slots(l, size.Width);
+        var l = Shown; var s = Slots(l, Math.Max(Least, size.Width));
         for (int i = 0; i < l.Count; i++)
         {
             var p = l[i]; var was = p.At; p.At = s[i]; p.Arrange(s[i]);
@@ -140,10 +144,10 @@ public abstract class Flow : System.Windows.Controls.Panel
     /// Makes an element the handle that drags its piece.
     protected void Handle(FrameworkElement h, Piece p)
     {
-        h.MouseLeftButtonDown += (_, e) => { Grab(p, e.GetPosition(this)); h.CaptureMouse(); e.Handled = true; };
-        h.MouseMove += (_, e) => { if (h.IsMouseCaptured) Drag(e.GetPosition(this)); };
-        h.MouseLeftButtonUp += (_, e) => { LetGo(); h.ReleaseMouseCapture(); e.Handled = true; };
-        h.LostMouseCapture += (_, _) => { if (_moving) LetGo(); else _held = null; };
+        h.MouseLeftButtonDown += (_, e) => { var f = HomeOf(p); f.Grab(p, e.GetPosition(f)); h.CaptureMouse(); e.Handled = true; };
+        h.MouseMove += (_, e) => { if (h.IsMouseCaptured) { var f = HomeOf(p); f.Drag(e.GetPosition(f)); } };
+        h.MouseLeftButtonUp += (_, e) => { HomeOf(p).LetGo(); h.ReleaseMouseCapture(); e.Handled = true; };
+        h.LostMouseCapture += (_, _) => { var f = HomeOf(p); if (f._moving) f.LetGo(); else f._held = null; };
     }
 }
 
@@ -162,13 +166,13 @@ public sealed class CardFlow : Flow
             var b = new Button { Content = text, Template = Panel.Pill(), FontSize = 11, Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(4, 0, 0, 0), Background = Panel.Raised, Foreground = Panel.Text, Cursor = System.Windows.Input.Cursors.Hand };
             b.Click += (_, _) => click(); return b;
         }
-        Button reset = Small("Reset", () => Reset?.Invoke(id)), edit = Small("Edit", () => Edit?.Invoke(id)), hide = Small("Hide", () => Flip(p));
+        Button reset = Small("Reset", () => Reset?.Invoke(id)), edit = Small("Edit", () => Edit?.Invoke(id)), hide = Small("Hide", () => HomeOf(p).Flip(p));
         var tools = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0), Children = { reset, edit, hide } };
         var cover = new Grid { Background = System.Windows.Media.Brushes.Transparent, Cursor = System.Windows.Input.Cursors.SizeAll, Children = { edge } };
         p.Children.Add(card); p.Children.Add(cover); p.Children.Add(tools);
         p.Look = () =>
         {
-            bool on = Editing && Only == null;
+            var home = HomeOf(p); bool on = home.Editing && home.Only == null;
             reset.Content = CanUndo(id) ? "Undo" : "Reset"; reset.Visibility = IsChanged(id) || CanUndo(id) ? Visibility.Visible : Visibility.Collapsed; edit.Visibility = CanEdit(id) ? Visibility.Visible : Visibility.Collapsed;
             cover.Visibility = tools.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             if (note != null) note.Visibility = on ? Visibility.Hidden : Visibility.Visible; // the button sits there

@@ -16,18 +16,20 @@ public sealed class Playing
     /// Found to be a game since DataHUD was opened.
     public static bool Sure(string app) => app != "" && Games.ContainsKey(app);
     /// Only in tests.
-    internal static void Forget() => Games.Clear();
+    internal static void Forget() { Games.Clear(); Tools.Clear(); }
     public static void Remember(string app) { if (GameNames.IsGame(app)) Games[app] = true; }
 
     public const int Needs = 30; readonly Dictionary<string, int> _signs = new(StringComparer.OrdinalIgnoreCase), _asked = new(StringComparer.OrdinalIgnoreCase);
 
     /// Once a second for a program that is in front or fills a monitor. fps: what is measured now. its: whether that is this program's own, as far as anyone knows. gpu: what it uses of the graphics card, in percent.
     /// An unknown one has to draw steadily and work the graphics card for 30 seconds, or fill the screen while it draws for 10.
+    /// A launcher only counts when it fills the screen, whatever is known about it, in case a game runs under such a name. Windows' own list of games has launchers in it too.
     public bool Look(string app, double? fps, bool its, double gpu, bool full, bool saved, Func<bool> listed)
     {
         if (!GameNames.IsGame(app)) return false; if (Sure(app)) return true; if (fps is not > 0) return false;
-        if (saved || (its || full) && Listed(app, listed)) { Remember(app); return true; }
-        int more = full && (its && fps >= 10 || gpu >= 20) ? 3 : its && fps >= 20 && gpu >= 20 ? 1 : -1;
+        bool launcher = Launcher(app), known = (its || full) && Listed(app, listed); if (Tools.ContainsKey(app)) return false;
+        if (!launcher && (saved || known)) { Remember(app); return true; }
+        int more = launcher && !full ? -1 : full && (its && fps >= 10 || gpu >= 20) ? 3 : its && fps >= 20 && gpu >= 20 ? 1 : -1;
         if (_signs.Count > 100) _signs.Clear(); int n = _signs[app] = Math.Max(0, (_signs.TryGetValue(app, out int had) ? had : 0) + more); if (n < Needs) return false;
         _signs.Remove(app); Remember(app); return true;
     }
@@ -39,10 +41,16 @@ public sealed class Playing
     static readonly string[] Launchers = { @"\Epic Games\Launcher\", @"\Riot Client\", @"\Rockstar Games\Launcher\", @"\Rockstar Games\Social Club\" };
     public static bool InShop(string? path) => path != null && Shops.Any(s => path.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0) && !Launchers.Any(s => path.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0);
 
+    /// A program that starts games, by its own name. They sit in the same folders as the games, draw busily, and there are too many for a list.
+    public static bool Launcher(string app) => app.Contains("launcher", StringComparison.OrdinalIgnoreCase) && Titles.Of(app) == Titles.Other;
+    /// The tools that come with the Unreal engine, such as its editor. Some games lie in that folder too: those end in "Shipping" or "Game", as Satisfactory does.
+    public static bool Tool(string path) => path.IndexOf(@"\Engine\Binaries\", StringComparison.OrdinalIgnoreCase) >= 0 && Path.GetFileNameWithoutExtension(path) is var n && !n.EndsWith("Shipping", StringComparison.OrdinalIgnoreCase) && !n.EndsWith("Game", StringComparison.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, bool> Tools = new(StringComparer.OrdinalIgnoreCase);
+
     /// Whether a program is a known game: by our list, its folder, or the list Windows keeps for its Game Bar. Nothing of it is saved.
     public static bool Known(string app, uint pid)
     {
-        if (Titles.Of(app) != Titles.Other) return true; string? path = PathOf(pid); if (path == null || !Path.GetFileNameWithoutExtension(path).Equals(app, StringComparison.OrdinalIgnoreCase)) return false; if (InShop(path)) return true;
+        if (Titles.Of(app) != Titles.Other) return true; string? path = PathOf(pid); if (path == null || !Path.GetFileNameWithoutExtension(path).Equals(app, StringComparison.OrdinalIgnoreCase)) return false; if (Tool(path)) { Tools[app] = true; return false; } if (InShop(path)) return true;
         try
         {
             using var games = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore\Children");

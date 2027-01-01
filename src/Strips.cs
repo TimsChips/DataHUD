@@ -24,7 +24,6 @@ public sealed partial class Strips
     public bool Wanted { set { _wanted = value; Sync(); } }
     /// Null decides by the number of monitors.
     public bool? OverGames { set { _overGames = value; Sync(); } }
-    bool _fpsAlways; public bool FpsAlways { set { _fpsAlways = value; foreach (var s in _all) s.FpsAlways = value; } }
     public void TakeColors() { foreach (var s in _all) s.TakeColors(); }
     public bool Colors { set { _colors = value; foreach (var s in _all) s.Colors = value; } }
     long? _fixing; /// Says RESTARTING until the numbers are back, or for 45 seconds.
@@ -45,7 +44,7 @@ public sealed partial class Strips
         EndPreview(); if (!_wanted) return;
         foreach (var o in _all.Where(o => !o.InGame).ToList())
         {
-            var s = new Strip(o.Bar, IsMain(o.Bar), true) { Spot = _spotOn(Id(o.Bar)) }; s.Arrange(_layout); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.Big = _big; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            var s = new Strip(o.Bar, IsMain(o.Bar), true) { Spot = _spotOn(Id(o.Bar)) }; s.Arrange(_layout); s.Colors = _colors; s.TextColor = _ink; s.Big = _big; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); if (_last is { } l) s.Update(l.s, l.v, l.raw);
             s.GameMoved += x => { EndPreview(); GameMoved?.Invoke(x); }; if (_gameSpot == null || _gameSpot.Value.OnBar) o.Aside = true; s.Place(); s.Say("Preview: Full-Screen Games Only"); s.Under(menu); _samples.Add(s);
         }
         if (hold) return; _sampled = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; _sampled.Tick += (_, _) => EndPreview(); _sampled.Start();
@@ -94,7 +93,7 @@ public sealed partial class Strips
             s.Clicked += () => Clicked?.Invoke(s); s.FixClicked += () => FixClicked?.Invoke(s); s.Fixing = _fixing != null; s.RightClicked += () => RightClicked?.Invoke(s); s.ToggleClicked += () => ToggleClicked?.Invoke(); s.Moved += x => Moved?.Invoke(Id(s.Bar), x); s.Spot = _spotOn(Id(b));
             s.Onto += bar => { foreach (var o in _all) if (o != s) o.Aside = o.Bar == bar; };
             s.Crossed += (to, at) => Crossed?.Invoke(Id(s.Bar), Id(to), at);
-            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.FpsAlways = _fpsAlways; s.TextColor = _ink; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); s.GameMoved += x => GameMoved?.Invoke(x); s.Dark = _dark; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
+            s.Arrange(_layout); s.SetHidden(_hidden); s.Colors = _colors; s.TextColor = _ink; s.GameSpot = _gameSpot; s.GameBack = _gameBack; s.Paint(_gameInk, _gameFill); s.GameMoved += x => GameMoved?.Invoke(x); s.Dark = _dark; s.Big = _big; if (_last is { } l) s.Update(l.s, l.v, l.raw);
             _all.Add(s);
         }
         foreach (var s in _all) { s.Wanted = _wanted; s.OverGames = _overGames; s.Place(); }
@@ -108,7 +107,7 @@ public sealed partial class Strips
     public void Restyle() { foreach (var s in _all.Concat(_samples)) s.Restyle(); }
     public void Toggle() => ToggleClicked?.Invoke();
     public void SetHidden(bool on) { _hidden = on; foreach (var s in _all) s.SetHidden(on); }
-    public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); if (s.HwinfoOk) TriedAt = null; if (_fixing is { } t && (s.HwinfoOk || Environment.TickCount64 - t > 45_000)) Fixing = false; foreach (var x in _all) x.Update(s, v, raw); }
+    public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw) { _last = (s, v, raw); if (s.HwinfoOk) TriedAt = null; if (_fixing is { } t && (s.HwinfoOk || Environment.TickCount64 - t > 45_000)) Fixing = false; (s, v) = Acted(s, v); foreach (var x in _all) x.Update(s, v, raw); }
 
     /// What Windows says about each taskbar, and where the numbers are. Only positions, no names. For finding out why they sit in an odd place on some PC.
     public string Positions() => string.Join("\r\n", _all.Select(s => $"{(Notes.TryGetValue(s.Bar, out var n) ? n : "not looked at yet")}\r\n  clock {Edge(s.Bar)?.ToString() ?? "unknown"}, numbers {s.Pixels.Left},{s.Pixels.Top} to {s.Pixels.Right},{s.Pixels.Bottom}, spot {s.Spot.Write()}")) + "\r\n";

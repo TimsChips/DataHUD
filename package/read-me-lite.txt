@@ -52,7 +52,8 @@ Get it at https://github.com/TimsChips/DataHUD/releases
 
 Privacy
 -------
-DataHUD Lite only reads. It pings 1.1.1.1 every 2 seconds and asks GitHub once a day for a newer version. You can turn
+DataHUD Lite reads your PC and changes very little on it: it adds itself to Installed Apps and to the apps that start
+with Windows, and installs or sets up HWiNFO64 or DataHUD Sensors only when you click for it. It pings 1.1.1.1 every 2 seconds and asks GitHub once a day for a newer version. You can turn
 off both in the menu. Nothing about you or your PC is sent anywhere. It installs updates only when you click Update,
 and only files signed by its maker. Its settings are in Documents\DataHUD Lite.
 If you switched from the full DataHUD, that program is kept (about 150 MB), so switching back needs no download.

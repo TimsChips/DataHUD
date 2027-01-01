@@ -21,7 +21,7 @@ namespace DataHUD;
 /// Windows 11 has no supported way to add things to the taskbar, so this is a small window kept on top of it.
 public sealed partial class Strip : Window
 {
-    static readonly Brush Clear = new SolidColorBrush(Color.FromArgb(1, 128, 128, 128)); // invisible, but still clickable
+    static readonly Brush Clear = Frozen(Color.FromArgb(1, 128, 128, 128)); static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; } // invisible, but still clickable
     readonly Border _box; readonly StackPanel _all = new();
     readonly Sign _dot = new() { Width = 7, Height = 7, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -75,7 +75,7 @@ public sealed partial class Strip : Window
             if (msg == 0x201) { _grab = MouseAt(l); _from = Pixels; SetCapture(_hwnd); }
             else if (msg == 0x200 && _grab is { } g && ((long)w & 1) != 0) Drag(g, MouseAt(l));
             else if (msg == 0x215 || (msg == 0x202 && _moving)) LetGo();
-            else if (msg == 0x202) { _grab = null; ReleaseCapture(); bool toggle = OnToggle(l), fix = !toggle && OnFix(l);
+            else if (msg == 0x202) { _grab = null; ReleaseCapture(); bool toggle = OnToggle(l), fix = !toggle && OnFix(l); Pressed = toggle || fix ? null : NumberAt(l);
                 Dispatcher.BeginInvoke(() => { if (fix) SetForegroundWindow(_hwnd); (toggle ? ToggleClicked : fix ? FixClicked : Clicked)?.Invoke(); }); } // in front, or Windows' question about permission would only blink on the taskbar
             else if (msg == shell && (long)w is 1 or 2) Strips.Crowded(); // a window opened or closed
             else if (msg == 0x205) Dispatcher.BeginInvoke(() => { DarkMenu.Front(); RightClicked?.Invoke(); });
@@ -83,13 +83,14 @@ public sealed partial class Strip : Window
         });
         // Never take focus and stay out of Alt+Tab.
         SetWindowLongPtr(_hwnd, -20, GetWindowLongPtr(_hwnd, -20) | 0x08000000 | 0x80);
-        _onForeground = (_, _, _, _, _, _, _) => Place();
+        int soon = 0; var follow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) }; follow.Tick += (_, _) => { if (--soon <= 0) follow.Stop(); Place(); }; // the taskbar can move a moment after Start opens
+        _onForeground = (_, _, _, _, _, _, _) => { Place(); soon = 4; follow.Start(); };
         var hook = SetWinEventHook(3, 3, IntPtr.Zero, _onForeground, 0, 0, 0); // the taskbar rises above us when clicked
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; timer.Start();
         timer.Tick += (_, _) => { Place(); int ms = Environment.TickCount64 - _tuckedAt < 60_000 ? 120 : 500; if (timer.Interval.TotalMilliseconds != ms) timer.Interval = TimeSpan.FromMilliseconds(ms); }; // quicker while the taskbar hides itself
         Microsoft.Win32.UserPreferenceChangedEventHandler theme = (_, _) => _changed = DateTime.Now;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += theme;
-        Closed += (_, _) => { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= theme; timer.Stop(); UnhookWinEvent(hook); DeregisterShellHookWindow(_hwnd); };
+        Closed += (_, _) => { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= theme; timer.Stop(); follow.Stop(); UnhookWinEvent(hook); DeregisterShellHookWindow(_hwnd); };
     }
 
     // ---- moving it ----
@@ -105,13 +106,17 @@ public sealed partial class Strip : Window
     /// Behind a menu that is open.
     public void Under(IntPtr menu) { foreach (var h in new[] { _hwnd, _says?.Child is { } c && PresentationSource.FromVisual(c) is HwndSource p ? p.Handle : IntPtr.Zero }) if (h != IntPtr.Zero && menu != IntPtr.Zero) SetWindowPos(h, menu, 0, 0, 0, 0, 0x13); }
     /// A copy that shows how they look over a game, with a line that says so. The numbers people know stay where they are, or it looks as if those were being changed.
+    /// Over a game on the faint background, or on none. A red word can't be read there when the game is bright, so the ping stays in the numbers' own color, which has a dark edge. Its words, such as Offline or PING LOSS, say what is wrong.
+    bool Faint => _over && _back is ("" or "None");
+    /// For the checks: the ping has a warning color.
+    internal bool PingColored => _items["PING"].value.Colored;
     readonly bool _sample; public bool InGame => _over; System.Windows.Controls.Primitives.Popup? _says;
     public void Say(string what)
     {
         var words = new TextBlock { Text = what, FontSize = 12, Foreground = Theme.Text, FontFamily = FontFamily };
         _says = new() { AllowsTransparency = true, PlacementTarget = _box, Placement = _gameSpot is { OnBar: false, Y: < 0.5 } ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.Top, VerticalOffset = _gameSpot is { OnBar: false, Y: < 0.5 } ? 6 : -6, StaysOpen = true, IsHitTestVisible = false,
             Child = new Border { Background = Theme.Raised, BorderBrush = Theme.Frame, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 10, 6), Child = words } };
-        _says.IsOpen = true; Closed += (_, _) => _says.IsOpen = false;
+        _says.IsOpen = true; Closed += (_, _) => { if (_says != null) _says.IsOpen = false; };
     }
     public event Action<Spot>? GameMoved;
     bool OwnSpot => _over && _gameSpot != null;
@@ -150,29 +155,49 @@ public sealed partial class Strip : Window
     /// The part of the screen it can sit on, for its top left corner.
     (double L, double T, double R, double B) Across(double k, double w, double h, IntPtr bar)
     {
-        var a = OwnSpot ? Strips.ScreenOf(bar).Bounds : Strips.ScreenOf(bar).WorkingArea; return (a.Left + 8 * k, a.Top + 8 * k, a.Right - 8 * k - w, a.Bottom - 8 * k - h);
+        var s = Strips.ScreenOf(bar); System.Drawing.Rectangle a = s.Bounds, u = s.WorkingArea; return Logic.Reach(OwnSpot, (a.Left, a.Top, a.Right, a.Bottom), (u.Left, u.Top, u.Right, u.Bottom), k, w, h);
     }
 
     void Drag(POINT from, POINT to)
     {
         double k = VisualTreeHelper.GetDpi(this).DpiScaleX; int dx = to.X - from.X, dy = to.Y - from.Y;
         if (!_moving && Math.Max(Math.Abs(dx), Math.Abs(dy)) < 8 * k) return; // still a click
+        // Start can close while the mouse is down, and then the game is back. So what lies over the taskbar is asked again on every move.
+        if (!GetWindowRect(Bar, out var own)) return; if (!_moving) _before = _spot; bool game = Cover(own, out bool behind) != IntPtr.Zero; if (game && !_over) _spot = _before; Over(game || behind);
+        if (_over) _gameSpot ??= _spot; // a place over games is kept apart from the usual one
+        if (!_over && Strips.Lifted(Bar)) { Slide(own, from, to, k); return; }
         if (!OwnSpot && Strips.BarAt(to.X, to.Y) is var there && there != IntPtr.Zero && there != _onto) { _onto = there; Onto?.Invoke(there); }
         if (_onto == IntPtr.Zero) _onto = Bar;
         if (!GetWindowRect(_onto, out var b)) return;
-        bool tall = IsTall(b), on = tall ? to.X >= b.L && to.X <= b.R : to.Y >= b.T && to.Y <= b.B; Shape(on && tall, on ? Thick(b, k) : 48);
+        bool tall = IsTall(b), on = Logic.DropsOnBar(_over, (b.L, b.T, b.R, b.B), to.X, to.Y); Shape(on && tall, on ? Thick(b, k) : 48);
         _moving = true; _dragged = Environment.TickCount64; Cursor = System.Windows.Input.Cursors.SizeAll; var now = Pixels; // another monitor can have another scale, which makes it bigger or smaller on the way
         double w = now.Width, h = now.Height, x = to.X - (from.X - _from.X) * w / Math.Max(1, _from.Width), y = to.Y - (from.Y - _from.Y) * h / Math.Max(1, _from.Height);
+        if (_over && !Logic.Loose(IsTall(own) ? _shift.X : _shift.Y, IsTall(own) ? dx : dy, 20 * k)) { if (IsTall(own)) x -= _shift.X; else y -= _shift.Y; } // slid along the taskbar that is up, they keep their place across it
         if (on)
         {
-            var (lo, hi) = Along(b, k, tall ? h : w, _onto); double at = Math.Max(lo, Math.Min(hi, tall ? y : x)); Plate(Darker || _over);
+            var (lo, hi) = Along(b, k, tall ? h : w, _onto); double at = Math.Max(lo, Math.Min(hi, tall ? y : x)); Plate(Darker);
             Place_ = new(true, Logic.Share(at, lo, hi, 20 * k, false), 0); if (tall) Move((b.L + b.R - w) / 2.0, at, k); else Move(at, (b.T + b.B - h) / 2.0, k);
         }
         else
         {
-            var a = Across(k, w, h, _onto); x = Math.Max(a.L, Math.Min(a.R, x)); y = Math.Max(a.T, Math.Min(a.B, y)); Plate(true);
+            var a = Across(k, w, h, _onto); Plate(true);
+            if (_over)
+            {
+                var s = Strips.ScreenOf(_onto).Bounds; int bar = tall || Logic.Tucked(System.Drawing.Rectangle.FromLTRB(b.L, b.T, b.R, b.B), s) ? 0 : b.T + b.B > s.Top + s.Bottom ? 1 : -1; // one that hides, or stands at the side, doesn't pull
+                (Place_, x, y) = Logic.Snap(x, y, a, 8 * k, bar, bar == 0 ? null : Along(b, k, w, _onto).To, bar != 0 && to.Y >= b.T && to.Y <= b.B, 20 * k); if (behind) (x, y) = Logic.Clear((b.L, b.T, b.R, b.B), (s.Left, s.Top, s.Right, s.Bottom), x, y, w, h, 8 * k); Move(x, y, k); return;
+            }
+            x = Math.Max(a.L, Math.Min(a.R, x)); y = Math.Max(a.T, Math.Min(a.B, y));
             Place_ = new(false, Logic.Share(x, a.L, a.R, 20 * k, true), Logic.Share(y, a.T, a.B, 20 * k, false)); Move(x, y, k);
         }
+    }
+
+    Spot _before; // the usual place, as it was when this drag began
+    /// While Start holds the taskbar in a layer above everything else, the numbers can only slide along it. That is their usual place on it, nothing else is kept.
+    void Slide(RECT b, POINT from, POINT to, double k)
+    {
+        bool tall = IsTall(b); _moving = true; _dragged = Environment.TickCount64; Cursor = System.Windows.Input.Cursors.SizeAll; _onto = Bar; Shape(tall, Thick(b, k)); Plate(true); double w = ActualWidth * k, h = ActualHeight * k;
+        var (lo, hi) = Along(b, k, tall ? h : w, Bar); double at = Math.Max(lo, Math.Min(hi, tall ? _from.Y + to.Y - from.Y : _from.X + to.X - from.X)); _spot = new(true, Logic.Share(at, lo, hi, 20 * k, false), 0);
+        var s = Strips.ScreenOf(Bar).Bounds; var (x, y) = Logic.OffBar((b.L, b.T, b.R, b.B), (s.Left, s.Top, s.Right, s.Bottom), tall ? 0 : at, tall ? at : 0, w, h, 8 * k); Move(x, y, k);
     }
 
     static double Thick(RECT b, double k) => (IsTall(b) ? b.R - b.L : b.B - b.T) / k;
@@ -187,8 +212,8 @@ public sealed partial class Strip : Window
 
     void Move(double x, double y, double k)
     {
-        if (Math.Abs(x / k - Left) > 0.5) Left = x / k;
-        if (Math.Abs(y / k - Top) > 0.5) Top = y / k;
+        if (!(Math.Abs(x - Left * k) <= 0.4)) Left = x / k; // in real pixels
+        if (!(Math.Abs(y - Top * k) <= 0.4)) Top = y / k;
     }
 
     /// Away from the taskbar the numbers get a background of their own, so they can be read over anything.
@@ -252,7 +277,7 @@ public sealed partial class Strip : Window
     {
         var bars = new[] { "#1C1C1C", "#EEEEEE", "#0067C0", "#8E1B2B", "#F2C94C", "#7A9E7E", "#FFFFFF" }; var all = new StackPanel(); var log = new List<string>();
         foreach (var hex in bars)
-            foreach (var (level, heat, hidden, own) in new[] { (Level.Good, 0.0, false, ""), (Level.Hot, 3.0, false, ""), (Level.Warn, 1.0, true, ""), (Level.Good, 0.0, false, "#FF8AD8"), (Level.Hot, 3.0, false, "dark"), (Level.Good, 0.0, true, "dark"), (Level.Good, 0.0, false, "dark #101010"), (Level.Hot, 3.0, false, "game None"), (Level.Good, 0.0, false, "game"), (Level.Hot, 3.0, false, "game Dark") })
+            foreach (var (level, heat, hidden, own) in new[] { (Level.Good, 0.0, false, ""), (Level.Hot, 3.0, false, ""), (Level.Warn, 1.0, true, ""), (Level.Good, 0.0, false, "#FF8AD8"), (Level.Hot, 3.0, false, "dark"), (Level.Good, 0.0, true, "dark"), (Level.Good, 0.0, false, "dark #101010"), (Level.Hot, 3.0, false, "game None"), (Level.Good, 0.0, false, "game"), (Level.Hot, 3.0, false, "game"), (Level.Hot, 3.0, false, "game Dark") })
             {
                 if (own != "" && own[0] != 'g' && hex != (own[0] == 'd' ? "#0067C0" : "#1C1C1C")) continue;
                 var c = (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex); var s = new Strip(IntPtr.Zero, false) { Wanted = false };
@@ -283,15 +308,10 @@ public sealed partial class Strip : Window
     /// Shows the chosen numbers in the chosen order.
     public void Arrange(Layout l)
     {
-        _row.Children.Clear(); string? before = null;
-        _added = l.StripAdded.ToDictionary(a => a.Id, a => a.Name == "" ? Layout.ShortName(a.Id.Split('|', 3)[1]) : a.Name);
+        _row.Children.Clear(); _added = StripText.Added(l);
         bool more = false; foreach (var id in _added.Keys) if (!_items.ContainsKey(id)) { Add(id); more = true; }
         if (more) Recolor();
-        foreach (var id in l.Sort("Strip", l.StripIds()).Where(id => l.IsOn("Strip/" + id)))
-        {
-            var (box, _, label) = _items[id];
-            label.Text = _added.TryGetValue(id, out var name) ? name : Layout.StripLabel(id, before); before = id; _row.Children.Add(box);
-        }
+        foreach (var (id, name) in StripText.Order(l, _added)) { var (box, _, label) = _items[id]; label.Text = name; _row.Children.Add(box); }
         Dress();
         if (IsVisible) { UpdateLayout(); Place(); }
     }
@@ -337,10 +357,9 @@ public sealed partial class Strip : Window
     }
 
     readonly TextBlock _more = new() { FontSize = 9.5, Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 1, 0), Visibility = Visibility.Collapsed };
-    HashSet<string> _tucked = new(); bool _bare; /* not even room for the "+6" */ bool _pingOn = true, _fpsAlways; int _noFps = 99;
-    public bool FpsAlways { set { _fpsAlways = value; ShowBox("FPS"); ShowBox("LOW"); Dress(); } }
+    HashSet<string> _tucked = new(); bool _bare; /* not even room for the "+6" */ bool _pingOn = true; int _noFps = 99;
     /// Has nothing to say right now.
-    bool Idle(string id) => id == "PING" && !_pingOn || id is "FPS" or "LOW" && !_fpsAlways && _noFps >= 10;
+    bool Idle(string id) => StripText.Idle(id, _pingOn, _noFps);
     void ShowBox(string id) => _items[id].box.Visibility = _tucked.Contains(id) || Idle(id) ? Visibility.Collapsed : Visibility.Visible;
     /// By the clock, the strip grows toward the app buttons. When it would cover them, the least important numbers step aside.
     void FitIn(double lo, double right, double k)
@@ -364,19 +383,21 @@ public sealed partial class Strip : Window
     bool _fixing; public bool Fixing { set { _fixing = value; if (_gone > 0) Label(); } }
     bool _switching; public bool Switching { set { _switching = value; Label(); } }
     object? _cpuTip; // what hovering says while all is well
+    /// Whether restarting HWiNFO64 would help: only when the last CPU temperature was its own, and when it wasn't removed. Another answer only in tests.
+    internal static Func<bool> HwinfoHere = () => Hwinfo.Running || Hwinfo.Find() != null; bool _restarts, _ownHeat;
     bool _hadHeat; int _gone; // seconds without HWiNFO64 after it had worked
     /// Dashes alone don't say what to do, so the label under the CPU does. After a few seconds, so a short gap doesn't flash it, and only if the numbers were there before.
     void Hint(Sample s)
     {
-        _hadHeat |= s.HwinfoOk && s.CpuTemp != null; _gone = s.HwinfoOk ? 0 : _gone + 1; Label();
+        _hadHeat |= s.HwinfoOk && s.CpuTemp != null; _gone = s.HwinfoOk ? 0 : _gone + 1; if (s.HwinfoOk && s.CpuTemp != null) _ownHeat = s.OwnHeat; if (_gone % 10 == 4) _restarts = !(_ownHeat && SensorSetup.Here) && HwinfoHere(); /* again now and then: either can be removed meanwhile */ Label();
     }
 
     void Label()
     {
-        bool fix = _switching || _hadHeat && _gone >= 4;
+        bool fix = _switching || _hadHeat && _gone >= 4 && _restarts;
         var (box, _, label) = _items["CPU"]; string word = !fix ? "CPU" : _switching ? _tall ? "WAIT…" : "SWITCHING…" : _fixing ? _tall ? "WAIT…" : "RESTARTING HWINFO64…" : _tall ? ShortBroken : Broken; if (label.Text == word) return;
         if (label.Text == "CPU") _cpuTip = box.ToolTip;
-        box.ToolTip = !fix ? _cpuTip : _switching ? "Switching to DataHUD Lite. This takes a few seconds." : _fixing ? "HWiNFO64 is starting. This takes a few seconds." : "HWiNFO64 stopped. Click to start it again.\nWindows may ask for permission.";
+        box.ToolTip = !fix ? _cpuTip : _switching ? "Switching to DataHUD Lite. This takes a few seconds." : _fixing ? "HWiNFO64 is starting. This takes a few seconds." : "HWiNFO64 stopped. Click to start it again.\nWindows may ask for permission.\nRight-click for Settings.";
         label.Text = word; label.TextWrapping = _tall && fix ? TextWrapping.Wrap : TextWrapping.NoWrap; if (_tall && fix) label.MaxWidth = 46; else Fit("CPU", box, label); Dress();
     }
 
@@ -458,6 +479,9 @@ public sealed partial class Strip : Window
         var a = e.TranslatePoint(new System.Windows.Point(0, 0), this); var b = e.TranslatePoint(new System.Windows.Point(e.ActualWidth, e.ActualHeight), this); return _tall ? (a.Y, b.Y) : (a.X, b.X);
     }
     bool OnToggle(IntPtr l) => At(l) >= Span(_toggle).From;
+    /// The number that was clicked last, by its id. Null between two of them.
+    public string? Pressed { get; private set; }
+    string? NumberAt(IntPtr l) { double x = At(l); foreach (var (id, it) in _items) if (it.box.IsVisible && Span(it.box) is var (from, to) && x >= from && x < to) return id; return null; }
 
     bool OnFix(IntPtr l)
     {
@@ -467,23 +491,10 @@ public sealed partial class Strip : Window
 
     public void Update(Sample s, Verdict v, IReadOnlyList<Raw> raw)
     {
-        static void P(Num n, double? x, string unit) { var (t, u) = x is { } y ? Degrees.Write(y, "0", unit) : ("–", ""); n.Set(t, u); }
         _level = v.Level; _target = v.Heat; Paint(); Rest(v.Heat > 0);
-        void Q(string id, double? x, string unit) => P(_items[id].value, x, unit);
-        foreach (var (id, says) in Logic.StripTips(s)) if (_items.TryGetValue(id, out var it) && (id != "CPU" || it.label.Text == "CPU") && !Equals(it.box.ToolTip, says)) it.box.ToolTip = says; // not while the CPU's place asks to restart HWiNFO64
-        Hint(s); Q("CPU", s.CpuTemp, "°"); Q("CPU %", s.CpuLoad, "%"); Q("GPU", s.GpuTemp, "°"); Q("GPU %", s.GpuLoad, "%");
-        var (right, whose) = Logic.StripFps(s); whose += Device.Refresh(); Q("FPS", right ? s.Fps : null, ""); foreach (var id in new[] { "FPS", "LOW" }) if (!Equals(_items[id].box.ToolTip, whose)) _items[id].box.ToolTip = whose; Q("RAM", s.RamUsed / s.RamTotal * 100, "%"); var (ping, word, tip, bad) = Logic.StripPing(s); bool said = ping != "" && char.IsLetter(ping[0]); _items["PING"].value.Soft = said && !bad; _items["PING"].value.Set(ping, "", bad && _colors ? (Light ? Theme.OnLight : Theme.OnDark)[ping == Logic.Offline ? Level.Hot : Level.Warn] : null); _items["PING"].label.Text = word; if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip;
-        Q("LOW", right ? s.FpsLow : null, ""); Q("VRAM", s.VramUsed / s.VramTotal * 100, "%"); Q("DRIVE", s.Drives.Count > 0 ? s.Drives.Values.Max() : null, "°"); Q("DOWN", s.NetDown, "");
-        if (_added.Count > 0)
-        {
-            var now = new Dictionary<string, Raw>();
-            foreach (var r in raw) now.TryAdd(AllData.IdOf(r), r);
-            foreach (var id in _added.Keys)
-            {
-                var (n, u) = now.TryGetValue(id, out var r) ? Layout.Tiny(r.Now, r.Unit, r.Label) : ("–", "");
-                _items[id].value.Set(n, u);
-            }
-        }
+        foreach (var (id, says) in Logic.StripTips(s)) if (_items.TryGetValue(id, out var it) && (id != "CPU" || it.label.Text == "CPU") && Told(says) is var told && !Equals(it.box.ToolTip, told)) it.box.ToolTip = told; // not while the CPU's place asks to restart HWiNFO64
+        Hint(s); foreach (var (id, (text, unit)) in StripText.Values(s, raw, _added.Keys)) if (id != "PING") _items[id].value.Set(text, unit);
+        var (_, whose) = Logic.StripFps(s); whose = Told(whose + Device.Refresh()); foreach (var id in new[] { "FPS", "LOW" }) if (!Equals(_items[id].box.ToolTip, whose)) _items[id].box.ToolTip = whose; var (ping, word, tip, bad) = Logic.StripPing(s); tip = Told(tip); _items["PING"].value.Set(ping, "", bad && _colors && !Faint ? (Light ? Theme.OnLight : Theme.OnDark)[ping == Logic.Offline ? Level.Hot : Level.Warn] : null); _items["PING"].label.Text = word; if (!Equals(_items["PING"].box.ToolTip, tip)) _items["PING"].box.ToolTip = tip; foreach (var (box, _, _) in _items.Values) if (!_sample) box.ToolTip ??= Told(""); // the rest, such as readings people added, have nothing else to say
         _pingOn = s.PingOn; ShowBox("PING"); _noFps = Logic.ShowsFps(s.Fps, s.InGame, s.Drawing) ? 0 : _noFps + 1; ShowBox("FPS"); ShowBox("LOW"); Dress(); // a loading screen of a few seconds changes nothing
     }
 
@@ -491,29 +502,38 @@ public sealed partial class Strip : Window
     {
         if (_moving) { if (Logic.DragOver(Environment.TickCount64 - _dragged, Held)) LetGo(); return; }
         if (_aside) return;
-        var cover = IntPtr.Zero;
+        var cover = IntPtr.Zero; bool behind = false; _shift = default;
         if (!GetWindowRect(Bar, out var b)) { if (IsVisible) Hide(); return; }
         bool away = Logic.Tucked(System.Drawing.Rectangle.FromLTRB(b.L, b.T, b.R, b.B), Strips.ScreenOf(Bar).Bounds); if (away) _tuckedAt = Environment.TickCount64;
         else if (Environment.TickCount64 - _tuckedAt > 1000 && (b.L, b.T, b.R, b.B) is var lies && lies != _barAt) { bool first = _barAt == default; _barAt = lies; if (!first) Strips.Changed(Bar); }
-        if (Wanted && !_sample) cover = Covered(b); Over(_sample || cover != IntPtr.Zero); var spot = Place_;
+        if (Wanted && !_sample) cover = Cover(b, out behind); Over(_sample || cover != IntPtr.Zero || behind); var spot = Place_; bool lifted = Wanted && !_sample && cover == IntPtr.Zero && spot.OnBar && !away && Strips.Lifted(Bar);
         if (!Wanted || away && spot.OnBar || cover != IntPtr.Zero && !Logic.StaysOver(OverGames, System.Windows.Forms.Screen.AllScreens.Length, OfGame(cover), _hidden)) { if (IsVisible) Hide(); return; }
         if (!IsVisible) Show();
-        double k = VisualTreeHelper.GetDpi(this).DpiScaleX; bool tall = spot.OnBar && IsTall(b); Shape(tall, spot.OnBar ? Thick(b, k) : 48); if (!spot.OnBar && _tucked.Count > 0) FitIn(0, 1e9, k); double w = ActualWidth * k, h = ActualHeight * k; Plate(!spot.OnBar || _over || Darker); // over a game they need a background of their own, and the game's colors are never looked at
+        double k = VisualTreeHelper.GetDpi(this).DpiScaleX; bool tall = spot.OnBar && IsTall(b); Shape(tall, spot.OnBar ? Thick(b, k) : 48); if (!spot.OnBar && _tucked.Count > 0) FitIn(0, 1e9, k); double w = ActualWidth * k, h = ActualHeight * k; Plate(!spot.OnBar || _over || lifted || Darker); // over a game they need a background of their own, and the game's colors are never looked at
         var (dx, dy) = Logic.Drift(Environment.TickCount64 / 60000); if (spot.OnBar && !tall && h > b.B - b.T - 6) dy = 0; // no room for it on a small taskbar
         if (spot.OnBar)
         {
             double size = tall ? h : w; var (lo, hi) = Along(b, k, size, Bar); if (spot.X == 1) { FitIn(lo, hi + size, k); hi += size - (tall ? ActualHeight : ActualWidth) * k; } else if (_tucked.Count > 0) FitIn(0, 1e9, k);
             double x = lo + spot.X * (hi - lo);
             if (spot.X == 0) x = Strips.Taken(Bar) is { } taken ? Logic.Gap(lo, hi + size, size, taken) ?? hi : lo; // next to what is already there
-            x += x >= hi ? -dx : dx; if (tall) Move((b.L + b.R - w) / 2.0, x, k); else Move(x, (b.T + b.B - h) / 2.0 + dy, k);
+            x += x >= hi ? -dx : dx; var (px, py) = tall ? ((b.L + b.R - w) / 2.0, x) : (x, (b.T + b.B - h) / 2.0 + dy); if (lifted) { var s = Strips.ScreenOf(Bar).Bounds; (px, py) = Logic.OffBar((b.L, b.T, b.R, b.B), (s.Left, s.Top, s.Right, s.Bottom), px, py, w, h, 8 * k, Strips.OpenInFront()); } Move(px, py, k);
         }
-        else { var a = Across(k, w, h, Bar); Move(a.L + spot.X * (a.R - a.L) + (spot.X == 1 ? -dx : dx), a.T + spot.Y * (a.B - a.T) + (spot.Y == 1 ? -dy : dy), k); }
+        else
+        {
+            // Measured from what Windows really shows, and moved by the same amount both ways, so the space to every edge is equal.
+            var real = Pixels; if (Math.Abs(real.Width - w) < 2 && Math.Abs(real.Height - h) < 2) (w, h) = (real.Width, real.Height); dx = dy = Math.Max(dx, dy); var a = Across(k, w, h, Bar); double px = Logic.Side(spot.X, a.L, a.R, 8 * k) + (spot.X >= 1 ? -dx : dx), py = Logic.Side(spot.Y, a.T, a.B, 8 * k) + (spot.Y >= 1 ? -dy : dy);
+            if (behind && !away) { var s = Strips.ScreenOf(Bar).Bounds; var (cx, cy) = Logic.Clear((b.L, b.T, b.R, b.B), (s.Left, s.Top, s.Right, s.Bottom), px, py, w, h, 8 * k, Strips.OpenInFront()); _shift = (cx - px, cy - py); (px, py) = (cx, cy); }
+            Move(px, py, k);
+        }
         if (!_plate) Look(b);
-        for (var up = GetWindow(_hwnd, 3); up != IntPtr.Zero; up = GetWindow(up, 3)) // is the taskbar or the game above us?
+        // A game that comes back, for example when Start closes, can change what lies on top for a moment. So for a few looks the numbers go on top whatever the list says.
+        if (cover != _covered) { _covered = cover; _rise = cover == IntPtr.Zero ? 0 : 6; }
+        if (_rise > 0) { _rise--; SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+        else for (var up = GetWindow(_hwnd, 3); up != IntPtr.Zero; up = GetWindow(up, 3)) // is the taskbar or the game above us?
             if (up == Bar || up == cover) { SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); break; }
     }
 
-    bool _over; IntPtr _known; bool _knownGame;
+    IntPtr _covered; int _rise; bool _over; IntPtr _known; bool _knownGame;
     void Over(bool on) { if (on == _over) return; _over = on; ToggleTip(); Recolor(); }
     void ToggleTip() => _toggle.ToolTip = _hidden ? "Show Numbers" : _over ? "Hide Numbers\nThe same arrow on your taskbar brings them back." : "Hide Numbers";
 
@@ -526,12 +546,31 @@ public sealed partial class Strip : Window
         return _knownGame;
     }
 
+    IntPtr _game; (double X, double Y) _shift; // the game under a taskbar that is up, and how far the numbers were moved to be clear of that taskbar
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    /// The same as Covered. behind: no game lies over the taskbar, but only because Start or another part of Windows has brought it up over one. The numbers then stay with their place over the game.
+    /// Numbers that have no such place and are on the taskbar anyway need none of this.
+    IntPtr Cover(RECT b, out bool behind)
+    {
+        var cover = Covered(b); var front = GetForegroundWindow(); GetWindowThreadProcessId(front, out uint pid); var c = new StringBuilder(64); if (front != IntPtr.Zero) GetClassName(front, c, 64);
+        _game = Logic.Behind(_game, cover, pid == Environment.ProcessId || Logic.IsShell(c.ToString()), IsWindowVisible(_game) && Fills(_game, Strips.ScreenOf(Bar).Bounds));
+        behind = cover == IntPtr.Zero && _game != IntPtr.Zero && (_gameSpot != null || !_spot.OnBar) && Logic.StaysOver(OverGames, System.Windows.Forms.Screen.AllScreens.Length, OfGame(_game), _hidden);
+        return cover;
+    }
+
     /// The full screen window on this taskbar's monitor: in front, or lying over the taskbar while another monitor is in use. Zero when there is none.
     IntPtr Covered(RECT b)
     {
         var s = Strips.ScreenOf(Bar).Bounds;
         var front = GetForegroundWindow(); if (Fills(front, s)) return front;
-        var over = GetAncestor(WindowFromPoint(new POINT { X = b.L + 4, Y = (b.T + b.B) / 2 }), 2); return Fills(over, s) ? over : IntPtr.Zero;
+        var over = At((b.L + 4, (b.T + b.B) / 2), IsTall(b) ? ((b.L + b.R) / 2, b.B - 4) : (b.R - 4, (b.T + b.B) / 2), ((b.L + b.R) / 2, (b.T + b.B) / 2)); return Fills(over, s) ? over : IntPtr.Zero;
+    }
+
+    /// The window at the first of these points where nothing of DataHUD lies: the numbers can be right at the edge.
+    static IntPtr At(params (int X, int Y)[] points)
+    {
+        foreach (var (x, y) in points) { var h = GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2); GetWindowThreadProcessId(h, out uint pid); if (pid != Environment.ProcessId) return h; }
+        return IntPtr.Zero;
     }
 
     /// Is anything full screen on the primary monitor or any other?
@@ -541,7 +580,7 @@ public sealed partial class Strip : Window
     public static IntPtr Filling()
     {
         foreach (var s in System.Windows.Forms.Screen.AllScreens)
-            if (GetAncestor(WindowFromPoint(new POINT { X = s.Bounds.Left + s.Bounds.Width / 2, Y = s.Bounds.Top + 4 }), 2) is var h && Fills(h, s.Bounds)) return h;
+            if (At((s.Bounds.Left + s.Bounds.Width / 2, s.Bounds.Top + 4), (s.Bounds.Left + 4, s.Bounds.Top + s.Bounds.Height / 2), (s.Bounds.Right - 4, s.Bounds.Top + s.Bounds.Height / 2)) is var h && Fills(h, s.Bounds)) return h;
         return IntPtr.Zero;
     }
 
